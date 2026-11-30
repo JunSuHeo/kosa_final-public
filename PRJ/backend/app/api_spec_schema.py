@@ -1,6 +1,6 @@
 """Strict AI result format for developer API specifications and its server validation."""
 
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import Field
 from .route_verification.model import final_decision, normalize_path, path_variables
 from .schema import StrictModel
@@ -56,7 +56,7 @@ class Endpoint(StrictModel):
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(max_length=3000)
     change_summary: str = Field(max_length=3000)
-    feature_ids: list[str] = Field(min_length=1, max_length=40)
+    feature_ids: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(min_length=1, max_length=40)
     auth: str = Field(min_length=1, max_length=1000)
     request_fields: list[RequestField] = Field(max_length=60)
     responses: list[Response] = Field(min_length=1, max_length=12)
@@ -68,8 +68,15 @@ class ApiSpec(StrictModel):
     decision: Literal["changes", "none", "undetermined"]
     decision_reason: str = Field(max_length=3000)
     endpoints: list[Endpoint] = Field(max_length=20)
-    assumptions: list[str] = Field(max_length=20)
-    open_questions: list[str] = Field(max_length=20)
+    assumptions: list[Annotated[str, Field(min_length=1, max_length=1500)]] = Field(max_length=20)
+    open_questions: list[Annotated[str, Field(min_length=1, max_length=1500)]] = Field(max_length=20)
+
+
+def _variable_names(path: str, label: str) -> list[str]:
+    names = path_variables(path)
+    if names is None or "" in names or len(names) != len(set(names)):
+        raise ApiSpecError(f"{label} has empty or duplicate path variables")
+    return names
 
 
 def validate_api_spec(spec: dict, snapshot: dict) -> None:
@@ -95,16 +102,16 @@ def validate_api_spec(spec: dict, snapshot: dict) -> None:
         routes.add((item["method"], normalized))
         if set(item["feature_ids"]) - features:
             raise ApiSpecError(f"{name} references an unknown feature")
-        declared = path_variables(item["path"])
+        declared = _variable_names(item["path"], name)
         path_fields = [field["name"] for field in item["request_fields"] if field["location"] == "path"]
         if set(declared) != set(path_fields) or len(path_fields) != len(set(path_fields)):
             raise ApiSpecError(f"{name} path variables do not match path fields")
         if (item["action"] == "modify") != (item["current"] is not None):
             raise ApiSpecError(f"{name} current is required only for modify")
-        if item["current"] and (
-            normalize_path(item["current"]["path"]) is None or path_variables(item["current"]["path"]) is None
-        ):
-            raise ApiSpecError(f"{name} current path cannot be compared")
+        if item["current"]:
+            _variable_names(item["current"]["path"], f"{name} current")
+            if normalize_path(item["current"]["path"]) is None:
+                raise ApiSpecError(f"{name} current path cannot be compared")
         if item["action"] == "create":
             if item["evidence"]:
                 raise ApiSpecError(f"{name} create must not cite evidence")

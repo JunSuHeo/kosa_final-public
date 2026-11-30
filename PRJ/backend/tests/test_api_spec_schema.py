@@ -63,3 +63,46 @@ def test_unconfirmed_reuse_changes_none_without_mutating_ai_result():
 @pytest.mark.parametrize("path,expected", [("/a/{id}", "/a/{}"), ("/a/{id:[0-9]{2}}", "/a/{}"), ("/a/", "/a/"), ("/a/*", None), ("/a/{id", None)])
 def test_normalize_path(path, expected):
     assert normalize_path(path) == expected
+
+def idfield(name):
+    return {"location": "path", "name": name, "type": "string", "required": True, "description": "ID"}
+
+@pytest.mark.parametrize("value", [
+    spec("none", endpoint(path="/a/{id}/{id}", request_fields=[idfield("id")])),
+    spec("none", endpoint(path="/a/{id}/{id}", request_fields=[idfield("id"), idfield("id")])),
+    spec("none", endpoint(path="/a/{}", request_fields=[])),
+    spec("none", endpoint(path="/a/{:x}", request_fields=[])),
+    spec("changes", endpoint("modify", current={"method": "GET", "path": "/a/{id}/{id}"})),
+    spec("changes", endpoint("modify", current={"method": "GET", "path": "/a/{}"})),
+])
+def test_duplicate_or_empty_path_variables(value):
+    with pytest.raises(ApiSpecError):
+        validate_api_spec(ApiSpec.model_validate(value).model_dump(), SNAPSHOT)
+
+def test_modify_uses_changed_path_variables():
+    value = spec("changes", endpoint("modify", path="/items/{item_id}", request_fields=[idfield("item_id")]))
+    validate_api_spec(ApiSpec.model_validate(value).model_dump(), SNAPSHOT)
+    stale = spec("changes", endpoint("modify", path="/items/{item_id}"))
+    with pytest.raises(ApiSpecError):
+        validate_api_spec(ApiSpec.model_validate(stale).model_dump(), SNAPSHOT)
+
+@pytest.mark.parametrize("change,ok", [
+    ({"feature_ids": ["f" * 80]}, True), ({"feature_ids": ["f" * 81]}, False), ({"feature_ids": [""]}, False),
+])
+def test_feature_id_limits(change, ok):
+    build = lambda: ApiSpec.model_validate(spec("none", endpoint(**change)))
+    if ok:
+        build()
+    else:
+        with pytest.raises(ValidationError):
+            build()
+
+@pytest.mark.parametrize("key", ["assumptions", "open_questions"])
+@pytest.mark.parametrize("item,ok", [("a" * 1500, True), ("a" * 1501, False), ("", False)])
+def test_note_item_limits(key, item, ok):
+    build = lambda: ApiSpec.model_validate({**spec("none"), key: [item]})
+    if ok:
+        build()
+    else:
+        with pytest.raises(ValidationError):
+            build()

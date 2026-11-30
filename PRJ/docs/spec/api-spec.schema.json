@@ -63,6 +63,8 @@
         },
         "feature_ids": {
           "items": {
+            "maxLength": 80,
+            "minLength": 1,
             "type": "string"
           },
           "maxItems": 40,
@@ -325,6 +327,8 @@
     },
     "assumptions": {
       "items": {
+        "maxLength": 1500,
+        "minLength": 1,
         "type": "string"
       },
       "maxItems": 20,
@@ -333,6 +337,8 @@
     },
     "open_questions": {
       "items": {
+        "maxLength": 1500,
+        "minLength": 1,
         "type": "string"
       },
       "maxItems": 20,
