@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -292,11 +292,15 @@ function ScreenThumbnail({
   );
 }
 
-function WireSheet({ zoom, children }: { zoom: number; children: ReactNode }) {
-  const content = useRef<HTMLDivElement>(null);
+function WireSheet({ zoom, mobileScale, sheetRef, children }: {
+  zoom: number;
+  mobileScale: number;
+  sheetRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
-    const page = content.current!;
+    const page = sheetRef.current!;
     const measure = () => {
       const width = page.offsetWidth, height = page.offsetHeight;
       setSize(previous => previous.width === width && previous.height === height
@@ -310,9 +314,14 @@ function WireSheet({ zoom, children }: { zoom: number; children: ReactNode }) {
   return (
     <div
       className="wire-sheet-fit"
-      style={{ width: size.width * zoom / 100, height: size.height * zoom / 100 }}
+      style={{
+        "--wire-width": `${size.width}px`,
+        "--wire-height": `${size.height}px`,
+        "--desktop-wire-scale": zoom / 100,
+        "--mobile-wire-scale": mobileScale,
+      } as CSSProperties}
     >
-      <div ref={content} className="wire-sheet" style={{ transform: `scale(${zoom / 100})` }}>
+      <div ref={sheetRef} className="wire-sheet">
         {children}
       </div>
     </div>
@@ -584,20 +593,11 @@ export default function Wireframes({
                   />
                 </section>
               ) : (
-                <div
-                  className="wire-single"
-                  style={{
-                    paddingBottom: Math.max(40, (zoom / 100 - 1) * 800 + 40),
-                  }}
-                >
-                  <div
-                    className="wire-sheet"
-                    ref={sheetRef}
-                    style={{
-                      "--mobile-wire-scale": Math.max(0.25, (fit + zoom - 85) / 100),
-                      transform: `scale(${zoom / 100})`,
-                      transformOrigin: "top center",
-                    } as CSSProperties}
+                <div className="wire-single">
+                  <WireSheet
+                    zoom={zoom}
+                    mobileScale={Math.max(0.25, (fit + zoom - 85) / 100)}
+                    sheetRef={sheetRef}
                   >
                     <WirePage
                       screen={screen}
