@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   ArrowRight,
   Eye,
@@ -17,6 +17,8 @@ export default function Login({
   const [id, setId] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -24,12 +26,23 @@ export default function Login({
   useEffect(() => {
     if (error && !busy) passwordInput.current?.focus();
   }, [error, busy]);
+  useEffect(() => {
+    const resetCapsLock = () => setCapsLockOn(false);
+    window.addEventListener("blur", resetCapsLock);
+    return () => window.removeEventListener("blur", resetCapsLock);
+  }, []);
+
+  const trackCapsLock = (event: KeyboardEvent<HTMLFormElement>) => {
+    setCapsLockOn(event.getModifierState("CapsLock"));
+  };
   return (
     <main className="login-screen hplan-login">
       <div className="login-shell">
         <form
           aria-label="로그인"
           aria-busy={busy}
+          onKeyDownCapture={trackCapsLock}
+          onKeyUpCapture={trackCapsLock}
           onSubmit={async (event) => {
             event.preventDefault();
             if (submitting.current) return;
@@ -92,6 +105,8 @@ export default function Login({
               aria-invalid={!!error}
               aria-describedby={error ? "login-error" : undefined}
               placeholder="비밀번호를 입력해 주세요"
+              onFocus={() => setPasswordFocused(true)}
+              onBlur={() => setPasswordFocused(false)}
               onChange={(event) => {
                 setPassword(event.target.value);
                 setError("");
@@ -108,6 +123,9 @@ export default function Login({
               {visible ? <EyeOff size={19} /> : <Eye size={19} />}
             </button>
           </div>
+          <p role="status">
+            {passwordFocused && capsLockOn ? "Caps Lock이 켜져 있습니다." : ""}
+          </p>
           {(error || notice) && (
             <p id="login-error" className="login-error" role="alert">
               {error || notice}
