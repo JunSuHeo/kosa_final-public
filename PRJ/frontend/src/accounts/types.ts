@@ -1,4 +1,4 @@
-export const roles = ["USER1", "USER2", "ADMINISTRATOR"] as const;
+export const roles = ["USER1", "USER2", "DEVELOPER", "ADMINISTRATOR"] as const;
 export type Role = (typeof roles)[number];
 export const permissionLabels = {
   "plans.read": "본인 기획 조회",

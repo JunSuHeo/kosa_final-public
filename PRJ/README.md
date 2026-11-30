@@ -90,7 +90,7 @@ cd .. && make up
 
 실제 인증은 `AUTH_MODE=supabase`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_AUDIENCE`로 설정한다. 서버에 등록된 계정의 ID와 비밀번호로 로그인한다. 서버는 계정 관리에 `SUPABASE_SERVICE_ROLE_KEY`를 사용한다. 서버는 JWKS와 RS256/ES256 서명, issuer/audience/sub/iat/exp를 확인한다. 서버 인증 구현은 만료된 토큰을 갱신하고 갱신에 실패하면 로그인 화면으로 이동한다. 회원가입·조직·초대는 이번 범위에 없다.
 
-로컬 테스트 계정은 `admin`(ADMINISTRATOR), `user1`(USER1), `user2`(USER2)다. 명시적 관리 명령으로 구성하며, 앱 시작이나 브라우저 진입 시 자동 생성·초기화하지 않는다. admin의 기존 내부 ID와 기획 소유권을 유지하고 일반 계정에는 서버가 고유 ID를 발급한다. 브라우저 목업의 계정 ID·비밀번호 검증값은 이전하지 않는다.
+로컬 테스트 계정은 `admin`(ADMINISTRATOR), `user1`(USER1), `user2`(USER2), `developer1`(DEVELOPER)다. 명시적 관리 명령으로 구성하며, 앱 시작이나 브라우저 진입 시 자동 생성·초기화하지 않는다. admin의 기존 내부 ID와 기획 소유권을 유지하고 일반 계정에는 서버가 고유 ID를 발급한다. 브라우저 목업의 계정 ID·비밀번호 검증값은 이전하지 않는다.
 
 ```sh
 docker compose --env-file .env --env-file .env.supabase \

@@ -12,7 +12,7 @@ def test_seed_empty_database_and_preserve_existing_state(auth_server):
         c.execute('TRUNCATE studio_accounts CASCADE')
     first = seed_test_accounts('seed-password!')
     assert [(a['loginId'], a['role']) for a in first] == [
-        ('admin', 'ADMINISTRATOR'), ('user1', 'USER1'), ('user2', 'USER2')]
+        ('admin', 'ADMINISTRATOR'), ('user1', 'USER1'), ('user2', 'USER2'), ('developer1', 'DEVELOPER')]
     login('admin', 'seed-password!')
     assert client.post('/api/projects', json={'id': str(uuid4()), 'idea': 'seed 이후에도 유지할 기획'}).status_code == 201
     assert client.put('/api/roles/USER1/plans.create', json={'enabled': False}).status_code == 200
@@ -34,7 +34,7 @@ def test_explicit_password_reset_revokes_sessions(auth_server):
     second = seed_test_accounts('changed-password!', reset_passwords=True)
     assert [a['id'] for a in first] == [a['id'] for a in second]
     assert client.get('/api/projects').status_code == 401
-    for identifier in ['admin', 'user1', 'user2']:
+    for identifier in ['admin', 'user1', 'user2', 'developer1']:
         login(identifier, 'changed-password!')
     assert client.post('/api/auth/login', json={'identifier': 'admin', 'password': 'initial-password!'}).status_code == 401
 

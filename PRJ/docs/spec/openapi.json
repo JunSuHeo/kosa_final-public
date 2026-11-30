@@ -1264,6 +1264,7 @@
               "enum": [
                 "USER1",
                 "USER2",
+                "DEVELOPER",
                 "ADMINISTRATOR"
               ],
               "type": "string",
@@ -2310,6 +2311,7 @@
             "enum": [
               "USER1",
               "USER2",
+              "DEVELOPER",
               "ADMINISTRATOR"
             ],
             "title": "Role"
@@ -2345,6 +2347,7 @@
             "enum": [
               "USER1",
               "USER2",
+              "DEVELOPER",
               "ADMINISTRATOR"
             ],
             "title": "Role"

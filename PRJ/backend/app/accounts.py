@@ -9,18 +9,26 @@ from psycopg.types.json import Jsonb
 from .config import settings
 from .db import connect
 
-ROLES = ('USER1', 'USER2', 'ADMINISTRATOR')
+ROLES = ('USER1', 'USER2', 'DEVELOPER', 'ADMINISTRATOR')
 PERMISSIONS = ('plans.read', 'plans.create', 'plans.edit', 'plans.confirm', 'plans.export',
                'sources.manage', 'sources.assign', 'accounts.manage', 'roles.manage', 'audit.read')
 FIXED = ('accounts.manage', 'roles.manage', 'audit.read')
-Role = Literal['USER1', 'USER2', 'ADMINISTRATOR']
+Role = Literal['USER1', 'USER2', 'DEVELOPER', 'ADMINISTRATOR']
+
+
+def default_permission(role: str, permission: str) -> bool:
+    if role == 'ADMINISTRATOR':
+        return True
+    if role == 'DEVELOPER':
+        return permission == 'plans.read'
+    return permission.startswith('plans.')
 
 
 def seed_policy(c):
     for role in ROLES:
         for permission in PERMISSIONS:
             c.execute('INSERT INTO studio_role_permissions(role,permission,enabled) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',
-                      (role, permission, role == 'ADMINISTRATOR' or permission.startswith('plans.')))
+                      (role, permission, default_permission(role, permission)))
 
 
 def internal_email(auth_id):

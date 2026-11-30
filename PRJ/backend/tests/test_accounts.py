@@ -518,3 +518,52 @@ def test_new_create_operation_rejects_changed_pending_metadata(auth_server, monk
         assert pending['name'] == '업무 담당자'
         assert pending['role'] == 'USER1'
         assert pending['provisioning_status'] == 'pending'
+
+
+def test_developer_defaults(auth_server):
+    client, login, _, _ = auth_server
+    login()
+    assert create(client, "dev", "DEVELOPER").status_code == 201
+    policy = client.get("/api/roles").json()["DEVELOPER"]
+    assert [name for name, enabled in policy.items() if enabled] == ["plans.read"]
+    login("dev", "new-password!")
+    assert client.get("/api/projects").status_code == 200
+    assert client.post("/api/projects", json={"idea": "새 업무"}).status_code == 403
+
+
+def test_009_preserves_accounts_and_policies():
+    import psycopg
+    from pathlib import Path
+    source = settings().database_url
+    assert "studio_test" in source
+    name = "studio_test_009_" + uuid4().hex[:8]
+    info = psycopg.conninfo.conninfo_to_dict(source)
+    info["dbname"] = name
+    url = psycopg.conninfo.make_conninfo(**info)
+    migrations = sorted((Path(__file__).parent.parent / "migrations").glob("*.sql"))
+    before = [m for m in migrations if m.name < "009"]
+    developer = next(m for m in migrations if m.name == "009_developer_role.sql")
+    with psycopg.connect(source, autocommit=True) as c:
+        c.execute(psycopg.sql.SQL("CREATE DATABASE {}").format(psycopg.sql.Identifier(name)))
+    try:
+        with psycopg.connect(url) as c:
+            for m in before:
+                c.execute(m.read_text())
+            c.execute("INSERT INTO studio_accounts(id,auth_user_id,login_id,name,role,active,provisioning_status) VALUES ('a1',%s,'old-admin','관리자','ADMINISTRATOR',true,'ready'),('u1',%s,'old-user','사용자','USER2',true,'ready')", (uuid4(), uuid4()))
+            c.execute("INSERT INTO studio_role_permissions(role,permission,enabled) VALUES ('USER2','plans.create',false),('USER1','plans.create',true)")
+            c.commit()
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute("INSERT INTO studio_role_permissions(role,permission,enabled) VALUES ('DEVELOPER','plans.read',true)")
+            c.rollback()
+        with psycopg.connect(url) as c:
+            c.execute(developer.read_text())
+            assert c.execute("SELECT login_id,role FROM studio_accounts ORDER BY login_id").fetchall() == [("old-admin", "ADMINISTRATOR"), ("old-user", "USER2")]
+            assert c.execute("SELECT role,permission,enabled FROM studio_role_permissions ORDER BY role").fetchall() == [("USER1", "plans.create", True), ("USER2", "plans.create", False)]
+            c.execute("INSERT INTO studio_role_permissions(role,permission,enabled) VALUES ('DEVELOPER','plans.read',true)")
+            c.execute("INSERT INTO studio_accounts(id,auth_user_id,login_id,name,role) VALUES ('d1',%s,'new-dev','개발자','DEVELOPER')", (uuid4(),))
+            c.commit()
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute("INSERT INTO studio_accounts(id,auth_user_id,login_id,name,role) VALUES ('x1',%s,'bad-role','x','OTHER')", (uuid4(),))
+    finally:
+        with psycopg.connect(source, autocommit=True) as c:
+            c.execute(psycopg.sql.SQL("DROP DATABASE {} WITH (FORCE)").format(psycopg.sql.Identifier(name)))
