@@ -12,3 +12,5 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [기획실 진행 표시 갱신 수정](2026-11-28-studio-progress-polling/README.md)
 
 - [Studio 현업 사용성 개선](2026-11-28-studio-usability/README.md)
+- [새 역할이 추가된 DB와의 호환](2026-11-30-role-policy-compat/README.md)
+- [Wireframes 병합 오류 수정](2026-11-30-wireframes-merge-fix/README.md)

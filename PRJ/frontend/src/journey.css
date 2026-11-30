@@ -51,8 +51,7 @@
   .wire-canvas .wire-single {
     padding-inline: 12px;
   }
-  .wire-sheet {
-    zoom: var(--mobile-wire-scale, 1);
-    transform: none !important;
+  .wire-canvas .wire-sheet-fit {
+    --wire-scale: var(--mobile-wire-scale);
   }
 }
