@@ -17,6 +17,9 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/Wireframes.tsx` | 화면 목록·단일 화면·블록 편집, `WirePage` 미리보기 |
 | `frontend/src/Review.tsx` | diff·경고, 수정안 승인·거절, 역할 검토 연결 |
 | `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling |
+| `frontend/src/SharedProjects.tsx` | 홈의 배정 프로젝트별 기획 목록 |
+| `frontend/src/SharedProject.tsx` | 공유 기획 읽기 전용 화면, 보기(버전)·탭 주소 |
+| `frontend/src/useSharedResource.ts` | 공유 API 조회, 재확인, 취소와 접근 거부 처리 |
 | `frontend/src/Sources.tsx` | `SourcePicker`, `CodePreview`, `Evidence`, `ImplementationDocument` |
 | `frontend/src/styles.css` | 공통 스타일과 반응형 레이아웃 |
 
@@ -108,6 +111,7 @@ UI 동작 검증은 `PRJ/`에서 `sh scripts/e2e.sh`를 실행한다. 세부 전
 | --- | --- |
 | `frontend/tests/studio.spec.ts` | 생성·승인·직접 편집·복원·내보내기 |
 | `frontend/tests/source-planning.spec.ts` | 저장소 기준 선택·변경 기획 |
+| `frontend/tests/shared-projects.spec.ts` | 배정 기획 목록·읽기 전용 화면·배정 해제·늦은 응답 |
 | `frontend/tests/live-review.spec.ts`, `live-preview.spec.ts` | 실제 호출 결과가 있는 대상 검사. 파일별 전제 확인 |
 | `frontend/tests/luna-usability.spec.ts` | 지정한 기존 프로젝트의 데스크톱·모바일 관찰 |
 
@@ -128,6 +132,16 @@ UI 동작 검증은 `PRJ/`에서 `sh scripts/e2e.sh`를 실행한다. 세부 전
 프로젝트/대화/생성의 멱등 ID는 같은 탭의 동일 입력 재시도 동안 재사용한다. 서버 POST 성공과 후속 화면 갱신 실패는 구분하고 이미 저장된 입력은 다시 전송하지 않는다. 늦은 이전 프로젝트 응답은 현재 계정·프로젝트 화면/편집을 덮지 않는다. pending 초안이 있으면 확인본에서의 직접 편집을 막고 기존 초안으로 이동하도록 안내한다.
 
 실패·취소 작업의 다시 시도도 원래 작업에 연결된 동일 ID·요청을 보존한다. 미전송 입력이 있으면 먼저 전송하도록 안내하며 생성 버튼 외의 재시도 경로에서도 같은 검사를 한다. 수락된 작업은 응답으로 즉시 표시하고 이후 조회 실패를 새 제출 사유로 취급하지 않는다.
+
+## 배정 기반 기획 공유
+
+홈의 **프로젝트 기획**은 `/api/shared/sources`의 배정된 프로젝트만 선택지로 쓴다. `plans.read`가 있는 USER/DEVELOPER에게 표시하고 ADMINISTRATOR에게는 표시하지 않는다. `preparing` 기획은 선택할 수 없다. USER의 `mine` 기획만 작성 화면으로 열고 나머지는 읽기 전용 화면으로 연다. DEVELOPER는 `plans.create`가 없으면 업무 선택 영역을 숨기며 "내 기획"은 유지한다.
+
+읽기 전용 화면의 주소는 `/?shared=<id>&version=<n|draft>&tab=<prd|features|flow|wireframes>`다. `shared`가 있으면 `project`와 `view`를 읽지 않으며, 작성자 API(`/api/projects`)는 목록도 호출하지 않는다. 버전을 지정하지 않으면 최신 확인본, 확인본이 없으면 초안을 연다.
+
+`useSharedResource`는 30초마다, 그리고 창이 활성화될 때 다시 조회한다. 경로가 바뀌면 이전 요청을 취소하고 데이터를 바로 비운다. 401/403/404면 데이터를 비우고, 다른 오류에는 현재 경로의 데이터만 유지한다. `SharedProject`는 과거 버전을 보는 중에도 상세 API를 조회한다. 상세나 버전 응답 중 하나라도 거부되면 내용 컴포넌트를 제거해 두 응답을 모두 버린다. 계정이나 기획이 바뀔 때도 새로 마운트한다. 산출물은 브라우저 저장소에 저장하지 않는다.
+
+`PrdDocument`·`Inspector`·`Wireframes`의 `readOnly`(기본값 `false`)는 수정 요청과 편집 동작을 숨긴다. 흐름 이동과 시안 확대·화면 이동은 유지한다. 공유 시안에는 `screenPreviews`와 `previousSnapshot`을 전달하지 않는다.
 
 ## GitHub 저장소 연결
 

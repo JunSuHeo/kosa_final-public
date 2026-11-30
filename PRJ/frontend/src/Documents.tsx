@@ -241,12 +241,14 @@ export function PrdDocument({
   editing,
   update,
   onSelect,
+  readOnly = false,
 }: {
   snapshot: Snapshot;
   selected?: string | null;
   editing: boolean;
   update: Update;
   onSelect: Selection;
+  readOnly?: boolean;
 }) {
   const groups = [...new Set(snapshot.prd.sections.map((s) => s.group))];
   const completion = snapshot.prd.sections.length
@@ -293,14 +295,16 @@ export function PrdDocument({
                   >
                     <div className="field-title">
                       <h3>{section.title}</h3>
-                      <button
-                        className="icon-button"
-                        title="이 항목을 AI와 수정"
-                        aria-label={`${section.title} 선택`}
-                        onClick={() => onSelect(section.id)}
-                      >
-                        <Sparkles size={14} />
-                      </button>
+                      {!readOnly && (
+                        <button
+                          className="icon-button"
+                          title="이 항목을 AI와 수정"
+                          aria-label={`${section.title} 선택`}
+                          onClick={() => onSelect(section.id)}
+                        >
+                          <Sparkles size={14} />
+                        </button>
+                      )}
                     </div>
                     {editing ? (
                       <textarea
@@ -480,6 +484,7 @@ export function Inspector({
   onClose,
   onAsk,
   onTab,
+  readOnly = false,
 }: {
   snapshot: Snapshot;
   selected: string;
@@ -489,6 +494,7 @@ export function Inspector({
   onClose: () => void;
   onAsk: () => void;
   onTab: (tab: Tab) => void;
+  readOnly?: boolean;
 }) {
   const req = snapshot.requirements.find((x) => x.id === selected),
     feature = snapshot.features.find((x) => x.id === selected),
@@ -628,11 +634,13 @@ export function Inspector({
             </button>
           )}
       </div>
-      <div className="inspector-footer">
-        <button className="secondary" onClick={onAsk}>
-          <Sparkles size={15} /> 이 항목을 AI와 수정
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="inspector-footer">
+          <button className="secondary" onClick={onAsk}>
+            <Sparkles size={15} /> 이 항목을 AI와 수정
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

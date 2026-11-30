@@ -9,8 +9,9 @@ import {
   Settings2,
 } from "lucide-react";
 import { api } from "./api";
-import { accountService } from "./accounts";
+import { accountService, type Identity } from "./accounts";
 import { tabDraftKey, useTabDraft } from "./drafts";
+import SharedProjects from "./SharedProjects";
 import type {
   Health,
   PlanningIntent,
@@ -44,6 +45,7 @@ export function sourceAvailable(source: Source, health: Health) {
   );
 }
 export default function BusinessHome({
+  identity,
   accountMenu,
   navigation,
   canCreate,
@@ -53,10 +55,12 @@ export default function BusinessHome({
   projects,
   health,
   onOpen,
+  onOpenShared,
   onStart,
   onSettings,
   onError,
 }: {
+  identity: Identity;
   accountMenu: ReactNode;
   navigation: ReactNode;
   canCreate: boolean;
@@ -66,6 +70,7 @@ export default function BusinessHome({
   projects: Project[];
   health: Health;
   onOpen: (id: string, confirmed: boolean) => void;
+  onOpenShared: (id: string) => void;
   onStart: (source: Source, intent: PlanningIntent) => void;
   onSettings: () => void;
   onError: (e: unknown) => void;
@@ -118,6 +123,7 @@ export default function BusinessHome({
     )
       void api(`/api/sources/${sourceId}/check`, {}).catch(onError);
   }, [sourceId, canManage, sources, onError]);
+  const canStart = identity.account.role !== "DEVELOPER" || canCreate;
   const shown = projects.filter(
     (p) =>
       (!sourceId || p.source_id === sourceId) &&
@@ -143,10 +149,14 @@ export default function BusinessHome({
       <main className="business-home-main">
         <div className="page-heading">
           <span className="eyebrow">업무 기획</span>
-          <h1>어떤 업무를 기획하시겠어요?</h1>
-          <p>업무를 선택하고, 바꾸고 싶은 내용을 이야기해 주세요.</p>
+          <h1>{canStart ? "어떤 업무를 기획하시겠어요?" : "어떤 기획을 확인하시겠어요?"}</h1>
+          <p>
+            {canStart
+              ? "업무를 선택하고, 바꾸고 싶은 내용을 이야기해 주세요."
+              : "배정된 프로젝트의 기획을 확인해 보세요."}
+          </p>
         </div>
-        <section className="home-step" aria-label="업무 선택">
+        {canStart && <section className="home-step" aria-label="업무 선택">
           <h2>
             기획할 업무 선택
           </h2>
@@ -206,7 +216,16 @@ export default function BusinessHome({
               )}
             </div>
           )}
-        </section>
+        </section>}
+        {canRead && identity.account.role !== "ADMINISTRATOR" && (
+          <SharedProjects
+            key={identity.account.id}
+            identity={identity}
+            onOpen={onOpen}
+            onOpenShared={onOpenShared}
+            onError={onError}
+          />
+        )}
         <section className="my-plans">
           <div className="projects-heading">
             <h2>

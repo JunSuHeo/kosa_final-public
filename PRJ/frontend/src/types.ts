@@ -173,6 +173,31 @@ export type Bundle = {
   screen_previews?: Record<string, string>;
   changed_block_ids?: string[];
 };
+export type PublicSnapshot = Pick<
+  Snapshot,
+  "prd" | "requirements" | "features" | "flow" | "screens"
+> & { design_profile: DesignProfile | null };
+export type SharedSource = { id: string; name: string };
+export type SharedSummary = {
+  id: string;
+  title: string;
+  author_name: string;
+  mine: boolean;
+  status: "draft" | "confirmed" | "preparing";
+  current_version: number;
+  updated_at: string;
+};
+export type SharedDetail = SharedSummary & {
+  source_id: string;
+  revisions: { version: number; created_at: string }[];
+  draft: PublicSnapshot | null;
+  confirmed: PublicSnapshot | null;
+};
+export type SharedRevision = {
+  version: number;
+  created_at: string;
+  snapshot: PublicSnapshot;
+};
 export type Health = {
   status: string;
   auth_mode: string;

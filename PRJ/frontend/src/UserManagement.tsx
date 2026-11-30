@@ -600,7 +600,8 @@ export default function UserManagement({
               </div>
               <p className="muted">
                 계정·권한·이력 관리는 ADMINISTRATOR에 고정됩니다. 다른 사용자의
-                기획을 조회하는 권한은 제공하지 않습니다.
+                기획은 조회 권한이 있고 업무에 배정된 USER1·USER2·DEVELOPER만
+                읽기 전용으로 볼 수 있습니다.
               </p>
             </section>
           </>

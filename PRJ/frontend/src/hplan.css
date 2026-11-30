@@ -2597,3 +2597,54 @@ textarea::placeholder {
 @media (prefers-reduced-motion: reduce) {
   .chat-history { scroll-behavior: auto; }
 }
+
+/* Plans shared through project assignments. */
+.shared-plans { margin-top: 48px; }
+.shared-plan-list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.shared-plan-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 160px) 110px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 18px;
+  text-align: left;
+}
+.shared-plan-list button + button { border-top: 1px solid var(--line); }
+.shared-plan-list button:hover:not(:disabled) { background: #f8fbff; }
+.shared-plan-list strong,
+.shared-plan-list span,
+.shared-project-header h1 { overflow-wrap: anywhere; }
+.shared-plan-list .version-tag { justify-self: end; }
+.shared-project {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-width: 0;
+  overflow: hidden;
+}
+.shared-project-header,
+.shared-project-version {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 20px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.shared-project-header h1 { margin: 0; font-size: 16px; }
+.shared-project-version select {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+@media (max-width: 600px) {
+  .shared-plan-list button { grid-template-columns: minmax(0, 1fr) auto; }
+  .shared-plan-list strong { grid-column: 1 / -1; }
+}
