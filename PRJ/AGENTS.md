@@ -99,3 +99,5 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - 개발 전 `rules/project.md`를 읽고 변경 영역의 `rules/frontend.md`, `rules/backend.md`, `rules/infra.md`를 읽는다. 여러 영역이면 관련 문서를 모두 확인한다.
 - 안내는 소스·테스트를 찾는 진입점이다. 계약은 `docs/spec/`, 구현은 소스·테스트를 확인한다. 차이가 있으면 기록하고 작업 범위에서 함께 갱신한다.
 - 구조·API·실행법·사용 예시를 바꾸면 해당 `rules/*.md`와 기존 계약/실행 문서를 함께 갱신한다. 미실행 예시와 실제 검증 결과를 구분한다.
+
+- 배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다. 공유 응답은 허용 필드로 새로 만들고 대화·작업·메시지·summary는 반환하지 않는다.

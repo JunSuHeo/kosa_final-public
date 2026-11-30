@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { api, ApiError } from "./api";
+import type { ApiEndpoint, ApiSpecResponse, ApiSpecResult, Feature, RouteCheck } from "./types";
+import { isDenied, useSharedResource } from "./useSharedResource";
+
+type Field = { name: string; type: string; required: boolean; description: string; location?: string };
+const place = (item: { path: string; start_line: number; end_line: number }) =>
+  `${item.path}:${item.start_line}-${item.end_line}`;
+
+function Fields({ items }: { items: Field[] }) {
+  if (!items.length) return <p className="muted">필드 없음</p>;
+  return (
+    <div className="table-scroll">
+      <table className="api-spec-fields">
+        <tbody>
+          {items.map((field, index) => (
+            <tr key={index}>
+              <td><code>{field.name}</code></td>
+              <td>{[field.location, field.type, field.required ? "필수" : "선택"].filter(Boolean).join(" · ")}</td>
+              <td>{field.description}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Endpoint({ item, check, features }: { item: ApiEndpoint; check?: RouteCheck; features: Feature[] }) {
+  const confirmed = item.action !== "create" && check?.status === "confirmed";
+  const label =
+    item.action === "create"
+      ? "새로 제안됨"
+      : confirmed
+        ? "코드에서 확인됨"
+        : "기존 API로 추정 · 경로 미확인";
+  const places = [...new Set([...(confirmed ? check.declarations : []), ...item.evidence].map(place))];
+  return (
+    <details className="api-spec-endpoint" open>
+      <summary>
+        <span className="version-tag">{label}</span>
+        {item.action === "modify" && <span className="version-tag">변경 제안</span>}
+        <code>{item.method} {item.path}</code>
+        <strong>{item.title}</strong>
+      </summary>
+      <p>{item.description}</p>
+      <p className="muted">
+        관련 기능: {item.feature_ids.map((id) => features.find((f) => f.id === id)?.title ?? id).join(", ")}
+      </p>
+      {item.action === "create" ? (
+        <p className="access-notice">구현 전 전체 코드에서 기존 API를 확인하세요</p>
+      ) : confirmed ? (
+        <>
+          <p className="access-notice">
+            앱 코드의 메서드와 경로만 확인했습니다. 실제 동작과 요청·응답은 확인하지 않았습니다.
+          </p>
+          {check.any_method && <p>메서드 제한 없음</p>}
+          {check.config_prefix_excluded && <p>설정 파일에서 붙는 경로는 제외</p>}
+        </>
+      ) : (
+        <p className="access-notice">기존 API인지는 AI의 판단입니다. 구현 전에 코드를 확인하세요.</p>
+      )}
+      {item.action === "modify" && item.current && (
+        <dl>
+          <dt>현재 경로</dt>
+          <dd><code>{`${item.current.method} ${item.current.path}`}</code></dd>
+          <dt>변경 후 경로</dt>
+          <dd><code>{`${item.method} ${item.path}`}</code></dd>
+          <dt>변경 내용</dt>
+          <dd>{item.change_summary}</dd>
+        </dl>
+      )}
+      <h4>인증</h4>
+      <p>{item.auth}</p>
+      <h4>요청</h4>
+      <Fields items={item.request_fields} />
+      <h4>응답</h4>
+      {item.responses.map((response, index) => (
+        <div key={index}>
+          <p><code>{response.status}</code> {response.description}</p>
+          <Fields items={response.fields} />
+        </div>
+      ))}
+      {!!places.length && (
+        <>
+          <h4>코드 위치</h4>
+          <ul>{places.map((value) => <li key={value}><code>{value}</code></li>)}</ul>
+        </>
+      )}
+    </details>
+  );
+}
+
+function Notes({ title, items }: { title: string; items: string[] }) {
+  return items.length ? (
+    <section>
+      <h3>{title}</h3>
+      <ul>{items.map((text, index) => <li key={index}>{text}</li>)}</ul>
+    </section>
+  ) : null;
+}
+
+function Result({ result: { spec, verification }, features }: { result: ApiSpecResult; features: Feature[] }) {
+  const changes = spec.endpoints.filter(({ action }) => action !== "reuse").length;
+  return (
+    <>
+      <h2>
+        {verification.decision === "none"
+          ? "API 변경 없음"
+          : verification.decision === "undetermined"
+            ? "API 변경 여부를 판단할 수 없음"
+            : `API 변경 ${changes}개`}
+      </h2>
+      <p>{verification.reason}</p>
+      <p>{spec.summary}</p>
+      {spec.endpoints.map((item) => (
+        <Endpoint key={item.id} item={item} check={verification.endpoints[item.id]} features={features} />
+      ))}
+      <Notes title="가정" items={spec.assumptions} />
+      <Notes title="미결정 사항" items={spec.open_questions} />
+    </>
+  );
+}
+
+// Render with a key for the project and version so late responses never reach another spec.
+export default function ApiSpecView({
+  projectId,
+  version,
+  features,
+  onDenied,
+}: {
+  projectId: string;
+  version: number;
+  features: Feature[];
+  onDenied: (error: ApiError) => void;
+}) {
+  const path = `/api/shared/projects/${encodeURIComponent(projectId)}/revisions/${version}/api-spec`;
+  const { data, error, refresh, poll } = useSharedResource<ApiSpecResponse>(path);
+  const [requesting, setRequesting] = useState(false);
+  const [requestError, setRequestError] = useState<Error | null>(null);
+  const active = useRef(false);
+  const pending = data?.status === "queued" || data?.status === "running";
+  const denied = [error, requestError].find(isDenied) as ApiError | undefined;
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    setRequesting(false);
+    setRequestError(null);
+  }, [data]);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setInterval(poll, 1500);
+    return () => window.clearInterval(timer);
+  }, [pending, poll]);
+  useEffect(() => { if (denied) onDenied(denied); }, [denied]);
+  if (denied) return null;
+
+  const generate = async () => {
+    setRequesting(true);
+    setRequestError(null);
+    try {
+      await api(`${path}/generate`, undefined, "POST");
+    } catch (e) {
+      if (!active.current) return;
+      setRequesting(false);
+      setRequestError(e instanceof Error ? e : new Error("명세 생성을 요청하지 못했습니다."));
+    }
+    if (active.current) refresh();
+  };
+  return (
+    <div className="document-scroll api-spec">
+      {(requestError ?? error) && <p role="alert">{(requestError ?? error)!.message}</p>}
+      {!data ? (
+        error ? (
+          <button className="secondary" onClick={refresh}>다시 시도</button>
+        ) : (
+          <LoaderCircle className="spin" size={22} />
+        )
+      ) : data.result ? (
+        <Result result={data.result} features={features} />
+      ) : pending ? (
+        <p role="status"><LoaderCircle className="spin" size={16} /> API 명세를 만드는 중이에요.</p>
+      ) : (
+        <>
+          <p>{data.status === "failed" ? data.error : "이 확인본의 API 명세가 아직 없습니다."}</p>
+          {data.blocked_reason && data.blocked_reason !== data.error && <p>{data.blocked_reason}</p>}
+          <button className="primary" disabled={!data.can_generate || requesting} onClick={() => void generate()}>
+            {data.status === "failed" ? "다시 생성" : "명세 생성"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

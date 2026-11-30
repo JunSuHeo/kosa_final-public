@@ -9,18 +9,35 @@ from psycopg.types.json import Jsonb
 from .config import settings
 from .db import connect
 
-ROLES = ('USER1', 'USER2', 'ADMINISTRATOR')
+ROLES = ('USER1', 'USER2', 'DEVELOPER', 'ADMINISTRATOR')
 PERMISSIONS = ('plans.read', 'plans.create', 'plans.edit', 'plans.confirm', 'plans.export',
-               'sources.manage', 'sources.assign', 'accounts.manage', 'roles.manage', 'audit.read')
-FIXED = ('accounts.manage', 'roles.manage', 'audit.read')
-Role = Literal['USER1', 'USER2', 'ADMINISTRATOR']
+               'sources.manage', 'sources.assign', 'accounts.manage', 'roles.manage', 'audit.read', 'specs.read')
+# Permissions that only one role can ever hold, whatever is stored in the DB.
+FIXED = {'accounts.manage': 'ADMINISTRATOR', 'roles.manage': 'ADMINISTRATOR', 'audit.read': 'ADMINISTRATOR',
+         'specs.read': 'DEVELOPER'}
+Role = Literal['USER1', 'USER2', 'DEVELOPER', 'ADMINISTRATOR']
+
+
+def default_permission(role: str, permission: str) -> bool:
+    if permission in FIXED:
+        return role == FIXED[permission]
+    if role == 'ADMINISTRATOR':
+        return True
+    if role == 'DEVELOPER':
+        return permission == 'plans.read'
+    return permission.startswith('plans.')
+
+
+def is_administrator(c, account_id: str) -> bool:
+    return bool(c.execute("SELECT 1 FROM studio_accounts WHERE id=%s AND role='ADMINISTRATOR' AND active "
+                          "AND provisioning_status='ready'", (account_id,)).fetchone())
 
 
 def seed_policy(c):
     for role in ROLES:
         for permission in PERMISSIONS:
             c.execute('INSERT INTO studio_role_permissions(role,permission,enabled) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',
-                      (role, permission, role == 'ADMINISTRATOR' or permission.startswith('plans.')))
+                      (role, permission, default_permission(role, permission)))
 
 
 def internal_email(auth_id):
@@ -70,8 +87,8 @@ def read_policy(c):
         if row['permission'] in PERMISSIONS:
             policy[row['role']][row['permission']] = row['enabled']
     for role in ROLES:
-        for permission in FIXED:
-            policy[role][permission] = role == 'ADMINISTRATOR'
+        for permission, owner in FIXED.items():
+            policy[role][permission] = role == owner
     return policy
 
 
@@ -94,6 +111,8 @@ def require(c, account_id, permission):
 
 
 def request_permission(path, method):
+    if path == '/api/shared' or path.startswith('/api/shared/'):
+        return 'plans.read'
     if path.startswith('/api/projects'):
         if path.endswith('/export'):
             return 'plans.export'
@@ -107,7 +126,7 @@ def request_permission(path, method):
             return None
         return 'plans.edit'
     if path.startswith('/api/sources'):
-        if '/assignments' in path:
+        if '/assignments' in path or path == '/api/sources/assignable':
             return 'sources.assign'
         if path == '/api/sources' and method == 'GET':
             return None
@@ -436,7 +455,7 @@ def update_permission(role: Role, permission: str, inp: PermissionUpdate, owner:
     with connect() as c:
         actor = require(c, owner, 'roles.manage')
         if role == 'ADMINISTRATOR' or permission in FIXED or permission not in PERMISSIONS:
-            raise HTTPException(403, '관리자 전용 권한은 고정되어 있습니다.')
+            raise HTTPException(403, '고정된 권한은 변경할 수 없습니다.')
         c.execute('INSERT INTO studio_role_permissions(role,permission,enabled) VALUES (%s,%s,%s) ON CONFLICT(role,permission) DO UPDATE SET enabled=excluded.enabled', (role, permission, inp.enabled))
         audit(c, actor['login_id'], '권한 변경', role, f'{permission}: {inp.enabled}')
         return read_policy(c)

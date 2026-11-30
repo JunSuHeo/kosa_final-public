@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.types.json import Jsonb
 from .auth import current_user
 from .accounts import router as accounts_router
+from .shared_api import router as shared_router
 from .config import settings
 from .github_connection import router as github_router
 from .db import connect, initialize
@@ -17,6 +18,7 @@ from .role_reviews import (
     Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
 
+from .api_specs import enqueue_on_approval
 from .source_api import router as source_router, owned_source, ready_basis, model_consent, require_code_consent, source_fingerprint, published_basis, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
@@ -36,6 +38,7 @@ app = FastAPI(title="H-PlanIT API", version="2.1.0", lifespan=lifespan)
 app.include_router(github_router)
 app.include_router(source_router)
 app.include_router(accounts_router)
+app.include_router(shared_router)
 
 
 class Input(BaseModel):
@@ -273,6 +276,8 @@ def create_project(inp: ProjectInput, owner: User):
         initial = empty_snapshot(title)
         consent = None
         if inp.source_id:
+            # Lock order is project, then source. The forked_from foreign key also locks the origin.
+            origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
             if inp.start_mode == "conversation":
                 context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea)
                 if str(inp.code_snapshot_id) != context["snapshot_id"]:
@@ -284,10 +289,8 @@ def create_project(inp: ProjectInput, owner: User):
                 consent = model_consent()
                 if consent and inp.code_consent != source_fingerprint(context, consent, idea):
                     raise HTTPException(409, "모델에 전달할 코드 범위를 확인해 주세요.")
-            if inp.forked_from:
-                origin = project(c, inp.forked_from, owner)
-                if origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id:
-                    raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
+            if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
+                raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
             initial["source_context"] = context
         p = c.execute(
             "INSERT INTO studio_projects(id,owner_id,title,idea,planning_type,source_id,code_snapshot_id,forked_from,code_model_consent,start_mode,planning_intent,source_publication_id) "
@@ -660,6 +663,7 @@ def decide(
                     proposal["summary"],
                 ),
             )
+            enqueue_on_approval(c, p, version)
             c.execute(
                 "UPDATE studio_projects SET current_version=%s,updated_at=now() WHERE id=%s",
                 (version, project_id),

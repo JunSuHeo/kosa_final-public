@@ -50,6 +50,10 @@ job에 AI 모드·공급자·모델을 고정한다. worker는 job별 세션 adv
 JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PRD·가정·요구사항·기능·노드/간선·와이어프레임·block과 연결 ID를 포함한다. 파일 저장과 만료를 운영하는 v1 큐 계약은 폐기하고 즉시 다운로드 방식으로 변경했다.
 
 
+## API 명세 형식
+
+개발자용 API 명세의 AI 결과는 [JSON schema](api-spec.schema.json), 예시는 [fixture](example-api-spec.json)다. 서버의 경로 확인 결과와 최종 판단은 AI 결과와 분리해 저장하며 AI 결과를 바꾸지 않는다. 확인본별 명세 작업은 `studio_api_specs`(`backend/migrations/010_api_specs.sql`)에 저장하며, 업무에 연결된 기획을 승인하면 `backend/app/api_specs.py`가 확인본과 같은 트랜잭션에서 `queued`(권한·동의 문제가 있으면 안내 문구와 함께 `failed`) 행을 만든다. 구현은 `backend/app/api_spec_schema.py`(형식·검증)와 `backend/app/route_verification/`(경로 확인, 현재 `routes.v1`은 Spring MVC·Spring Boot·FastAPI의 정적 선언을 확인)다. 확인 결과의 형식은 [API 경로 확인 결과](#api-경로-확인-결과)를 따른다.
+
 ## 역할별 AI 검토
 
 개발자(developer)·기획자(planner)·보안(security)·UI/UX(ux)·QA(qa)가 같은 저장된 snapshot을 독립적으로 검토한다. 생성 job과 별도 큐이며 `queued → running → completed | partial | failed`다. 각 역할은 `queued → running → completed | failed`다. 최대 세 역할을 동시에 호출한다. 일부 실패 시 완료 결과를 보존하고 실패 역할만 재시도한다. worker 재시작은 미완료 역할부터 재개한다.
@@ -127,13 +131,13 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 로그인 폼의 마지막 키보드 이벤트에서 Caps Lock이 켜진 것으로 확인되고 비밀번호 입력칸에 포커스가 있으면, 비밀번호 표시 여부와 관계없이 입력칸 아래의 상태 영역에 ‘Caps Lock이 켜져 있습니다.’를 표시한다. Caps Lock이 꺼지거나 입력칸의 포커스가 벗어나면 문구를 숨긴다. 창이 포커스를 잃으면 확인한 상태를 초기화한다. 페이지를 처음 열거나 창으로 돌아온 뒤에는 로그인 폼에서 상태를 확인할 수 있는 첫 키보드 이벤트까지 문구를 표시하지 않는다.
 
-`seed-test-accounts`는 local Supabase 환경에서 admin(ADMINISTRATOR)/user1(USER1)/user2(USER2)를 명시적으로 구성하는 관리 명령이다. 비밀번호는 대화형 또는 파일로 받고 앱 시작 시 자동 실행하지 않는다. 없는 계정만 생성하며 기존 계정 ID·권한·표시 이름·비밀번호는 유지한다. 예상 역할·활성 상태가 다르면 충돌을 보고하고, `--reset-passwords`를 지정한 경우에만 기존 비밀번호와 세션을 변경한다. 초기 USER1/USER2의 기획 권한은 동일하다. 브라우저 목업의 계정 ID·검증값과 기존 로컬 DB 데이터는 자동 이전하지 않는다.
+`seed-test-accounts`는 local Supabase 환경에서 admin(ADMINISTRATOR)/user1(USER1)/user2(USER2)/developer1(DEVELOPER)를 명시적으로 구성하는 관리 명령이다. 비밀번호는 대화형 또는 파일로 받고 앱 시작 시 자동 실행하지 않는다. 없는 계정만 생성하며 기존 계정 ID·권한·표시 이름·비밀번호는 유지한다. 예상 역할·활성 상태가 다르면 충돌을 보고하고, `--reset-passwords`를 지정한 경우에만 기존 비밀번호와 세션을 변경한다. 초기 USER1/USER2의 기획 권한은 동일하며 DEVELOPER는 `plans.read`만 기본 허용한다. 기존 정책 행은 덮어쓰지 않는다. 브라우저 목업의 계정 ID·검증값과 기존 로컬 DB 데이터는 자동 이전하지 않는다.
 
 ## 업무 배정
 
 `studio_source_assignments(source_id,account_id)`는 서버 관계다. GET 업무 목록은 소유 업무와 배정받은 게시 업무를 합친다. 배정자는 이름·설명·게시 ID/스냅샷·게시 시각·모델 정보만 받으며, 저장소 경로와 분석 상세는 업무 소유자에게만 제공한다. `can_manage`는 소유 여부이고 역할 권한과 별도로 판단한다.
 
-배정 조회/변경은 `GET /api/sources/{id}/assignments`, `PUT/DELETE /api/sources/{id}/assignments/{account_id}`다. 인증 actor는 토큰에서만 얻고 서버에서 업무 소유권을 검사한다. 게시 업무만 배정한다. 프로젝트 생성은 소유자 또는 배정자를 검사하고 프로젝트 owner는 항상 인증 actor다. 다른 사람의 기획에 대한 관리자 예외는 없다.
+배정 조회/변경은 `GET /api/sources/{id}/assignments`, `PUT/DELETE /api/sources/{id}/assignments/{account_id}`다. 인증 actor는 토큰에서만 얻는다. 업무 소유자는 본인 업무를, 실제 인증(Supabase) 모드의 ADMINISTRATOR는 게시된 모든 업무를 배정한다(저장소 경로·분석 상세는 받지 않는다). 그 외에는 동일한 404다. `GET /api/sources/assignable`은 `sources.assign` 권한이 필요하며 ADMINISTRATOR에게는 게시된 모든 업무를, 나머지에게는 본인의 게시 업무를 `[{id,name,description,published_at}]`로 반환한다. 게시 업무만 배정한다. 프로젝트 생성은 소유자 또는 배정자를 검사하고 프로젝트 owner는 항상 인증 actor다. 다른 사람의 기획에 대한 관리자 예외는 없다(배정 관리는 기획 열람과 별개다).
 
 새 AI 요청·질문 답변 재개·역할 검토 시작/재시도는 source row를 잠그고 배정을 재검사한다. 배정 해제와 새 작업 시작은 같은 잠금으로 직렬화하며 이미 시작한 작업은 고정된 기준으로 완료할 수 있다. 동일 실행 ID의 재요청은 새 작업을 만들지 않는다. 배정 해제 뒤에도 본인 프로젝트·revision·확인본 내보내기는 유지한다. 프로젝트 묶음의 `source_access`로 화면에도 상태를 안내한다.
 
@@ -149,3 +153,25 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 - 미전송 입력은 생성에 암묵적으로 포함하지 않고 먼저 전송하도록 안내한다. 같은 탭에서 계정별 임시 입력과 기준 버전에 연결된 직접 편집을 복원한다. 인증 만료 시 보존하며 명시적 로그아웃 시 제거한다. 임시 보관은 서버 저장/확정과 다르다. 기존 확인본만 내보내며 자동 승인·외부 전달은 추가하지 않는다.
 
 계정 등록 재시도는 pending 계정의 loginId/이름/역할이 동일한 경우 기존 계정/인증 UID를 사용해 완료한다. 새 작업에서 요청한 비밀번호를 실제로 적용한 뒤 ready로 전환한다. ready 계정 중복 등록 및 pending 메타데이터 불일치는409이며, 오래된 미완료 작업은 새 작업을 덮어쓰지 못한다.
+
+### 공유 조회 API
+
+배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다. 모두 `plans.read`와 배정이 필요하다. Supabase 모드의 ADMINISTRATOR는 배정돼 있어도 403이며 소유 업무라는 이유만으로 허용하지 않는다. 없는·미배정·업무 없는·게시 해제된 리소스는 동일한 404다. mock 인증은 역할 검사를 생략하지만 배정은 검사한다.
+
+- `GET /api/shared/sources`: 배정된 게시 업무 `[{id,name}]`.
+- `GET /api/shared/sources/{source_id}/projects`: 업무의 모든 기획 `[{id,title,author_name,mine,status,current_version,updated_at}]`, `updated_at` 내림차순. `status`는 `draft`/`confirmed`/`preparing`.
+- `GET /api/shared/projects/{project_id}`: 위 필드와 `source_id`, `revisions[{version,created_at}]`, `draft`, `confirmed`. 읽기 전용 REPEATABLE READ.
+- `GET /api/shared/projects/{project_id}/revisions/{version}`: `{version,created_at,snapshot}`. 버전 0은 404.
+
+공개 산출물은 `prd`, `requirements`, `features`, `flow`, `screens`, `design_profile`(`evidence`는 빈 목록)이다. `idea`, `conversation_brief`, 메시지, job 값, proposal/revision `summary`, issues/diff는 반환하지 않는다. 첫 설명에서 자동 생성된 `title`은 숨기고 `prd.title` 또는 "제목 미정"을 쓴다. 모든 공유 응답(목록·상세 제목, `draft`, `confirmed`, revision `snapshot`)에서 `prd.title`이 같은 값이면 "제목 미정"으로 바꾼다(작성자가 바꾼 프로젝트 제목은 그대로 공유). 구현은 `backend/app/shared_api.py`다.
+
+### DEVELOPER 전용 API 명세
+
+`specs.read`는 DEVELOPER에게만 고정한다. DB 값이나 ADMIN 설정으로 바꿀 수 없다. 조회와 생성에는 `plans.read`와 현재 배정도 필요하다. 다른 역할은 리소스를 조회하기 전에 403이다. 작성자 API, 내보내기, 역할 검토에는 명세를 포함하지 않는다.
+
+- `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다.
+- `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 고정하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐거나 코드 전송 동의가 다르면 409다. 작성자의 현재 배정은 확인하지 않는다.
+
+### API 경로 확인 결과
+
+`verification`은 확인기 버전, 최종 판단과 이유, 기존 API별 확인 결과를 저장한다. 상태는 `confirmed/unconfirmed`다. 미확인 이유는 `not_found/uncited_file/ambiguous_app/verifier_error` 중 하나다. 확인된 항목에는 선언 파일과 줄 번호, 메서드 제한이 없는지, 설정 접두사를 비교에서 제외했는지가 포함된다. 지원 범위는 [백엔드 안내](../../rules/backend.md#api-경로-확인)를 따른다.

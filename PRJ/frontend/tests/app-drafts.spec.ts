@@ -3,8 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 const snapshot = { prd: { title: "발주 업무", roles: ["담당자"], platforms: ["desktop"], assumptions: [], sections: [{ id: "prd-goal", group: "개요", title: "제품 목표와 핵심 범위", content: "기존 확인본의 목표" }] }, requirements: [], features: [], flow: { nodes: [], edges: [] }, screens: [] };
 const id = "11111111-1111-4111-8111-111111111111";
 async function boundary(page: Page) {
-  const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export"];
-  const policy = Object.fromEntries(["USER1", "USER2", "ADMINISTRATOR"].map(role => [role, Object.fromEntries(permissions.map(p => [p, true]))]));
+  const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export", "specs.read"];
+  const policy = Object.fromEntries(["USER1", "USER2", "DEVELOPER", "ADMINISTRATOR"].map(role => [role, Object.fromEntries(permissions.map(p => [p, p === "specs.read" ? role === "DEVELOPER" : role !== "DEVELOPER" || p === "plans.read"]))]));
   const identity = { account: { id: "draft-owner", loginId: "worker", name: "업무 담당자", role: "USER1", active: true }, policy };
   let version = 1;
   const project = () => ({ id, source_id: null, title: "발주 업무", idea: "발주 승인 개선", current_version: version, updated_at: new Date().toISOString() });

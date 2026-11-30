@@ -3,7 +3,7 @@ import { ArrowLeft, Plus, Search } from "lucide-react";
 import {
   accountService,
   can,
-  fixedPermissions,
+  fixedPermissionRoles,
   permissionLabels,
   permissions,
   roles,
@@ -15,7 +15,7 @@ import {
 } from "./accounts";
 import { api, ApiError } from "./api";
 import { Brand } from "./BusinessHome";
-import type { Source } from "./types";
+import type { AssignableSource } from "./types";
 
 type Form = {
   loginId: string;
@@ -36,8 +36,9 @@ const date = (value: string | null) =>
 const descriptions: Record<Role, string> = {
   USER1: "담당 업무를 바탕으로 본인의 기획을 작성합니다.",
   USER2: "USER1과 동일한 기본 기획 권한을 갖습니다. 필요 시 별도로 조정합니다.",
+  DEVELOPER: "배정된 프로젝트의 기획과 API 명세를 조회합니다.",
   ADMINISTRATOR:
-    "계정·권한을 관리하고 본인이 연결한 업무를 배정합니다. 다른 사람의 기획은 열람하지 않습니다.",
+    "계정·권한을 관리하고 게시된 모든 업무를 배정합니다. 다른 사람의 기획은 열람하지 않습니다.",
 };
 export default function UserManagement({
   page,
@@ -71,9 +72,11 @@ export default function UserManagement({
   const [form, setForm] = useState<Form>(blank);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sources, setSources] = useState<Source[]>([]);
+  const [sources, setSources] = useState<AssignableSource[]>([]);
   const [assignments, setAssignments] = useState<Record<string, boolean>>({});
-  const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
+  const [assignmentsFor, setAssignmentsFor] = useState<string | null>(null);
+  const assignmentsLoaded =
+    !!selected && selected !== "new" && assignmentsFor === selected.id;
   const loadAudit = useCallback(async (cursor?: string) => {
     if (auditLoadingRef.current) return;
     auditLoadingRef.current = true;
@@ -111,15 +114,14 @@ export default function UserManagement({
   useEffect(() => {
     let active = true;
     setAssignments({});
-    setAssignmentsLoaded(false);
+    setAssignmentsFor(null);
     setSources([]);
     if (!selected || selected === "new" || !can(identity, "sources.assign"))
       return;
-    api<Source[]>("/api/sources")
+    api<AssignableSource[]>("/api/sources/assignable")
       .then(async (all) => {
-        const owned = all.filter((s) => s.can_manage && s.publication_id);
         const values = await Promise.all(
-          owned.map(
+          all.map(
             async (s) =>
               [
                 s.id,
@@ -132,9 +134,9 @@ export default function UserManagement({
           ),
         );
         if (active) {
-          setSources(owned);
+          setSources(all);
           setAssignments(Object.fromEntries(values));
-          setAssignmentsLoaded(true);
+          setAssignmentsFor(selected.id);
         }
       })
       .catch(onError);
@@ -455,8 +457,8 @@ export default function UserManagement({
                         <div className="editor-section">
                           <h3>사용 가능한 업무</h3>
                           <p>
-                            본인이 게시한 업무를 배정합니다. 해제해도 기존
-                            문서와 확인본은 유지됩니다.
+                            배정할 수 있는 게시된 업무를 배정합니다. 해제해도
+                            기존 문서와 확인본은 유지됩니다.
                           </p>
                           {!assignmentsLoaded ? (
                             <p>업무 배정을 불러오는 중…</p>
@@ -471,13 +473,8 @@ export default function UserManagement({
                               >
                                 <input
                                   type="checkbox"
-                                  disabled={
-                                    busy || selected.id === identity.account.id
-                                  }
-                                  checked={
-                                    !!assignments[s.id] ||
-                                    selected.id === identity.account.id
-                                  }
+                                  disabled={busy}
+                                  checked={!!assignments[s.id]}
                                   onChange={(e) => {
                                     const assigned = e.target.checked;
                                     setAssignments((current) => ({
@@ -513,8 +510,6 @@ export default function UserManagement({
                                   <strong>{s.name}</strong>
                                   <small>
                                     {s.description || "게시된 업무"}
-                                    {selected.id === identity.account.id &&
-                                      " · 업무 소유자"}
                                   </small>
                                 </span>
                               </label>
@@ -554,8 +549,10 @@ export default function UserManagement({
                       <tr key={p}>
                         <th>
                           {permissionLabels[p]}
-                          {fixedPermissions.includes(p) && (
-                            <small>관리자 전용 · 고정</small>
+                          {fixedPermissionRoles[p] && (
+                            <small>
+                              {fixedPermissionRoles[p] === "DEVELOPER" ? "개발자" : "관리자"} 전용 · 고정
+                            </small>
                           )}
                         </th>
                         {roles.map((r) => (
@@ -568,7 +565,7 @@ export default function UserManagement({
                                 busy ||
                                 !policy ||
                                 r === "ADMINISTRATOR" ||
-                                fixedPermissions.includes(p)
+                                !!fixedPermissionRoles[p]
                               }
                               onChange={(e) => {
                                 const enabled = e.target.checked;
@@ -604,8 +601,9 @@ export default function UserManagement({
                 </table>
               </div>
               <p className="muted">
-                계정·권한·이력 관리는 ADMINISTRATOR에 고정됩니다. 다른 사용자의
-                기획을 조회하는 권한은 제공하지 않습니다.
+                계정·권한·이력 관리는 ADMINISTRATOR에, API 명세 조회는 DEVELOPER에 고정됩니다. 다른 사용자의
+                기획은 조회 권한이 있고 업무에 배정된 USER1·USER2·DEVELOPER만
+                읽기 전용으로 볼 수 있습니다.
               </p>
             </section>
           </>

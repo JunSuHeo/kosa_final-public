@@ -51,6 +51,7 @@ import { Canvas, FeaturesView, Inspector, PrdDocument } from "./Documents";
 import Wireframes from "./Wireframes";
 import { ImplementationDocument } from "./Sources";
 import BusinessHome, { Brand, Intake } from "./BusinessHome";
+import SharedProject from "./SharedProject";
 import SourceSettings from "./SourceSettings";
 import { clearTabDrafts, readTabDraft, removeTabDraft, tabDraftKey, writeTabDraft } from "./drafts";
 import "./journey.css";
@@ -84,8 +85,16 @@ const panels: { id: Panel; label: string; icon: typeof FileText }[] = [
   { id: "documents", label: "자료", icon: FolderOpen },
   { id: "versions", label: "기록", icon: History },
 ];
+const uuidPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// null means there is no shared route. An invalid ID becomes "", which opens the denial screen.
+const sharedFromURL = () => {
+  const id = new URLSearchParams(window.location.search).get("shared");
+  return id === null || uuidPattern.test(id) ? id : "";
+};
 const projectFromURL = () =>
-  new URLSearchParams(window.location.search).get("project");
+  sharedFromURL() !== null
+    ? null
+    : new URLSearchParams(window.location.search).get("project");
 const projectRoute = () => {
   const query = new URLSearchParams(window.location.search);
   const requestedTab = query.get("tab");
@@ -95,7 +104,7 @@ const projectRoute = () => {
   return { tab, review: query.get("review") === "1", confirmed: query.get("confirmed") === "1" };
 };
 const pageFromURL = () =>
-  new URLSearchParams(window.location.search).get("view") || "home";
+  (sharedFromURL() === null && new URLSearchParams(window.location.search).get("view")) || "home";
 function Logo({ compact = false }: { compact?: boolean }) {
   return compact ? <HomeIcon size={23} /> : <Brand />;
 }
@@ -121,6 +130,8 @@ export default function App() {
   const [page, setPage] = useState(pageFromURL);
   const [mobileView, setMobileView] = useState<"chat" | "artifacts">(() => projectRoute().tab ? "artifacts" : "chat");
   const [projectId, setProjectId] = useState<string | null>(projectFromURL);
+  const [sharedId, setSharedId] = useState<string | null>(sharedFromURL);
+  const viewingShared = sharedId !== null;
   const idRef = useRef(projectId);
   idRef.current = projectId;
   const [bundle, setBundle] = useState<Bundle | null>(null);
@@ -198,7 +209,7 @@ export default function App() {
     }
   }, []);
   useEffect(() => {
-    if (authed && allowed("plans.read")) refreshProjects().catch(handleError);
+    if (authed && !viewingShared && allowed("plans.read")) refreshProjects().catch(handleError);
     if (!authed) {
       generationRequest.current++;
       historyRequest.current++;
@@ -211,6 +222,7 @@ export default function App() {
     }
   }, [
     authed,
+    viewingShared,
     identity?.account.id,
     identity?.policy,
     refreshProjects,
@@ -290,6 +302,7 @@ export default function App() {
     const back = () => {
       idRef.current = projectFromURL();
       setProjectId(projectFromURL());
+      setSharedId(sharedFromURL());
       setPage(pageFromURL());
       const route = projectRoute();
       setTab(route.tab ?? "prd");
@@ -319,6 +332,7 @@ export default function App() {
     );
     idRef.current = id;
     setProjectId(id);
+    setSharedId(null);
     setPage("home");
     setMobileView(confirmed ? "artifacts" : "chat");
     setTab("prd");
@@ -337,9 +351,18 @@ export default function App() {
     );
     idRef.current = null;
     setProjectId(null);
+    setSharedId(null);
     setPage(next);
     setError("");
     if (next === "home") refreshProjects().catch(handleError);
+  };
+  const openShared = (id: string) => {
+    window.history.pushState({}, "", `/?shared=${id}`);
+    idRef.current = null;
+    setProjectId(null);
+    setSharedId(id);
+    setPage("home");
+    setError("");
   };
   useEffect(() => {
     if (!authed || !health) return;
@@ -356,19 +379,20 @@ export default function App() {
                 ? "sources.manage"
                 : page === "intake"
                   ? "plans.create"
-                  : projectId
+                  : projectId || viewingShared
                     ? "plans.read"
                     : null;
     if (needed && !allowed(needed)) {
       window.history.replaceState({}, "", "/");
       idRef.current = null;
       setProjectId(null);
+      setSharedId(null);
       setPage("home");
       setBundle(null);
       setEdit(null);
       setError("이 화면을 사용할 권한이 없어 업무 홈으로 이동했습니다.");
     }
-  }, [authed, health, page, projectId, identity]);
+  }, [authed, health, page, projectId, viewingShared, identity]);
   const create = async (idea: string, source: Source, intent: PlanningIntent) =>
     !!(await run(async () => {
       const owner = identity!.account.id;
@@ -823,7 +847,14 @@ export default function App() {
           </button>
         </div>
       )}
-      {!projectId ? (
+      {sharedId !== null && identity && allowed("plans.read") ? (
+        <SharedProject
+          projectId={sharedId}
+          identity={identity}
+          onHome={() => openPage("home")}
+          onError={handleError}
+        />
+      ) : !projectId ? (
         ["accounts", "permissions", "audit"].includes(page) &&
         identity &&
         allowed("accounts.manage") ? (
@@ -868,6 +899,7 @@ export default function App() {
           />
         ) : (
           <BusinessHome
+            identity={identity!}
             navigation={navigation}
             accountMenu={accountMenu}
             canCreate={allowed("plans.create")}
@@ -877,6 +909,7 @@ export default function App() {
             projects={projects}
             health={health}
             onOpen={(id, confirmed) => navigate(id, undefined, confirmed)}
+            onOpenShared={openShared}
             onStart={(source, intent) => openPage("intake", source, intent)}
             onSettings={() =>
               openPage(allowed("sources.manage") ? "settings" : "assignments")

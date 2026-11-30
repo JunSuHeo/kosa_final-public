@@ -27,10 +27,10 @@ def seed_test_accounts(secret, *, reset_passwords=False):
         raise ValueError('테스트 계정 구성에는 APP_ENV=local, AUTH_MODE=supabase가 필요합니다.')
     if not 10 <= len(secret) <= 128:
         raise ValueError('비밀번호는 10~128자로 지정해 주세요.')
-    expected = [('admin', 'ADMINISTRATOR'), ('user1', 'USER1'), ('user2', 'USER2')]
+    expected = [('admin', 'ADMINISTRATOR'), ('user1', 'USER1'), ('user2', 'USER2'), ('developer1', 'DEVELOPER')]
     with connect() as c:
         existing = {row['login_id']: row for row in c.execute(
-            "SELECT * FROM studio_accounts WHERE login_id IN ('admin','user1','user2')").fetchall()}
+            "SELECT * FROM studio_accounts WHERE login_id IN ('admin','user1','user2','developer1')").fetchall()}
         for login_id, role in expected:
             row = existing.get(login_id)
             if row and (row['role'] != role or (row['provisioning_status'] == 'ready' and not row['active'])):

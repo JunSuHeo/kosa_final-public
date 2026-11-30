@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-const roles = ["USER1", "USER2", "ADMINISTRATOR"] as const;
+const roles = ["USER1", "USER2", "DEVELOPER", "ADMINISTRATOR"] as const;
 type Role = typeof roles[number];
-const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export", "sources.manage", "sources.assign", "accounts.manage", "roles.manage", "audit.read"];
+const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export", "sources.manage", "sources.assign", "accounts.manage", "roles.manage", "audit.read", "specs.read"];
 
 async function authBoundary(page: Page, role: Role = "ADMINISTRATOR") {
-  const policy = Object.fromEntries(roles.map(r => [r, Object.fromEntries(permissions.map(p => [p, r === "ADMINISTRATOR" || p.startsWith("plans.")]))]));
+  const policy = Object.fromEntries(roles.map(r => [r, Object.fromEntries(permissions.map(p => [p, p === "specs.read" ? r === "DEVELOPER" : r === "ADMINISTRATOR" || (r === "DEVELOPER" ? p === "plans.read" : p.startsWith("plans."))]))]));
   const identity = {
     account: { id: "demo-user", loginId: "admin", name: "IT 관리자", role, active: true, sessionVersion: 1, createdAt: new Date().toISOString(), lastLoginAt: null }, policy,
   };

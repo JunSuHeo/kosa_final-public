@@ -13,7 +13,7 @@ from .repositories import RepositoryError, github_url, local_path, planning_cont
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
 from .design import extract_design
-from .accounts import audit
+from .accounts import audit, is_administrator
 
 router = APIRouter(prefix="/api/sources")
 User = Annotated[str, Depends(current_user)]
@@ -48,6 +48,14 @@ def owned_source(c, source_id, owner, *, lock=False):
         (source_id, owner),
     ).fetchone()
     if not source:
+        raise HTTPException(404, "기준 프로젝트를 찾을 수 없습니다.")
+    return source
+
+
+def assignable_source(c, source_id: UUID, actor: str, *, lock: bool = False) -> dict:
+    source = c.execute("SELECT * FROM studio_sources WHERE id=%s" + (" FOR UPDATE" if lock else ""), (source_id,)).fetchone()
+    if not source or (source["owner_id"] != actor and not (
+            source["publication_id"] and settings().auth_mode == "supabase" and is_administrator(c, actor))):
         raise HTTPException(404, "기준 프로젝트를 찾을 수 없습니다.")
     return source
 
@@ -174,10 +182,20 @@ def list_sources(owner: User):
         return result
 
 
+@router.get("/assignable")
+def list_assignable_sources(owner: User):
+    with connect() as c:
+        everyone = settings().auth_mode == "supabase" and is_administrator(c, owner)
+        return c.execute(
+            "SELECT s.id, s.name, s.description, pub.created_at AS published_at FROM studio_sources s "
+            "JOIN studio_source_publications pub ON pub.id=s.publication_id "
+            "WHERE (%s OR s.owner_id=%s) ORDER BY s.created_at DESC", (everyone, owner)).fetchall()
+
+
 @router.get("/{source_id}/assignments")
 def list_assignments(source_id: UUID, owner: User):
     with connect() as c:
-        owned_source(c, source_id, owner)
+        assignable_source(c, source_id, owner)
         return c.execute("SELECT account_id,created_at FROM studio_source_assignments WHERE source_id=%s ORDER BY created_at", (source_id,)).fetchall()
 
 
@@ -186,7 +204,7 @@ def assign_source(source_id: UUID, account_id: str, owner: User):
     if not 1 <= len(account_id) <= 100 or account_id.strip() != account_id:
         raise HTTPException(422, "계정 식별자를 확인해 주세요.")
     with connect() as c:
-        source = owned_source(c, source_id, owner, lock=True)
+        source = assignable_source(c, source_id, owner, lock=True)
         if not source["publication_id"]:
             raise HTTPException(409, "게시된 업무만 배정할 수 있습니다.")
         if settings().auth_mode == 'supabase' and not c.execute(
@@ -202,7 +220,7 @@ def assign_source(source_id: UUID, account_id: str, owner: User):
 @router.delete("/{source_id}/assignments/{account_id}")
 def unassign_source(source_id: UUID, account_id: str, owner: User):
     with connect() as c:
-        source = owned_source(c, source_id, owner, lock=True)
+        source = assignable_source(c, source_id, owner, lock=True)
         changed = c.execute("DELETE FROM studio_source_assignments WHERE source_id=%s AND account_id=%s RETURNING account_id", (source_id, account_id)).fetchone()
         if changed and settings().auth_mode == 'supabase':
             audit(c, owner, '업무 배정 해제', account_id, source['name'])

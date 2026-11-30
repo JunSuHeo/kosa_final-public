@@ -17,7 +17,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/app/db.py` | psycopg 연결, 정렬된 SQL migration 실행과 초기화 잠금 |
 | `backend/app/schema.py` | 엄격한 snapshot·출력 타입, 연결 검증, diff |
 | `backend/app/review.py` | AI/수동 proposal과 승인에 공유하는 검증·diff |
-| `backend/app/worker.py` | 저장소 분석 → 생성 job → 역할 검토 큐 조회, 단계별 저장·재개 |
+| `backend/app/worker.py` | 저장소 분석 → 생성 job → 역할 검토 → API 명세(최대 20개) 큐 조회, 단계별 저장·재개. 명세 하나가 실패해도 다음 명세를 계속 처리 |
 | `backend/app/generation.py` | 단계별 출력 schema, OpenAI/OpenRouter 호출, mock 결과 |
 | `backend/app/role_reviews.py` | 독립 검토, snapshot hash·근거 ID·원문 검증, 실패 역할 재시도 |
 | `backend/app/repositories.py` | 고정 커밋의 읽기 전용 로컬 Git / GitHub 분석·상한·제외 규칙 |
@@ -28,8 +28,10 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/migrations/004_studio_row_security.sql` | 앱 테이블의 RLS 활성화, 서버 연결 역할은 테이블 소유권으로 접근 |
 | `backend/migrations/006_accounts.sql` | 서버 계정·권한·세션·감사 테이블 |
 | `backend/migrations/007_runtime_security.sql` | 전용 런타임 역할, RLS 및 데이터 이전 제약 |
+| `backend/migrations/010_api_specs.sql` | 확인본별 API 명세 작업(provider·model·ai_mode·prompt_version은 항상 NOT NULL로 고정) `studio_api_specs`(RLS, `studio_runtime`은 SELECT/INSERT/UPDATE만) |
+| `backend/app/api_specs.py` | 업무에 연결된 기획을 승인할 때 같은 트랜잭션에서 명세 행을 저장(AI 호출 없음). 작성자 권한·코드 전송 동의가 없으면 `failed`로 저장하고 승인은 유지. worker는 `process_api_spec`(명세별 advisory lock 시드 4)으로 provider·model·ai_mode·prompt_version·코드 기준을 확인한 뒤 생성하고, 형식·근거 검증 → 경로 확인기 → 서버 최종 판단 순으로 `{spec, verification}`을 저장한다. 형식 오류와 jsonb에 저장할 수 없는 AI 출력(NUL, 짝 없는 surrogate, 비유한 수, 지원하지 않는 값; 키 포함)은 고정 문구로 실패 처리하고 usage는 보존한다. 결과 저장 중 `psycopg.DataError`가 나면 새 트랜잭션에서 고정 문구의 `failed`로 저장해 같은 출력을 무한 재생성하지 않으며(정상·검증 실패 저장에서는 저장할 수 있는 usage를 전부 보존하고, 저장할 수 없을 때만 안전한 키의 유한한 숫자 토큰 수로 줄임. `DataError` 뒤의 `failed` 저장은 방금 실패한 usage를 재사용하지 않고 고정 메타데이터(고정된 공급자·모델·모드·프롬프트, 시각, 고정 오류 문구)와 최소 토큰 수만 쓰며, 그것도 `DataError`면 usage를 null로 저장한다. 직렬화할 수 없는 결과도 같은 `failed` 처리이며 이전 시도 기록은 그대로 보존), 연결 오류 같은 운영 오류는 재시작 후 다시 처리한다. 시도 기록은 보존하며 AI·검증 중에는 DB 트랜잭션을 열지 않는다. 프롬프트는 `prompts/api_spec.v1.md` |
 
-`manage.py seed-test-accounts`는 local Supabase 환경에서만 admin/user1/user2를 명시적으로 구성한다. 비밀번호는 대화형 입력 또는 `--password-file`로 받고 일반 재실행은 기존 계정·정책을 유지한다. `--reset-passwords`만 기존 비밀번호를 바꾸고 세션을 해제한다. 역할·활성 상태가 다르면 자동 변경하지 않는다. `test_seed_accounts.py`가 생성·재실행·정책/소유 데이터 보존·세션 해제·모드/역할 충돌을 검증한다.
+`manage.py seed-test-accounts`는 local Supabase 환경에서만 admin/user1/user2/developer1을 명시적으로 구성한다. 비밀번호는 대화형 입력 또는 `--password-file`로 받고 일반 재실행은 기존 계정·정책을 유지한다. `--reset-passwords`만 기존 비밀번호를 바꾸고 세션을 해제한다. 역할·활성 상태가 다르면 자동 변경하지 않는다. `test_seed_accounts.py`가 생성·재실행·정책/소유 데이터 보존·세션 해제·모드/역할 충돌을 검증한다.
 
 ## 생성·승인 흐름
 
@@ -128,3 +130,32 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 `github_connection.py`에서 GitHub App 사용자 승인과 저장소 목록을 처리한다. state는 등록을 시작한 H‑PlanIT 계정에 묶이고 PKCE로 코드를 교환한다. 토큰은 `008_github_connections.sql` 테이블에 암호화하며, API와 worker는 저장소 소유자 기준으로 토큰을 조회하고 갱신한다. GitHub 분석 버전 `git-text.v2`는 전체 60초 제한 없이 commit, tree, blob을 읽고 파일 수·크기 상한과 GitHub 요청별 타임아웃을 적용한다. 같은 커밋의 기존 분석 버전은 보존한다.
 
 현업 대화 프로젝트에서 초안 또는 수정안 생성 요청이 최근 사용자 메시지와 같으면 그 메시지를 다시 저장하지 않는다. 생성 작업은 기존 요청과 대화 이력을 읽어 실행한다.
+
+## 공유 조회 API
+
+- `app/shared_api.py`: `/api/shared` 라우터, `shared_source`/`shared_project`(`lock=True`는 기획 → 업무 순서로 잠금), `public_snapshot`, `public_title`. 테스트는 `tests/test_shared_projects.py`.
+- 기획과 업무를 함께 잠글 때는 항상 기획 → 업무 순서다. 분기 생성도 외래 키가 원본 기획을 잠그므로 업무보다 원본 기획을 먼저 잠근다. 동시 승인 검증은 `tests/test_api_specs.py`에 있다.
+- `accounts.request_permission`이 `/api/shared` 하위 모든 메서드에 `plans.read`를 요구한다. `assignable_source`는 배정 관리용이며 공유 조회에 쓰지 않는다.
+- 배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다.
+
+## API 경로 확인
+
+`route_verification/`은 기획에 고정된 `analysis.files`만 읽는다. 대상 코드를 실행·빌드·import하지 않고 네트워크나 AI도 호출하지 않는다. 메서드와 전체 경로가 같고 선언 파일이 AI가 인용한 파일일 때만 확인한다. 분석 결과를 확신할 수 없으면 미확인이며 명세는 실패하지 않는다. 추출기 하나가 실패해도 다른 결과는 유지한다.
+
+| 대상 | 지원 범위 |
+| --- | --- |
+| Spring MVC | `src/main/webapp/WEB-INF/web.xml`과 연결된 Spring XML, 같은 모듈의 `src/main/java` 컨트롤러, 안전하게 확인되는 표준 `jsonView`. component-scan의 Controller·RestController·Service·Repository 애노테이션 필터를 계산한다. Java 설정, 예전 Eclipse 폴더 구조, 다른 모듈의 컨트롤러는 미확인이다. |
+| Spring Boot | 같은 모듈의 `@SpringBootApplication` 하나와 기본 또는 리터럴 패키지 스캔. 경로나 스캔을 바꾸는 코드가 있으면 모듈 전체가 미확인이다. WebFlux와 Kotlin은 지원하지 않는다. |
+| FastAPI | 모듈 최상위의 앱·router·정적 import·중첩 접두사. 앱을 만드는 함수, 조건부 등록, `mount`된 앱, `import *`를 쓰는 파일, router를 연결한 뒤 추가한 경로는 미확인이다. `mount` 처리와 한계는 아래를 따른다. |
+
+FastAPI의 `mount`는 앱별로 판단한다.
+
+- 대상이 파일 전체에서 한 번만 정의된 이름으로 확인되면 그 앱만 제외한다. 같은 방식으로 확인되는 `StaticFiles(...)`와 리터럴 `http(s)://` 주소를 쓰는 `requests`의 `mount`는 무시한다.
+- 대상을 알 수 없는 `mount`가 하나라도 있으면 다른 코드로 전달될 수 있는 앱을 미확인으로 둔다. 같은 파일에서 값으로 쓰이거나, 다른 파일에서 같은 이름을 import·속성·문자열로 쓰는 앱이다. `app.get(...)` 같은 등록 메서드 호출에만 쓰인 앱은 유지한다. 같은 파일의 데코레이터 없는 모듈 최상위 함수에 넘긴 앱도, 함수가 그 매개변수를 등록 메서드나 결과를 쓰지 않는 `getattr(target, name)(...)`의 호출 대상으로만 쓰면 유지한다. 그래서 알 수 없는 `mount`와 `uvicorn.run(app)`이 함께 있으면 `app`은 미확인이다.
+- 문자열 `mount`는 `getattr`, `attrgetter`, `methodcaller`, `__getattribute__`, `vars()[...]`, `__dict__[...]`에서 속성 이름으로 쓰일 때만 본다. `getattr` 등의 이름은 문자열 상수의 결합도 계산한다. 파일에서 한 번만 정의된 이름만 상수로 쓴다. 이름을 계산할 수 없으면 (1) 대상이 `FastAPI` 클래스나 확인된 앱·router일 때, (2) `getattr`·`__getattribute__` 결과를 `mount`와 맞는 인자로 바로 호출할 때, (3) 저장소에 값이 정확히 `mount`나 `Mount`인 문자열도 있을 때 알 수 없는 `mount`로 본다.
+- 해석하지 못한 파일은 단어만 비교한다. 탐색 상한을 넘으면 FastAPI 전체가 미확인이다. 테스트 파일은 보지 않는다.
+- 정적으로 알 수 없어 잘못 확인될 수 있는 경우: 매개변수 같은 대상에서 계산할 수 없는 이름으로 꺼낸 메서드를 변수에 담아 나중에 mount하고 저장소에 `mount` 문자열도 없을 때, `getattr` 자체에 다른 이름을 붙일 때, `globals()`를 순회하며 mount할 때, 다른 파일에서 모듈 속성을 바꿀 때, 외부 패키지나 분석에서 빠진 파일이 mount할 때.
+
+컨트롤러에 Service나 Repository 애노테이션도 있으면 미확인이다. Boot의 context/servlet path와 FastAPI의 `root_path` 같은 설정 접두사는 비교하지 않는다. 분석은 UTF-8 파일만 읽으며 파일 상한에 걸린 코드는 확인할 수 없다. 저장소 분석의 제외 파일 목록에는 경로가 없어서, 분석에서 빠진 파일이 라우팅 동작을 바꾸는지까지는 알 수 없다. `.properties`는 읽지 않는다.
+
+저장소 코드는 신뢰하지 않는다. 문자열 길이, 경로 수, router 연결, XML import에 상한을 두고 상수 계산 결과를 재사용한다. 상한을 넘으면 미확인이다. `test_route_limits.py`가 분석이 제한 시간 안에 끝나는지 검사한다.

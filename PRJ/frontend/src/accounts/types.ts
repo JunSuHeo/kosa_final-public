@@ -1,7 +1,7 @@
-export const roles = ["USER1", "USER2", "ADMINISTRATOR"] as const;
+export const roles = ["USER1", "USER2", "DEVELOPER", "ADMINISTRATOR"] as const;
 export type Role = (typeof roles)[number];
 export const permissionLabels = {
-  "plans.read": "본인 기획 조회",
+  "plans.read": "기획 조회",
   "plans.create": "기획 작성",
   "plans.edit": "기획 수정·AI 대화",
   "plans.confirm": "현업 확인본 저장",
@@ -11,14 +11,16 @@ export const permissionLabels = {
   "accounts.manage": "계정 관리",
   "roles.manage": "역할·권한 설정",
   "audit.read": "변경 이력 조회",
+  "specs.read": "API 명세 조회",
 } as const;
 export type Permission = keyof typeof permissionLabels;
 export const permissions = Object.keys(permissionLabels) as Permission[];
-export const fixedPermissions: Permission[] = [
-  "accounts.manage",
-  "roles.manage",
-  "audit.read",
-];
+export const fixedPermissionRoles: Partial<Record<Permission, Role>> = {
+  "accounts.manage": "ADMINISTRATOR",
+  "roles.manage": "ADMINISTRATOR",
+  "audit.read": "ADMINISTRATOR",
+  "specs.read": "DEVELOPER",
+};
 export type Policy = Record<Role, Record<Permission, boolean>>;
 export interface Account {
   id: string;
@@ -86,7 +88,7 @@ export function can(
   permission: Permission,
 ): boolean {
   if (!identity?.account.active) return false;
-  if (fixedPermissions.includes(permission))
-    return identity.account.role === "ADMINISTRATOR";
+  const fixedRole = fixedPermissionRoles[permission];
+  if (fixedRole) return identity.account.role === fixedRole;
   return identity.policy[identity.account.role][permission];
 }

@@ -1,0 +1,359 @@
+{
+  "$defs": {
+    "Endpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 80,
+          "pattern": "^api-.+",
+          "title": "Id",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "reuse",
+            "modify",
+            "create"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 300,
+          "pattern": "^/[^\\s?#]*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RouteRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 3000,
+          "title": "Description",
+          "type": "string"
+        },
+        "change_summary": {
+          "maxLength": 3000,
+          "title": "Change Summary",
+          "type": "string"
+        },
+        "feature_ids": {
+          "items": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Feature Ids",
+          "type": "array"
+        },
+        "auth": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Auth",
+          "type": "string"
+        },
+        "request_fields": {
+          "items": {
+            "$ref": "#/$defs/RequestField"
+          },
+          "maxItems": 60,
+          "title": "Request Fields",
+          "type": "array"
+        },
+        "responses": {
+          "items": {
+            "$ref": "#/$defs/Response"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Responses",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "maxItems": 12,
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "method",
+        "path",
+        "current",
+        "title",
+        "description",
+        "change_summary",
+        "feature_ids",
+        "auth",
+        "request_fields",
+        "responses",
+        "evidence"
+      ],
+      "title": "Endpoint",
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 1500,
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "quote"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "RequestField": {
+      "additionalProperties": false,
+      "properties": {
+        "location": {
+          "enum": [
+            "path",
+            "query",
+            "header",
+            "body"
+          ],
+          "title": "Location",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "object",
+            "array"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "description": {
+          "maxLength": 3000,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "location",
+        "name",
+        "type",
+        "required",
+        "description"
+      ],
+      "title": "RequestField",
+      "type": "object"
+    },
+    "Response": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "maximum": 599,
+          "minimum": 200,
+          "title": "Status",
+          "type": "integer"
+        },
+        "description": {
+          "maxLength": 3000,
+          "title": "Description",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/ResponseField"
+          },
+          "maxItems": 60,
+          "title": "Fields",
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "description",
+        "fields"
+      ],
+      "title": "Response",
+      "type": "object"
+    },
+    "ResponseField": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "integer",
+            "number",
+            "boolean",
+            "object",
+            "array"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "description": {
+          "maxLength": 3000,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "required",
+        "description"
+      ],
+      "title": "ResponseField",
+      "type": "object"
+    },
+    "RouteRef": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 300,
+          "pattern": "^/[^\\s?#]*$",
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "path"
+      ],
+      "title": "RouteRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "maxLength": 3000,
+      "title": "Summary",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "changes",
+        "none",
+        "undetermined"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "decision_reason": {
+      "maxLength": 3000,
+      "title": "Decision Reason",
+      "type": "string"
+    },
+    "endpoints": {
+      "items": {
+        "$ref": "#/$defs/Endpoint"
+      },
+      "maxItems": 20,
+      "title": "Endpoints",
+      "type": "array"
+    },
+    "assumptions": {
+      "items": {
+        "maxLength": 1500,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "open_questions": {
+      "items": {
+        "maxLength": 1500,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Open Questions",
+      "type": "array"
+    }
+  },
+  "required": [
+    "summary",
+    "decision",
+    "decision_reason",
+    "endpoints",
+    "assumptions",
+    "open_questions"
+  ],
+  "title": "ApiSpec",
+  "type": "object"
+}

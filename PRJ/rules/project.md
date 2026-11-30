@@ -28,7 +28,7 @@ kosa_final-public/
     ├── backend/app/         # FastAPI, worker, 모델 호출, 저장소 분석
     ├── backend/migrations/  # PostgreSQL SQL
     ├── backend/tests/       # PostgreSQL 기반 pytest
-    ├── prompts/             # 생성·역할 검토·소스 기반 기획 프롬프트
+    ├── prompts/             # 생성·역할 검토·소스 기반 기획·API 명세 프롬프트
     ├── infra/               # 이미지 빌드, nginx, 선택적 저장소 마운트
     ├── scripts/             # E2E, smoke, 평가·운영 검증
     ├── docs/                # 계약, 구현 계획, 기존 검증 근거
@@ -36,7 +36,7 @@ kosa_final-public/
     └── compose.yaml         # 서비스·테스트 구성
 ```
 
-계정·역할 정책·세션·감사 이력은 서버 DB에서 관리하고 비밀번호 검증은 Supabase Auth를 사용한다. 브라우저 계정 저장소는 사용하지 않는다. local 전용 `seed-test-accounts` 관리 명령으로 admin/user1/user2를 명시적으로 구성한다.
+계정·역할 정책·세션·감사 이력은 서버 DB에서 관리하고 비밀번호 검증은 Supabase Auth를 사용한다. 브라우저 계정 저장소는 사용하지 않는다. local 전용 `seed-test-accounts` 관리 명령으로 admin/user1/user2/developer1을 명시적으로 구성한다.
 
 제품의 역할별 검토 데이터는 PostgreSQL의 `studio_reviews` / `studio_review_agents`에 저장한다.
 
@@ -51,6 +51,7 @@ kosa_final-public/
 | diff·경고를 확인하고 승인·거절 | `Review.tsx` | `main.py:decide`, `review.py`: 승인 재검증과 원자적 버전 갱신 |
 | 개발자·기획자·보안·UX·QA 검토 | `RoleReview.tsx` | `role_reviews.py`: 같은 snapshot, 최대 3개 동시 호출, 기획 자동 변경 없음 |
 | 과거 버전 조회·복원 제안·다운로드 | `App.tsx` | 복원도 새 proposal. `main.py:export`는 선택한 확정 revision만 사용 |
+| 배정된 프로젝트의 기획을 읽기 전용으로 조회 | `SharedProjects.tsx`, `SharedProject.tsx` | `shared_api.py`: 배정 확인 후 허용 필드만 응답, 작성자 API와 분리 |
 | 기준 저장소 등록 → 코드 범위 확인 → 변경 기획 | `Sources.tsx`, `App.tsx` | `source_api.py`, `repositories.py`, `source_review.py`, `source.v1.md` |
 
 재현 시나리오: [studio.spec.ts](../frontend/tests/studio.spec.ts), [source-planning.spec.ts](../frontend/tests/source-planning.spec.ts), [test_studio.py](../backend/tests/test_studio.py), [test_source_planning.py](../backend/tests/test_source_planning.py).
@@ -63,7 +64,10 @@ kosa_final-public/
 | API 요청·응답 | `main.py` / `source_api.py`, 호출 UI, `docs/spec/README.md` / `openapi.json`, 관련 테스트 |
 | 생성·복구·취소 | `worker.py`, `generation.py`, job 저장 구조, `test_auth_and_recovery.py` |
 | 역할 검토 | `role_reviews.py`, `RoleReview.tsx`, `review.v1.md`, `test_role_reviews.py` |
+| API 명세 생성 | `api_specs.py`, `api_spec_schema.py`, `worker.py`, `api_spec.v1.md`, `test_api_specs.py` |
+| 배정 기반 공유 | `shared_api.py`, `useSharedResource.ts`, `SharedProjects.tsx`, `SharedProject.tsx`, `shared-projects.spec.ts` |
 | 저장소 분석·구현 인계 | `repositories.py`, `source_api.py`, `source_review.py`, `Sources.tsx`, `source.v1.md` |
+| API 명세 | `api_spec_schema.py`, `api_specs.py`, `route_verification/`, `shared_api.py`, `ApiSpecView.tsx`, `api_spec.v1.md`, 관련 테스트 |
 | 실행·배포·환경변수 | `compose.yaml`, `infra/`, `config.py`, `.env.example`, `README.md` |
 
 ## 작업과 검증

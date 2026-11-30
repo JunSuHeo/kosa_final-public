@@ -1,8 +1,10 @@
 from uuid import uuid4
 
+from app.db import connect
 from app.worker import process
 from test_business_planning import setup_business, job
 from test_source_planning import repos
+from test_accounts import auth_server, create
 
 
 def auth(subject):
@@ -85,3 +87,43 @@ def test_unpublished_assignment_and_owner_only_management(client, repos):
     assert client.delete(endpoint).status_code == 200
     assert client.get(f"/api/sources/{source}/assignments").json() == []
     assert client.get("/api/sources", headers=auth("user1")).json() == []
+
+
+def test_admin_assigns_any_published_source_without_repository_access(client, repos, request):
+    _, source, snapshot, _ = setup_business(client, repos)
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    worker = create(server).json()
+    path = f"/api/sources/{source}"
+    rows = server.get("/api/sources/assignable").json()
+    assert [(row["id"], set(row)) for row in rows] == [
+        (source, {"id", "name", "description", "published_at"})]
+    assert server.put(f"{path}/assignments/{worker['id']}").status_code == 200
+    assert [r["account_id"] for r in server.get(f"{path}/assignments").json()] == [worker["id"]]
+    assert server.get(f"{path}/snapshots/{snapshot['id']}").status_code == 404
+    assert server.put("/api/roles/USER1/sources.assign", json={"enabled": True}).status_code == 200
+    login("worker", "new-password!")
+    assert server.get("/api/sources/assignable").json() == []
+    assert server.put(f"{path}/assignments/{worker['id']}").status_code == 404
+    login()
+    with connect() as c:
+        c.execute("UPDATE studio_sources SET publication_id=NULL WHERE id=%s", (source,))
+    assert server.get("/api/sources/assignable").json() == []
+    assert server.get(f"{path}/assignments").status_code == 404
+    server.put("/api/roles/USER1/sources.assign", json={"enabled": False})
+    login("worker", "new-password!")
+    assert server.get("/api/sources/assignable").status_code == 403
+
+
+def test_admin_manages_source_owned_by_another_account(client, repos, request):
+    _, source, _, _ = setup_business(client, repos)
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    worker = create(server).json()
+    with connect() as c:
+        c.execute("UPDATE studio_sources SET owner_id=%s WHERE id=%s", (worker["id"], source))
+    path = f"/api/sources/{source}"
+    assert [row["id"] for row in server.get("/api/sources/assignable").json()] == [source]
+    assert server.put(f"{path}/assignments/{worker['id']}").status_code == 200
+    assert server.delete(f"{path}/assignments/{worker['id']}").status_code == 200
+    assert server.get(f"{path}/snapshots/x").status_code in (404, 422)

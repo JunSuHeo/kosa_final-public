@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -292,11 +292,15 @@ function ScreenThumbnail({
   );
 }
 
-function WireSheet({ zoom, children }: { zoom: number; children: ReactNode }) {
-  const content = useRef<HTMLDivElement>(null);
+function WireSheet({ zoom, mobileScale, sheetRef, children }: {
+  zoom: number;
+  mobileScale: number;
+  sheetRef: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
-    const page = content.current!;
+    const page = sheetRef.current!;
     const measure = () => {
       const width = page.offsetWidth, height = page.offsetHeight;
       setSize(previous => previous.width === width && previous.height === height
@@ -310,9 +314,14 @@ function WireSheet({ zoom, children }: { zoom: number; children: ReactNode }) {
   return (
     <div
       className="wire-sheet-fit"
-      style={{ width: size.width * zoom / 100, height: size.height * zoom / 100 }}
+      style={{
+        "--wire-width": `${size.width}px`,
+        "--wire-height": `${size.height}px`,
+        "--desktop-wire-scale": zoom / 100,
+        "--mobile-wire-scale": mobileScale,
+      } as CSSProperties}
     >
-      <div ref={content} className="wire-sheet" style={{ transform: `scale(${zoom / 100})` }}>
+      <div ref={sheetRef} className="wire-sheet">
         {children}
       </div>
     </div>
@@ -329,6 +338,7 @@ export default function Wireframes({
   screenPreviews,
   previousSnapshot,
   changedBlockIds,
+  readOnly = false,
 }: {
   snapshot: Snapshot;
   screenPreviews?: Record<string, string>;
@@ -339,6 +349,7 @@ export default function Wireframes({
   onSelectItem: (id: string) => void;
   onFlow: () => void;
   focusId?: string | null;
+  readOnly?: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(false);
@@ -528,7 +539,11 @@ export default function Wireframes({
               <div className="wire-gallery-heading">
                 <span className="eyebrow">화면 시안</span>
                 <h2>업무에 필요한 화면을 확인해 보세요.</h2>
-                <p>화면을 선택해 세부 구성을 확인하고 다듬어 보세요.</p>
+                <p>
+                  {readOnly
+                    ? "화면을 선택해 세부 구성을 확인해 보세요."
+                    : "화면을 선택해 세부 구성을 확인하고 다듬어 보세요."}
+                </p>
               </div>
               <div className="wire-gallery">
                 {snapshot.screens.map((w, i) => (
@@ -584,20 +599,11 @@ export default function Wireframes({
                   />
                 </section>
               ) : (
-                <div
-                  className="wire-single"
-                  style={{
-                    paddingBottom: Math.max(40, (zoom / 100 - 1) * 800 + 40),
-                  }}
-                >
-                  <div
-                    className="wire-sheet"
-                    ref={sheetRef}
-                    style={{
-                      "--mobile-wire-scale": Math.max(0.25, (fit + zoom - 85) / 100),
-                      transform: `scale(${zoom / 100})`,
-                      transformOrigin: "top center",
-                    } as CSSProperties}
+                <div className="wire-single">
+                  <WireSheet
+                    zoom={zoom}
+                    mobileScale={Math.max(0.25, (fit + zoom - 85) / 100)}
+                    sheetRef={sheetRef}
                   >
                     <WirePage
                       screen={screen}
@@ -620,7 +626,7 @@ export default function Wireframes({
                       }
                       selectedBlock={blockId || undefined}
                       onSelect={
-                        !preview
+                        !preview && !readOnly
                           ? (id) => {
                               setBlockId(id);
                               setProperties(true);
@@ -822,50 +828,54 @@ export default function Wireframes({
                 <>
                   <span className="eyebrow">화면</span>
                   <h2>{screen.title}</h2>
-                  <label className="property-label">
-                    화면 제목
-                    <input
-                      aria-label="화면 제목 편집"
-                      disabled={!editing}
-                      value={screen.title}
-                      onChange={(e) =>
-                        update((s) => {
-                          s.screens.find((w) => w.id === screen.id)!.title =
-                            e.target.value;
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="property-label">
-                    디바이스
-                    <select
-                      disabled={!editing}
-                      value={screen.device}
-                      onChange={(e) =>
-                        update((s) => {
-                          s.screens.find((w) => w.id === screen.id)!.device = e
-                            .target.value as Screen["device"];
-                        })
-                      }
-                    >
-                      <option value="desktop">데스크톱 웹</option>
-                      <option value="mobile">모바일</option>
-                    </select>
-                  </label>
+                  {!readOnly && (
+                    <>
+                      <label className="property-label">
+                        화면 제목
+                        <input
+                          aria-label="화면 제목 편집"
+                          disabled={!editing}
+                          value={screen.title}
+                          onChange={(e) =>
+                            update((s) => {
+                              s.screens.find((w) => w.id === screen.id)!.title =
+                                e.target.value;
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="property-label">
+                        디바이스
+                        <select
+                          disabled={!editing}
+                          value={screen.device}
+                          onChange={(e) =>
+                            update((s) => {
+                              s.screens.find((w) => w.id === screen.id)!.device = e
+                                .target.value as Screen["device"];
+                            })
+                          }
+                        >
+                          <option value="desktop">데스크톱 웹</option>
+                          <option value="mobile">모바일</option>
+                        </select>
+                      </label>
+                    </>
+                  )}
                   <button className="link-card" onClick={onFlow}>
                     업무 흐름에서 확인
                     <ArrowUpRight size={14} />
                   </button>
-                  <div className="property-tip">
+                  {!readOnly && <div className="property-tip">
                     <MousePointer2 size={18} />
                     <p>
                       화면 안의 요소를 선택하면 대화에 태그가 붙습니다. 원하는
                       변경을 설명할 수 있어요.
                     </p>
-                  </div>
+                  </div>}
                 </>
               )}
-              {!editing && (
+              {!editing && !readOnly && (
                 <p className="editing-hint">
                   상단의 직접 편집을 누르면 수정할 수 있어요.
                 </p>

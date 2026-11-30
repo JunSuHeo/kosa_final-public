@@ -173,6 +173,80 @@ export type Bundle = {
   screen_previews?: Record<string, string>;
   changed_block_ids?: string[];
 };
+export type PublicSnapshot = Pick<
+  Snapshot,
+  "prd" | "requirements" | "features" | "flow" | "screens"
+> & { design_profile: DesignProfile | null };
+export type SharedSource = { id: string; name: string };
+export type SharedSummary = {
+  id: string;
+  title: string;
+  author_name: string;
+  mine: boolean;
+  status: "draft" | "confirmed" | "preparing";
+  current_version: number;
+  updated_at: string;
+};
+export type SharedDetail = SharedSummary & {
+  source_id: string;
+  revisions: { version: number; created_at: string }[];
+  draft: PublicSnapshot | null;
+  confirmed: PublicSnapshot | null;
+};
+export type SharedRevision = {
+  version: number;
+  created_at: string;
+  snapshot: PublicSnapshot;
+};
+export type RouteCheck = {
+  status: "confirmed" | "unconfirmed";
+  reason: string | null;
+  declarations: { path: string; start_line: number; end_line: number }[];
+  any_method: boolean;
+  config_prefix_excluded: boolean;
+};
+type ApiField = { name: string; type: string; required: boolean; description: string };
+export type ApiEndpoint = {
+  id: string;
+  action: "reuse" | "modify" | "create";
+  method: string;
+  path: string;
+  current: { method: string; path: string } | null;
+  title: string;
+  description: string;
+  change_summary: string;
+  feature_ids: string[];
+  auth: string;
+  request_fields: (ApiField & { location: string })[];
+  responses: { status: number; description: string; fields: ApiField[] }[];
+  evidence: { evidence_id: string; path: string; start_line: number; end_line: number }[];
+};
+type ApiDecision = "changes" | "none" | "undetermined";
+export type ApiSpecResult = {
+  spec: {
+    summary: string;
+    decision: ApiDecision;
+    decision_reason: string;
+    endpoints: ApiEndpoint[];
+    assumptions: string[];
+    open_questions: string[];
+  };
+  verification: {
+    version: string;
+    decision: ApiDecision;
+    reason: string;
+    endpoints: Record<string, RouteCheck>;
+  };
+};
+export type ApiSpecResponse = {
+  version: number;
+  status: "missing" | "queued" | "running" | "completed" | "failed";
+  result: ApiSpecResult | null;
+  error: string | null;
+  updated_at: string | null;
+  can_generate: boolean;
+  blocked_reason: string | null;
+};
 export type Health = {
   status: string;
   auth_mode: string;
@@ -266,6 +340,12 @@ export type BusinessSource = Pick<
   | "published_model"
   | "published_at"
 >;
+export type AssignableSource = {
+  id: string;
+  name: string;
+  description: string;
+  published_at: string;
+};
 export type SourcePreview = {
   context: SourceContext;
   model: { provider: string; model: string } | null;

@@ -17,6 +17,9 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/Wireframes.tsx` | 화면 목록·단일 화면·블록 편집, `WirePage` 미리보기 |
 | `frontend/src/Review.tsx` | diff·경고, 수정안 승인·거절, 역할 검토 연결 |
 | `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling |
+| `frontend/src/SharedProjects.tsx` | 홈의 배정 프로젝트별 기획 목록 |
+| `frontend/src/SharedProject.tsx` | 공유 기획 읽기 전용 화면, 보기(버전)·탭 주소 |
+| `frontend/src/useSharedResource.ts` | 공유 API 조회, 재확인, 취소와 접근 거부 처리 |
 | `frontend/src/Sources.tsx` | `SourcePicker`, `CodePreview`, `Evidence`, `ImplementationDocument` |
 | `frontend/src/styles.css` | 공통 스타일과 반응형 레이아웃 |
 
@@ -28,7 +31,7 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 
 `SourceSettings.tsx`의 `SourceAssignments.tsx`는 배정 권한이 있는 소유자에게 선택한 업무의 유저 배정을 제공한다. 미게시 업무는 게시 안내만 표시한다. 게시된 업무는 활성·준비 완료 계정의 ID·이름과 서버 배정을 조회하고 현재 소유자는 대상에서 제외한다. 체크 변경은 임시 상태이며 **배정 저장**에서 차이만 기존 PUT/DELETE API로 순차 저장한다. **변경 취소**는 마지막 서버 상태를 복원하고 업무 전환은 미저장 선택을 초기화한다. 업무별 컴포넌트를 분리해 이전 업무의 늦은 응답이 현재 선택을 덮지 않도록 한다.
 
-저장 후 GET으로 서버 상태를 다시 확인하고 일부 실패한 항목의 선택은 재시도를 위해 보존한다. 저장·재확인 동안 업무 선택과 헤더 이동을 잠가 순차 작업이 중단되지 않게 한다. 후보에서 사라진 실패 계정은 이전 이름·실패 이유와 개별 **선택 취소**를 표시한다. 서버 반영 후 응답만 유실된 경우도 조회 결과로 확인한다. 일반 오류는 배정 영역에 표시하고 인증·권한 오류는 공통 처리한다. 재조회 실패 시 **저장 결과 확인 필요**와 **배정 다시 조회**를 표시하고 확인 전에는 추가 저장을 막는다. 여러 계정의 저장은 하나의 원자적 변경이 아니다. 별도 업무 배정·계정 관리 화면의 체크 즉시 저장 동작은 유지한다. 관련 검증은 기본 `scripts/e2e.sh`에도 포함된 `frontend/tests/source-assignments.spec.ts`와 게시 흐름의 `source-planning.spec.ts`다.
+저장 후 GET으로 서버 상태를 다시 확인하고 일부 실패한 항목의 선택은 재시도를 위해 보존한다. 저장·재확인 동안 업무 선택과 헤더 이동을 잠가 순차 작업이 중단되지 않게 한다. 후보에서 사라진 실패 계정은 이전 이름·실패 이유와 개별 **선택 취소**를 표시한다. 서버 반영 후 응답만 유실된 경우도 조회 결과로 확인한다. 일반 오류는 배정 영역에 표시하고 인증·권한 오류는 공통 처리한다. 재조회 실패 시 **저장 결과 확인 필요**와 **배정 다시 조회**를 표시하고 확인 전에는 추가 저장을 막는다. 여러 계정의 저장은 하나의 원자적 변경이 아니다. 별도 업무 배정·계정 관리 화면의 체크 즉시 저장 동작은 유지한다. 두 화면은 `GET /api/sources/assignable`(`AssignableSource`)로 배정할 수 있는 게시 업무를 받으며 ADMINISTRATOR는 소유자가 아닌 업무도 배정한다. 계정 관리의 배정 목록은 선택한 계정(`assignmentsFor`)의 응답이 도착한 뒤에만 표시해 이전 계정의 배정이 보이지 않게 하며, 체크 상태는 서버 배정만 반영하고 `busy` 동안만 비활성화한다. 관련 검증은 기본 `scripts/e2e.sh`에도 포함된 `frontend/tests/source-assignments.spec.ts`와 게시 흐름의 `source-planning.spec.ts`다.
 
 브라우저 앱은 ID 로그인을 사용한다. `accounts/server.ts`가 서버 계정 API와 탭 세션·토큰 갱신을 처리하며 `accounts/index.ts`는 서버 구현만 제공한다. 브라우저 계정·정책·비밀번호 검증 구현은 제거했다. 실제 권한 검증은 API 서버가 수행한다. 실제 계정 전환의 검증 상태는 [전환 인계](../docs/supabase-transition.md)를 확인한다.
 
@@ -77,7 +80,7 @@ update((snapshot) => {
 
 대화 단계는 기존 localStorage 키 `hplan-workspace-ratio.v1`, 산출물 단계는 `hplan-workspace-ratio.documents.v1`에 조절값을 따로 저장한다. 갱신·새 수정안·프로젝트 이동·새로고침으로 조절값을 초기화하지 않는다. 1180px 이하에서는 기존 대화/산출물 전환을 사용한다.
 
-`Wireframes.tsx`의 상세 시안은 ResizeObserver로 원본 크기를 측정하고 확대/축소된 크기의 래퍼를 캔버스 중앙에 놓는다. 속성 패널을 제외한 가용 영역이 기준이며, 시안이 더 크면 시작 부분부터 스크롤할 수 있다. 목록 썸네일의 자동 맞춤과 상세 시안의 사용자 확대/축소는 별개다. 배치 회귀는 `workspace-layout.spec.ts`, 기존 드래그·모바일 전환은 `workspace-width.spec.ts`, 목록 맞춤은 `visual-fit.spec.ts`로 확인한다.
+`Wireframes.tsx`의 상세 시안은 ResizeObserver로 원본 크기를 측정하고 확대/축소된 크기의 래퍼를 캔버스 중앙에 놓는다. 속성 패널을 제외한 가용 영역이 기준이며, 시안이 더 크면 시작 부분부터 스크롤할 수 있다. 700px 이하에서는 캔버스 폭에 맞춘 배율을 시안과 래퍼에 함께 적용한다(`--wire-scale`). 목록 썸네일의 자동 맞춤과 상세 시안의 사용자 확대/축소는 별개다. 배치 회귀는 `workspace-layout.spec.ts`, 기존 드래그·모바일 전환은 `workspace-width.spec.ts`, 목록 맞춤은 `visual-fit.spec.ts`로 확인한다.
 
 700px 이하에서도 시안 속성 패널은 캔버스를 덮지 않고 옆 공간을 차지한다. 남은 공간보다 시안이 크면 가로 스크롤로 확인하거나 속성 패널을 닫는다. 흐름도의 inspector 배치는 별개다.
 
@@ -108,6 +111,7 @@ UI 동작 검증은 `PRJ/`에서 `sh scripts/e2e.sh`를 실행한다. 세부 전
 | --- | --- |
 | `frontend/tests/studio.spec.ts` | 생성·승인·직접 편집·복원·내보내기 |
 | `frontend/tests/source-planning.spec.ts` | 저장소 기준 선택·변경 기획 |
+| `frontend/tests/shared-projects.spec.ts` | 배정 기획 목록·읽기 전용 화면·배정 해제·늦은 응답 |
 | `frontend/tests/live-review.spec.ts`, `live-preview.spec.ts` | 실제 호출 결과가 있는 대상 검사. 파일별 전제 확인 |
 | `frontend/tests/luna-usability.spec.ts` | 지정한 기존 프로젝트의 데스크톱·모바일 관찰 |
 
@@ -129,8 +133,24 @@ UI 동작 검증은 `PRJ/`에서 `sh scripts/e2e.sh`를 실행한다. 세부 전
 
 실패·취소 작업의 다시 시도도 원래 작업에 연결된 동일 ID·요청을 보존한다. 미전송 입력이 있으면 먼저 전송하도록 안내하며 생성 버튼 외의 재시도 경로에서도 같은 검사를 한다. 수락된 작업은 응답으로 즉시 표시하고 이후 조회 실패를 새 제출 사유로 취급하지 않는다.
 
+## 배정 기반 기획 공유
+
+홈의 **프로젝트 기획**은 `/api/shared/sources`의 배정된 프로젝트만 선택지로 쓴다. `plans.read`가 있는 USER/DEVELOPER에게 표시하고 ADMINISTRATOR에게는 표시하지 않는다. `preparing` 기획은 선택할 수 없다. USER의 `mine` 기획만 작성 화면으로 열고 나머지는 읽기 전용 화면으로 연다. DEVELOPER는 `plans.create`가 없으면 업무 선택 영역을 숨기며 "내 기획"은 유지한다.
+
+읽기 전용 화면의 주소는 `/?shared=<id>&version=<n|draft>&tab=<prd|features|flow|wireframes>`다. `shared`는 UUID만 받는다. 값이 잘못되면 기획 API를 호출하지 않고 접근 거부 화면을 표시한다. 버전은 양의 정수(9자리 이하)나 `draft`만 받고 다른 값은 무시한다. `shared`가 있으면 `project`와 `view`를 읽지 않으며, 작성자 API(`/api/projects`)는 목록도 호출하지 않는다. 버전을 지정하지 않으면 최신 확인본, 확인본이 없으면 초안을 연다.
+
+`useSharedResource`는 30초마다, 그리고 창이 활성화될 때 다시 조회한다. 타이머 조회(`poll`)는 진행 중인 요청이 있으면 건너뛰므로 느린 응답을 취소하지 않는다. 그동안 다음 접근 확인은 늦어질 수 있으며, nginx는 `/api/` 응답이 300초 동안 없으면 연결을 끊는다. 창 활성화와 직접 다시 조회(`refresh`)는 이전 요청을 취소하고 새로 조회한다. 경로가 바뀌면 이전 요청을 취소하고 데이터를 바로 비운다. 401/403/404면 데이터를 비우고, 다른 오류에는 현재 경로의 데이터만 유지한다. `SharedProject`는 과거 버전을 보는 중에도 상세 API를 조회한다. 상세나 버전 응답 중 하나라도 거부되면 내용 컴포넌트를 제거해 두 응답을 모두 버린다. 계정이나 기획이 바뀔 때도 새로 마운트한다. 산출물은 브라우저 저장소에 저장하지 않는다.
+
+`PrdDocument`·`Inspector`·`Wireframes`의 `readOnly`(기본값 `false`)는 수정 요청과 편집 동작을 숨긴다. 흐름 이동과 시안 확대·화면 이동은 유지한다. `Canvas`는 렌더 후 흐름을 상태로 복사한다. 그래서 공유 화면에서는 버전과 흐름 내용을 key로 써서, 둘 중 하나가 바뀌면 새로 마운트하고 화면에 다시 맞춘다. 공유 시안에는 `screenPreviews`와 `previousSnapshot`을 전달하지 않는다.
+
 ## GitHub 저장소 연결
 
 업무 연결 설정의 기준 프로젝트 등록에서 GitHub를 선택하면 GitHub 연결을 시작할 수 있다. 승인 후 등록 폼을 다시 열고, 저장소 선택 시 URL과 기본 브랜치를 채운다. 직접 입력도 지원한다.
 
 내 기획의 확인본 보기는 저장한 기획 내용을 바로 연다. 산출물 탭은 프로젝트 URL에 기록해 브라우저 뒤로 가기와 새로고침에서 복원한다. 업무 설명을 전송해 프로젝트가 생성되면 작성 시작 주소를 교체한다. 검토 화면은 저장 체크박스 옆에 확인 사항 개수와 첫 항목을 표시한다. 모바일 화면 시안은 처음에 캔버스 폭에 맞추며 확대와 검토 안내 복귀를 제공한다. 업무 미배정 홈은 권한이 있는 사용자에게 연결 또는 배정 설정을, 일반 사용자에게 사내 IT 담당자에게 전달할 정보를 안내한다.
+
+### API 명세 탭
+
+`ApiSpecView.tsx`는 확인본을 볼 때 `specs.read`가 있는 DEVELOPER에게만 표시한다. 초안이나 다른 역할에서는 `tab=api-spec`이어도 기획 내용을 열고 명세 API를 호출하지 않는다. 기획·버전마다 컴포넌트를 분리해 늦은 응답을 버린다. `queued/running`은 1.5초마다, 나머지는 30초마다 조회한다. 생성 요청 직후에는 이전 조회를 취소하고 다시 조회한다. 401/403/404면 내용을 지운다. 화면의 판단은 `verification`을 쓰고, "코드에서 확인됨"은 서버가 확인한 항목에만 표시한다. 명세는 텍스트로만 렌더하고 `Try it out`은 제공하지 않는다. 검증은 `shared-api-spec.spec.ts`다.
+
+기준 프로젝트 등록 화면은 분석 우선 경로에 컨트롤러와 웹 설정 폴더를 입력하도록 안내한다.
