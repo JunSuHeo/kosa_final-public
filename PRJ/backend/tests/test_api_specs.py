@@ -36,6 +36,19 @@ def test_owner_approval_enqueues_once_and_versions_are_separate(client, repos):
     assert [r["version"] for r in rows(pid)] == [1, 2]
 
 
+@pytest.mark.parametrize("blocked", [None, "assignment"])
+def test_rows_pin_settings_in_mock_mode(client, repos, blocked):
+    pid, source, proposal = ready(client, repos)
+    if blocked:
+        with connect() as c:
+            c.execute("UPDATE studio_sources SET owner_id='someone-else' WHERE id=%s", (source,))
+    assert approve(client, pid, proposal).status_code == 200
+    row = rows(pid)[0]
+    s = settings()
+    assert row["status"] == ("failed" if blocked else "queued")
+    assert (row["provider"], row["model"], row["ai_mode"], row["prompt_version"]) == (s.llm_provider, s.model, s.ai_mode, "api_spec.v1")
+
+
 @pytest.mark.parametrize("blocked", ["assignment", "consent"])
 def test_blocked_generation_never_rolls_back_approval(client, repos, monkeypatch, blocked):
     pid, source, proposal = ready(client, repos)
@@ -117,11 +130,16 @@ def test_upgrade_from_009_keeps_data_and_secures_table(monkeypatch):
             roles = ["public"] + [r[0] for r in c.execute("SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated')").fetchall()]
             for role in roles:
                 assert not any(can(role, p) for p in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"))
+            for column in ("provider", "model", "ai_mode", "prompt_version"):
+                values = {"provider": "p", "model": "m", "ai_mode": "mock", "prompt_version": "v", column: None}
+                with pytest.raises(psycopg.errors.NotNullViolation), c.transaction():
+                    c.execute("INSERT INTO studio_api_specs(project_id,version,status,provider,model,ai_mode,prompt_version) VALUES (%s,1,'queued',%s,%s,%s,%s)",
+                              (pid, values["provider"], values["model"], values["ai_mode"], values["prompt_version"]))
             for version, status, result, ok in [(1, "queued", None, True), (1, "queued", None, False),
                                                 (0, "queued", None, False), (1, "bogus", None, False)]:
                 try:
                     with c.transaction():
-                        c.execute("INSERT INTO studio_api_specs(project_id,version,status,result) VALUES (%s,%s,%s,%s)", (pid, version, status, result))
+                        c.execute("INSERT INTO studio_api_specs(project_id,version,status,result,provider,model,ai_mode,prompt_version) VALUES (%s,%s,%s,%s,'p','m','mock','v')", (pid, version, status, result))
                     assert ok
                 except psycopg.errors.IntegrityError:
                     assert not ok
@@ -129,7 +147,7 @@ def test_upgrade_from_009_keeps_data_and_secures_table(monkeypatch):
                 with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
                     c.execute("UPDATE studio_api_specs SET status=%s,result=%s WHERE version=1", (status, result))
             with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
-                c.execute("INSERT INTO studio_api_specs(project_id,version,status) VALUES (%s,9,'queued')", (pid,))
+                c.execute("INSERT INTO studio_api_specs(project_id,version,status,provider,model,ai_mode,prompt_version) VALUES (%s,9,'queued','p','m','mock','v')", (pid,))
     finally:
         with psycopg.connect(source, autocommit=True) as c:
             c.execute(psycopg.sql.SQL("DROP DATABASE {} WITH (FORCE)").format(psycopg.sql.Identifier(name)))

@@ -1,6 +1,6 @@
 from fastapi import HTTPException
 from .config import settings
-from .source_api import model_consent, require_code_consent, require_project_source
+from .source_api import require_code_consent, require_project_source
 
 API_SPEC_PROMPT_VERSION = "api_spec.v1"
 BLOCKED = {
@@ -21,10 +21,10 @@ def enqueue_on_approval(c, project, version):
         if e.status_code not in BLOCKED:
             raise
         error = BLOCKED[e.status_code]
-    consent = model_consent() or {}
+    s = settings()
     c.execute(
         "INSERT INTO studio_api_specs(project_id,version,status,error,provider,model,ai_mode,prompt_version) "
         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (project_id,version) DO NOTHING",
         (project["id"], version, "failed" if error else "queued", error,
-         consent.get("provider"), consent.get("model"), settings().ai_mode, API_SPEC_PROMPT_VERSION),
+         s.llm_provider, s.model, s.ai_mode, API_SPEC_PROMPT_VERSION),
     )

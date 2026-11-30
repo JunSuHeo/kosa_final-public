@@ -28,7 +28,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/migrations/004_studio_row_security.sql` | 앱 테이블의 RLS 활성화, 서버 연결 역할은 테이블 소유권으로 접근 |
 | `backend/migrations/006_accounts.sql` | 서버 계정·권한·세션·감사 테이블 |
 | `backend/migrations/007_runtime_security.sql` | 전용 런타임 역할, RLS 및 데이터 이전 제약 |
-| `backend/migrations/010_api_specs.sql` | 확인본별 API 명세 작업 `studio_api_specs`(RLS, `studio_runtime`은 SELECT/INSERT/UPDATE만) |
+| `backend/migrations/010_api_specs.sql` | 확인본별 API 명세 작업(provider·model·ai_mode·prompt_version은 항상 NOT NULL로 고정) `studio_api_specs`(RLS, `studio_runtime`은 SELECT/INSERT/UPDATE만) |
 | `backend/app/api_specs.py` | 업무에 연결된 기획을 승인할 때 같은 트랜잭션에서 명세 행을 저장(AI 호출 없음). 작성자 권한·코드 전송 동의가 없으면 `failed`로 저장하고 승인은 유지 |
 
 `manage.py seed-test-accounts`는 local Supabase 환경에서만 admin/user1/user2/developer1을 명시적으로 구성한다. 비밀번호는 대화형 입력 또는 `--password-file`로 받고 일반 재실행은 기존 계정·정책을 유지한다. `--reset-passwords`만 기존 비밀번호를 바꾸고 세션을 해제한다. 역할·활성 상태가 다르면 자동 변경하지 않는다. `test_seed_accounts.py`가 생성·재실행·정책/소유 데이터 보존·세션 해제·모드/역할 충돌을 검증한다.
