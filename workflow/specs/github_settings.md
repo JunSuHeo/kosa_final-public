@@ -4,7 +4,7 @@
 
 ## 먼저 대상 프로젝트를 확인하세요
 
-프로젝트 설정은 두 가지입니다. [PRJ 설정](../config/projects/prj.json)은 `project_root`와 `allowed_paths`를 `PRJ/`로 제한하고, [sandbox 설정](../config/projects/sandbox.json)은 `sandbox/`로 제한합니다. GitHub Issue 작업은 Repository Variable `WORKFLOW_CONFIG_PATH`에 지정한 설정 하나만 사용합니다. PRJ PostgreSQL 백엔드 검사는 현재 비활성화되어 있습니다. 다시 활성화하려면 [러너 준비 요건](github_runner.md)에 따라 Python 패키지 다운로드와 PostgreSQL 바이너리를 준비하세요.
+프로젝트 설정은 두 가지입니다. [PRJ 설정](../config/projects/prj.json)은 `project_root`와 `allowed_paths`를 `PRJ/`로 제한하고, [sandbox 설정](../config/projects/sandbox.json)은 `sandbox/`로 제한합니다. GitHub Issue 작업은 Repository Variable `WORKFLOW_CONFIG_PATH`에 지정한 설정 하나만 사용합니다. PRJ PostgreSQL 백엔드는 필수 검사이며 macOS runner에서 직접 실행합니다. [러너 준비 요건](github_runner.md)에 따라 Python 패키지 다운로드와 PostgreSQL 바이너리를 준비하세요.
 
 ## 1. Workflow 반영과 Actions 정책
 
@@ -13,7 +13,7 @@
 3. Repository의 **Settings → Actions → General**에서 GitHub Actions 사용이 허용되는지 확인합니다. 조직 정책이 Repository 설정보다 우선할 수 있습니다.
 4. 다른 설정을 먼저 준비하고 사전 점검한 뒤 `WORKFLOW_ISSUES_ENABLED`를 활성화합니다.
 
-Workflow가 다루는 이벤트는 `issues.opened`, `issues.edited`, `issue_comment.created`입니다. Issue 댓글에는 단독 `/approve`, 단독 `/reject` 또는 `/plan <결정사항>` 명령을 사용할 수 있습니다. Pull Request 대화는 제외합니다. concurrency group은 Repository와 Issue 번호 단위로 실행을 직렬화합니다.
+Workflow가 다루는 이벤트는 `issues.opened`, `issues.edited`, `issues.labeled`, `issue_comment.created`입니다. `ai-plan` 또는 `ai-auto` 라벨로 시작합니다. `ai-auto`만 있어도 동작하며 준비된 계획을 자동 실행 승인합니다. 질문이 있으면 `/plan <결정사항>` 답변을 기다리고 해결되면 자동 승인합니다. `ai-plan`만 있으면 단독 `/approve` 댓글로 실행을 승인합니다. 단독 `/reject`와 `/plan <수정사항>`도 사용할 수 있습니다. Pull Request 대화는 제외합니다. concurrency group은 Repository와 Issue 번호 단위로 실행을 직렬화합니다.
 
 ## 2. Repository Variables
 
@@ -38,15 +38,15 @@ Issue 이벤트를 받는 기본 브랜치에도 workflow 파일이 있어야 �
 
 Workflow에 선언한 기본 `GITHUB_TOKEN` 권한은 `contents: read`, `issues: write`입니다. Issue 조회, 계획/상태 댓글, 승인 댓글 조회에 사용합니다. 게시용 Secret은 승인된 실행 단계에만 전달됩니다.
 
-게시 엔진은 원격 저장소 identity, Collaborator 권한, Branch protection을 조회하고 검증 결과를 새 Branch에 Push한 뒤 PR을 만듭니다. 토큰 종류와 조직 설정마다 API 접근 가능 범위가 다르므로 아래 권한을 최소 후보로 검토하고, 실제 API 확인을 수행해야 합니다.
+게시 엔진은 원격 저장소 identity, Collaborator 권한, 기준 SHA와 설정에 따른 Branch protection을 확인하고 검증한 후보를 새 Branch에 Push한 뒤 PR을 만듭니다. 토큰 종류와 조직 설정마다 API 접근 가능 범위가 다르므로 아래 권한을 최소 후보로 검토하고, 실제 API 확인을 수행해야 합니다.
 
 - **Contents: Read and write** — 새 게시 브랜치 생성 및 Push
 - **Pull requests: Read and write** — 기존 PR 조회 및 새 PR 생성
-- **Administration: Read** — classic Branch protection 설정 조회
+- **Administration: Read** — `pr_policy.require_branch_protection=true`일 때 classic Branch protection 조회에 필요. PRJ는 false이므로 이 조회 권한을 요구하지 않음
 - **Metadata: Read-only** — Repository 식별. 일반적으로 자동 부여되는 기본 읽기 권한
 - **Collaborator/멤버 권한 조회** — 승인자의 저장소 `admin`, `maintain`, `write` 권한을 확인하는 API 접근
 
-실제 API가 요청한 Collaborator 권한 또는 보호 규칙을 확인할 수 없으면 fail closed로 멈춥니다. `Administration: Write`, auto-merge 권한이나 Branch protection 우회 권한은 부여하지 않습니다. 사용 중인 PAT/App이 이 저장소의 Branch protection 응답 형식을 지원하는지 관리자 계정으로 먼저 확인하세요.
+실제 API가 요청한 Collaborator 권한을 확인할 수 없으면 fail closed로 멈춥니다. 보호 규칙을 요구하는 프로젝트에서는 보호 조회 오류·불충분한 규칙도 차단합니다. `Administration: Write`, auto-merge 권한이나 Branch protection 우회 권한은 부여하지 않습니다. 보호 규칙을 요구할 때는 사용 중인 PAT/App이 protection 응답을 조회할 수 있는지 확인하세요.
 
 ## 4. macOS ARM64 self-hosted runner
 
@@ -62,19 +62,19 @@ self-hosted, macOS, ARM64, workflow-isolated
 
 - macOS ARM64, Python 3.12 이상, Git, GitHub CLI `gh`
 - 프로젝트 설정 `execution.codex.version`과 일치하는 Codex CLI, 기존 Codex 로그인과 설정 모델 사용 권한
-- 검사 격리에 필요한 시스템 `sandbox-exec` (deprecated 도구이며 capability 점검 실패 시 실행 차단)
+- 계산기 데모 등 일반 검사 격리에 필요한 시스템 `sandbox-exec` (PRJ macOS 백엔드 검사에는 사용하지 않음)
 - test 설정에서 선언한 명령·패키지·서비스
 - 실행 결과를 임시 보관할 수 있는 runner 디스크 공간
 
-Codex 실행과 게시는 macOS ARM64에서 동작합니다. 활성 검사는 시스템 `sandbox-exec`로 격리되며, macOS 업데이트로 도구가 사라졌거나 격리 capability 확인이 실패하면 host에서 대신 실행하지 않고 차단합니다. 현재 PRJ의 PostgreSQL 검사는 비활성화되어 있습니다.
+Codex 실행과 게시는 macOS ARM64에서 동작합니다. PRJ PostgreSQL 백엔드는 필수 검사이며 macOS runner에서 sandbox-exec와 격리 점검 없이 직접 실행합니다. 임시 `studio_test` DB와 오프라인 의존성을 사용합니다. 계산기 데모 등 일반 검사는 sandbox-exec로 격리하며 필요한 도구나 점검이 실패하면 실행을 차단합니다.
 
 Issue 본문은 외부 사용자가 제출하는 입력이므로 개인 개발 PC나 중요 자격 증명이 있는 상시 runner를 등록하지 마세요. 일회성 ephemeral VM/container와 최소 권한 계정을 사용하고 작업 후 폐기합니다. Codex 로그인 정보 외 GitHub 개인 인증, 다른 프로젝트 파일, 클라우드 자격 증명을 남기지 마세요. 이 workflow는 `gh`와 Codex CLI의 실제 설치·인증·모델 접근을 대신 설치하거나 준비하지 않습니다.
 
 ## 5. 보호 브랜치 및 사람의 최종 리뷰
 
-프로젝트의 기준 및 PR 대상 Branch(두 설정 모두 `main`)에 사람 승인 리뷰어 최소 1명을 요구하고 관리자에게도 규칙이 적용되도록 설정합니다. review bypass가 있거나 병합 전에 사람이 검토하지 않아도 되는 설정은 게시 엔진의 요구와 맞지 않습니다. `WORKFLOW_PUBLISH_TOKEN`으로 protection을 조회할 수 있는지도 확인합니다.
+`pr_policy.require_branch_protection`은 생략 시 true입니다. true인 프로젝트는 기준 및 PR 대상 Branch에 사람 리뷰 최소 1명, 관리자 적용, 리뷰 우회 금지의 classic protection을 설정하고 `WORKFLOW_PUBLISH_TOKEN`으로 조회할 수 있어야 합니다. PRJ는 false로 설정하여 보호 규칙 없이 게시합니다. 이 경우 GitHub가 병합 전에 사람 리뷰나 테스트 통과를 강제하지 않습니다.
 
-현재 게시 설정은 `draft: true`여서 PR을 Draft로 만듭니다. Workflow는 자동 merge하지 않습니다. 사람은 Draft를 검토하고 필요할 때 일반 PR로 전환한 뒤 직접 병합합니다.
+PRJ는 `publishing.draft=false`, `pr_policy.allow_pr_on_failure=true`로 테스트 실패·시간 초과·실행 불가에도 일반 PR을 만듭니다. 실패 상태와 결과는 Issue 댓글·PR 본문에 남깁니다. 새 실패 정책을 생략하면 false이고 기존 `allow_draft_on_failure=true`만 있을 때는 실패 후 Draft를 강제합니다. Workflow는 자동 merge하지 않습니다. `/approve`는 구현 실행 승인이고 최종 검토와 병합은 사람이 수행합니다.
 
 Issue Branch template은 다음 설정을 사용합니다.
 
@@ -83,7 +83,7 @@ Issue Branch template은 다음 설정을 사용합니다.
 "manual_branch_template": "ai/{project_id}/{run_id}"
 ```
 
-`date`는 실행 시작일의 한국 시간 `YY.MM.DD`, `approver`는 승인자의 GitHub login, `issue_title`은 브랜치에 안전하도록 정리한 Issue 제목입니다. 수동 CLI는 `manual_branch_template`을 사용합니다. 같은 Issue 규칙 이름의 Branch/PR이 있으면 덮어쓰지 않고 중단합니다.
+`date`는 실행 시작일의 한국 시간 `YY.MM.DD`, `approver`는 수동 승인자의 GitHub login 또는 자동 승인의 `ai-auto`, `issue_title`은 브랜치에 안전하도록 정리한 Issue 제목입니다. 수동 CLI는 `manual_branch_template`을 사용합니다. 같은 Issue 규칙 이름의 Branch/PR이 있으면 덮어쓰지 않고 중단합니다.
 
 ## 6. 최초 활성화 전 검사
 
@@ -105,7 +105,7 @@ python3 -B -m workflow.runtime.validate_config \
 - [ ] 프로젝트 경로·쓰기 허용 범위·설계 문서·테스트가 의도한 제품만 대상으로 함
 - [ ] `WORKFLOW_STATE_KEY`, 제한된 `WORKFLOW_PUBLISH_TOKEN` 등록
 - [ ] 기본 `GITHUB_TOKEN` 권한이 workflow에 선언한 값으로 제한됨
-- [ ] 승인 사용자 Collaborator API, 보호 Branch 조회와 PR 권한을 실제 token으로 확인함
+- [ ] 승인 사용자 Collaborator API와 PR 권한, 보호 규칙을 요구하는 프로젝트의 보호 Branch 조회를 실제 token으로 확인함
 - [ ] runner labels, CLI 로그인, 모델/version, Git/gh, macOS sandbox capability와 제품 테스트를 확인함
 - [ ] 실행 결과가 임시 runner에서 사라질 경우 복구 담당자와 보존 정책을 결정함
 - [ ] 설정 적용을 검토한 뒤 `WORKFLOW_ISSUES_ENABLED` 활성화
@@ -114,6 +114,6 @@ python3 -B -m workflow.runtime.validate_config \
 
 ## 7. 운영 중 확인 및 복구
 
-Issue 등록 후 계획 댓글과 `AI 작업 상태`를 확인합니다. `awaiting_plan`이면 계획 댓글의 예시를 참고해 `/plan <결정사항>`으로 답합니다. `awaiting_approval`에서도 `/plan <수정사항>`으로 계획을 다시 작성하도록 요청할 수 있습니다. 코드 생성을 시작하려면 `awaiting_approval`에서 새 댓글에 `/approve`만 작성합니다. 앞뒤 공백과 줄바꿈은 허용합니다. 두 명령의 작성자는 실제 저장소 쓰기 권한을 가져야 합니다. Issue 제목·본문이나 계획이 수정되면 다시 분석과 승인이 필요합니다.
+Issue 등록 또는 라벨 추가 후 계획 댓글과 `AI 작업 상태`를 확인합니다. `awaiting_plan`이면 계획 댓글의 예시를 참고해 `/plan <결정사항>`으로 답합니다. `ai-auto`는 준비된 계획을 자동 승인합니다. `awaiting_approval`에서도 `/plan <수정사항>`으로 계획을 다시 작성하도록 요청할 수 있습니다. `ai-plan`만 있는 Issue의 코드 생성을 시작하려면 `awaiting_approval`에서 새 댓글에 `/approve`만 작성합니다. 앞뒤 공백과 줄바꿈은 허용합니다. 두 명령의 작성자는 실제 저장소 쓰기 권한을 가져야 합니다. Issue 제목·본문이나 계획이 수정되면 다시 분석과 승인이 필요합니다. 자동 승인 후 `ai-auto`가 제거되면 후속 실행·게시 경계에서 차단합니다.
 
 Job이 실행되지 않으면 GitHub Actions 화면의 event run, 기본 브랜치의 workflow, 활성화 변수, Repository/Organization Actions 정책 및 runner labels를 확인합니다. Job은 시작했지만 중단된 경우 서명된 Issue 상태 댓글과 runner 결과, 원격 Branch/PR을 대조하고 자동 중복 실행하지 않습니다. 상세 상태와 복구 한계는 [Issue 실행 운영 안내](../runtime/ISSUE_APPROVAL.md)를 참고합니다.

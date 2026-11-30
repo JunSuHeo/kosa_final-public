@@ -227,7 +227,9 @@ def execute_request(config_path: Path, task: str, repo_root: Path, results_dir: 
         report["validation"] = test_runner.validate_workspace(destination, config, before,
                                                                config_path.relative_to(root).as_posix(), executor=test_executor, stop_on_failure=stop_on_failure)
         report["validation_status"] = report["validation"]["status"]
-        report["draft_on_test_failure"] = test_runner.allow_failure_draft(config, report["validation"])
+        report["publish_on_test_failure"] = test_runner.allow_failure_publication(config, report["validation"])
+        report["draft_on_test_failure"] = report["publish_on_test_failure"] and (
+            config.get("publishing", {}).get("draft", True) or not config["pr_policy"].get("allow_pr_on_failure", False))
         report["final_status"] = "completed" if report["validation_status"] == "passed" else "validation_failed"
         report["errors"].extend({"status": "validation_failed", "message": message}
                                 for message in report["validation"]["errors"])
@@ -283,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
     from .orchestrator import execute_workflow
     report = execute_workflow(args.config, args.task, args.repo_root, args.results_dir,
                               publish_mode=args.publish_mode, issue=args.issue)
-    print(json.dumps(report, ensure_ascii=True, indent=2))
+    print(workspace.redact(json.dumps(report, ensure_ascii=True, indent=2)))
     return 0 if report["final_status"] == "completed" else 1
 
 
