@@ -410,3 +410,101 @@ def test_nul_in_usage_keeps_minimal_record(client, repos, monkeypatch, failing):
     assert row["attempts"][0]["usage"] == {"tokens": {"total_tokens": 7, "prompt_tokens": 3}}
     if failing:
         assert row["error"] == api_specs.UNEXPECTED_ERROR
+
+
+FULL_USAGE = {
+    "stage": "api_spec", "provider": "openrouter", "model": "m", "prompt_version": "api_spec.v1", "response_id": "gen-1",
+    "tokens": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost": 0.0012,
+               "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 3}},
+}
+LONE = chr(0xD800)
+
+
+def fail_save_once(monkeypatch):
+    real, calls = api_specs._save, []
+    def save(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise psycopg.errors.UntranslatableCharacter("test")
+        return real(*args)
+    monkeypatch.setattr(api_specs, "_save", save)
+
+
+def test_full_usage_is_stored_unchanged(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    _, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), FULL_USAGE)
+    assert row["status"] == "completed" and row["attempts"][0]["usage"] == FULL_USAGE
+
+
+def test_full_usage_is_stored_unchanged_on_validation_failure(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    value = api_specs.mock_api_spec(confirmed(pid))
+    value["endpoints"][0]["feature_ids"] = ["made-up"]
+    calls, row = twice_once(pid, monkeypatch, value, FULL_USAGE)
+    assert len(calls) == 1 and row["status"] == "failed" and row["attempts"][0]["usage"] == FULL_USAGE
+
+
+BAD_USAGE = [
+    {"tokens": {"total_tokens": 7, "prompt_tokens": float("nan"), "completion_tokens": float("inf")}},
+    {"tokens": {"total_tokens": 7}, "extra": {"a": [float("-inf")]}},
+    {"tokens": {"total_tokens": 7, LONE: 1}, "response_id": "x" + LONE},
+    {"tokens": {"total_tokens": 7, "big": 10 ** 5000}, "obj": object()},
+]
+
+
+@pytest.mark.parametrize("usage", BAD_USAGE)
+def test_unstorable_usage_never_blocks_saving(client, repos, monkeypatch, usage):
+    pid, _ = approved(client, repos)
+    calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), usage)
+    assert len(calls) == 1 and row["status"] == "completed"
+    assert row["attempts"][0]["usage"] == {"tokens": {"total_tokens": 7}}
+
+
+@pytest.mark.parametrize("usage", BAD_USAGE)
+def test_unstorable_usage_with_result_save_failure_fails_once(client, repos, monkeypatch, usage):
+    pid, _ = approved(client, repos)
+    fail_save_once(monkeypatch)
+    calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), usage)
+    assert len(calls) == 1 and row["status"] == "failed" and row["result"] is None and row["error"] == api_specs.SAVE_ERROR
+    assert row["attempts"][0]["usage"] == {"tokens": {"total_tokens": 7}} and row["attempts"][0]["status"] == "failed"
+
+
+def test_fallback_keeps_earlier_attempts_and_full_usage(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='running',attempts='[{\"status\":\"completed\",\"note\":\"keep\"},{\"status\":\"running\"}]' WHERE project_id=%s", (pid,))
+    fail_save_once(monkeypatch)
+    calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), FULL_USAGE)
+    assert len(calls) == 1 and [a["status"] for a in row["attempts"]] == ["completed", "interrupted", "failed"]
+    assert row["attempts"][0]["note"] == "keep" and row["attempts"][2]["usage"] == FULL_USAGE
+
+
+def test_lone_surrogate_in_output_is_rejected(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    value = api_specs.mock_api_spec(confirmed(pid))
+    value["assumptions"] = ["x" + LONE]
+    calls, row = twice_once(pid, monkeypatch, value)
+    assert len(calls) == 1 and row["status"] == "failed" and row["error"] == api_specs.FORMAT_ERROR and row["attempts"][0]["usage"] == USAGE
+
+
+def test_unserializable_result_fails_once(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    monkeypatch.setattr(api_specs, "verify_routes", lambda *args: {"api-demo-1": object()})
+    calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)))
+    assert len(calls) == 1 and row["status"] == "failed" and row["error"] == api_specs.SAVE_ERROR and row["attempts"][0]["usage"] == USAGE
+
+
+def test_storable_usage_never_raises():
+    cyclic = {"tokens": {"total_tokens": 7}}
+    cyclic["self"] = cyclic
+    deep = {"tokens": {"total_tokens": 7}}
+    node = deep
+    for _ in range(5000):
+        node["n"] = {}
+        node = node["n"]
+    for usage in (cyclic, deep, {"tokens": {"total_tokens": 10 ** 5000}}, {"tokens": "x"}, [1], "x", 5):
+        result = api_specs._storable_usage(usage)
+        assert api_specs._jsonb_safe(result)
+    assert api_specs._storable_usage(cyclic) == {"tokens": {"total_tokens": 7}}
+    assert api_specs._storable_usage(deep) == {"tokens": {"total_tokens": 7}}
+    assert api_specs._storable_usage(FULL_USAGE) == FULL_USAGE

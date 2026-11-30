@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import logging
+import math
 import psycopg
 from pathlib import Path
 from fastapi import HTTPException
@@ -84,30 +85,50 @@ def generate_api_spec(row, snapshot):
     )
 
 
-def _has_nul(value):
+MAX_DEPTH = 64
+MAX_INT_BITS = 1000
+
+
+def _text_ok(value):
+    """PostgreSQL text and jsonb reject NUL and cannot encode lone surrogates."""
+    if "\x00" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _jsonb_safe(value, depth=0):
+    """True only for plain JSON data that PostgreSQL jsonb can store; never raises."""
+    if depth > MAX_DEPTH:
+        return False
+    if value is None or isinstance(value, bool):
+        return True
     if isinstance(value, str):
-        return "\x00" in value
+        return _text_ok(value)
+    if isinstance(value, int):
+        return value.bit_length() <= MAX_INT_BITS
+    if isinstance(value, float):
+        return math.isfinite(value)
     if isinstance(value, dict):
-        return any(_has_nul(k) or _has_nul(v) for k, v in value.items())
+        return all(isinstance(k, str) and _text_ok(k) and _jsonb_safe(v, depth + 1) for k, v in value.items())
     if isinstance(value, (list, tuple)):
-        return any(_has_nul(v) for v in value)
+        return all(_jsonb_safe(v, depth + 1) for v in value)
     return False
 
 
 def _storable_usage(usage):
-    """Keep provider usage as is when jsonb can store it; otherwise only its numeric token counts."""
-    if usage is None:
-        return None
-    try:
-        if not _has_nul(usage):
-            Jsonb(usage).dumps(usage)
-            return usage
-    except Exception:
-        pass
+    """Keep provider usage whole when jsonb can store it; otherwise only its finite numeric token counts."""
+    if usage is None or _jsonb_safe(usage):
+        return usage
     tokens = usage.get("tokens") if isinstance(usage, dict) else None
-    counts = {k: v for k, v in (tokens.items() if isinstance(tokens, dict) else [])
-              if isinstance(k, str) and "\x00" not in k and isinstance(v, (int, float)) and not isinstance(v, bool)}
-    return {"tokens": counts}
+    if not isinstance(tokens, dict):
+        return {"tokens": {}}
+    return {"tokens": {k: v for k, v in tokens.items()
+                       if isinstance(k, str) and _text_ok(k) and not isinstance(v, bool)
+                       and isinstance(v, (int, float)) and _jsonb_safe(v)}}
 
 
 def _now():
@@ -165,10 +186,10 @@ def _process(project_id, version):
     usage, result, error = None, None, None
     try:
         _check_pins(row, project, snapshot)
-        output, usage = generate_api_spec(row, snapshot)
-        usage = _storable_usage(usage)
-        if _has_nul(output):
-            raise ApiSpecError("NUL in AI output")
+        output, raw_usage = generate_api_spec(row, snapshot)
+        usage = _storable_usage(raw_usage)
+        if not _jsonb_safe(output):
+            raise ApiSpecError("AI output cannot be stored")
         spec = ApiSpec.model_validate(output).model_dump()
         validate_api_spec(spec, snapshot)
         with connect() as c:
@@ -180,13 +201,15 @@ def _process(project_id, version):
         # Never log prompts, AI output, code or exception text.
         log.warning("api_spec_failed project=%s version=%s type=%s", project_id, version, type(exc).__name__)
         if isinstance(exc, ModelError):
-            error = UNEXPECTED_ERROR if _has_nul(str(exc)) else str(exc)[:500]
+            error = str(exc)[:500] if _jsonb_safe(str(exc)) else UNEXPECTED_ERROR
             usage = _storable_usage(exc.usage) if exc.usage is not None else usage
         elif isinstance(exc, (ApiSpecError, ValidationError)):
             error = FORMAT_ERROR
         else:
             error = UNEXPECTED_ERROR
     status = "completed" if result is not None else "failed"
+    if result is not None and not _jsonb_safe(result):
+        result, status, error = None, "failed", SAVE_ERROR
     attempts[-1].update(status=status, usage=usage, error=error, finished_at=_now())
     try:
         _save(project_id, version, status, result, error, attempts)
