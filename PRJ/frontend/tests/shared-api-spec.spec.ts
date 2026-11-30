@@ -1,0 +1,124 @@
+import { expect, test, headers } from "./server-fixture";
+import { begin, confirm, draft, login } from "./business-helpers";
+import type { Browser, Page } from "@playwright/test";
+
+async function open(page: Page, browser: Browser, response?: object) {
+  await login(page);
+  const id = await begin(page);
+  await draft(page);
+  await confirm(page);
+  const source = (await (await page.request.get(`/api/projects/${id}`, { headers })).json()).project.source_id;
+  const accounts = await (await page.request.get("/api/accounts/assignment-options", { headers })).json();
+  const dev = accounts.find((a: { loginId: string }) => a.loginId === "developer1").id;
+  await page.request.put(`/api/sources/${source}/assignments/${dev}`, { headers });
+  const reader = await (await browser.newContext()).newPage();
+  if (response) await reader.route("**/api-spec", (route) => route.fulfill({ json: response }));
+  await login(reader, `/?shared=${id}&version=1&tab=api-spec`, "developer1");
+  return reader;
+}
+const route = (status: string, extra = {}) => ({ status, reason: null, declarations: [], any_method: false, config_prefix_excluded: false, ...extra });
+const item = (id: string, action: string, title: string) => ({
+  id, action, title, method: "GET", path: `/${id}`, description: "설명", change_summary: "", current: action === "modify" ? { method: "GET", path: "/old" } : null,
+  feature_ids: ["feat-1"], auth: "미확인", request_fields: [], responses: [{ status: 200, description: "성공", fields: [] }], evidence: [],
+});
+const completed = (decision: string, endpoints: object[] = [], checks = {}) => ({
+  version: 1, status: "completed", error: null, updated_at: new Date().toISOString(), can_generate: false, blocked_reason: null,
+  result: { spec: { summary: "요약", decision, decision_reason: "AI 이유", endpoints, assumptions: ["확인할 가정"], open_questions: ["미결정 질문"] },
+    verification: { version: "routes.v1", decision, reason: "서버 이유", endpoints: checks } },
+});
+
+test("확인본을 저장하면 개발자에게 명세가 표시된다", async ({ page, browser }) => {
+  const reader = await open(page, browser);
+  await expect(reader.getByText("새로 제안됨")).toBeVisible({ timeout: 20000 });
+  await expect(reader.getByText(/로컬 데모/).first()).toBeVisible();
+  await expect(reader.getByText("구현 전 전체 코드에서 기존 API를 확인하세요")).toBeVisible();
+});
+
+test("확인 상태를 구분하고 명세의 HTML을 실행하지 않는다", async ({ page, browser }) => {
+  const endpoints = [item("api-a", "reuse", '<img src=x onerror="window.specXss=1">'), item("api-b", "modify", "변경"), item("api-c", "create", "신규")];
+  const reader = await open(page, browser, completed("changes", endpoints, {
+    "api-a": route("confirmed", { any_method: true, config_prefix_excluded: true, declarations: [{ path: "Api.java", start_line: 3, end_line: 5 }] }),
+    "api-b": route("unconfirmed", { reason: "not_found" }),
+  }));
+  for (const text of ["코드에서 확인됨", "기존 API로 추정 · 경로 미확인", "새로 제안됨", "API 변경 2개", "메서드 제한 없음", "설정 파일에서 붙는 경로는 제외", "Api.java:3-5", "확인할 가정", "미결정 질문"])
+    await expect(reader.getByText(text, { exact: true })).toBeVisible();
+  await expect(reader.getByText("GET /old", { exact: true })).toBeVisible();
+  await expect(reader.getByText('<img src=x onerror="window.specXss=1">', { exact: true })).toBeVisible();
+  expect(await reader.evaluate(() => (window as unknown as { specXss?: number }).specXss)).toBeUndefined();
+  await expect(reader.getByRole("button", { name: /Try it out|실행/ })).toHaveCount(0);
+});
+
+for (const [decision, label] of [["none", "API 변경 없음"], ["undetermined", "API 변경 여부를 판단할 수 없음"]])
+  test(label, async ({ page, browser }) => {
+    const reader = await open(page, browser, completed(decision));
+    await expect(reader.getByText(label, { exact: true })).toBeVisible();
+    await expect(reader.getByText("서버 이유", { exact: true })).toBeVisible();
+  });
+
+test("생성할 수 없으면 이유를 보여주고 버튼을 비활성화한다", async ({ page, browser }) => {
+  const reader = await open(page, browser, { version: 1, status: "missing", result: null, error: null, updated_at: null, can_generate: false, blocked_reason: "동의가 필요합니다." });
+  await expect(reader.getByText("동의가 필요합니다.")).toBeVisible();
+  await expect(reader.getByRole("button", { name: "명세 생성" })).toBeDisabled();
+});
+
+test("실패한 명세를 다시 생성하고 자동으로 갱신한다", async ({ page, browser }) => {
+  const failed = { version: 1, status: "failed", result: null, error: "생성 실패", updated_at: "2026-01-01", can_generate: true, blocked_reason: null };
+  const reader = await open(page, browser, failed);
+  let posts = 0, reads = 0;
+  await reader.route("**/api-spec/generate", (r) => { posts++; return r.fulfill({ json: { ...failed, status: "queued", error: null, can_generate: false } }); });
+  await reader.route("**/api-spec", (r) => r.fulfill({ json: !posts ? failed : reads++ ? completed("none") : { ...failed, status: "queued", error: null, can_generate: false } }));
+  await expect(reader.getByText("생성 실패", { exact: true })).toBeVisible();
+  await reader.getByRole("button", { name: "다시 생성" }).click();
+  await expect(reader.getByText("API 명세를 만드는 중이에요.")).toBeVisible();
+  await expect(reader.getByText("API 변경 없음", { exact: true })).toBeVisible();
+  expect(posts).toBe(1);
+});
+
+test("버전을 바꾼 뒤 늦게 온 명세는 표시하지 않는다", async ({ page, browser }) => {
+  const reader = await open(page, browser);
+  await expect(reader.getByRole("tab", { name: "API 명세" })).toBeVisible();
+  const url = new URL(reader.url());
+  const id = url.searchParams.get("shared")!;
+  let release!: () => void, started!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  const requested = new Promise<void>((resolve) => { started = resolve; });
+  await reader.route(`**/api/shared/projects/${id}`, async (r) => {
+    const body = await (await r.fetch()).json();
+    await r.fulfill({ json: { ...body, current_version: 2, revisions: [{ version: 2, created_at: "" }, { version: 1, created_at: "" }] } });
+  });
+  const summary = (version: number) => { const value = completed("none"); return { ...value, version, result: { ...value.result, spec: { ...value.result.spec, summary: `v${version} 요약` } } }; };
+  await reader.route("**/revisions/1/api-spec", async (r) => { started(); await wait; await r.fulfill({ json: summary(1) }).catch(() => {}); });
+  await reader.route("**/revisions/2/api-spec", (r) => r.fulfill({ json: summary(2) }));
+  await reader.reload();
+  await requested;
+  await reader.getByLabel("보기").selectOption("2");
+  await expect(reader.getByText("v2 요약", { exact: true })).toBeVisible();
+  release();
+  await reader.waitForTimeout(300);
+  await expect(reader.getByText("v1 요약", { exact: true })).toHaveCount(0);
+});
+
+test("초안과 USER 화면에는 명세 탭이 없다", async ({ page, browser }) => {
+  const reader = await open(page, browser);
+  await expect(reader.getByRole("tab", { name: "API 명세" })).toBeVisible();
+  const id = new URL(reader.url()).searchParams.get("shared")!;
+  await reader.route(`**/api/shared/projects/${id}`, async (r) => {
+    const body = await (await r.fetch()).json();
+    await r.fulfill({ json: { ...body, draft: body.confirmed } });
+  });
+  const calls: string[] = [];
+  reader.on("request", (r) => { if (r.url().endsWith("/api-spec")) calls.push(r.url()); });
+  await reader.goto(`/?shared=${id}&version=draft&tab=api-spec`);
+  await expect(reader.getByRole("tab", { name: "기획 내용" })).toHaveAttribute("aria-selected", "true");
+  await expect(reader.getByRole("tab", { name: "API 명세" })).toHaveCount(0);
+  const detail = await (await page.request.get(`/api/projects/${id}`, { headers })).json();
+  const accounts = await (await page.request.get("/api/accounts/assignment-options", { headers })).json();
+  const userId = accounts.find((a: { loginId: string }) => a.loginId === "user1").id;
+  await page.request.put(`/api/sources/${detail.project.source_id}/assignments/${userId}`, { headers });
+  const user = await (await browser.newContext()).newPage();
+  user.on("request", (r) => { if (r.url().endsWith("/api-spec")) calls.push(r.url()); });
+  await login(user, `/?shared=${id}&version=1&tab=api-spec`, "user1");
+  await expect(user.getByRole("tab", { name: "기획 내용" })).toHaveAttribute("aria-selected", "true");
+  await expect(user.getByRole("tab", { name: "API 명세" })).toHaveCount(0);
+  expect(calls).toEqual([]);
+});

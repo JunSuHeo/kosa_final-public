@@ -67,6 +67,7 @@ kosa_final-public/
 | API 명세 생성 | `api_specs.py`, `api_spec_schema.py`, `worker.py`, `api_spec.v1.md`, `test_api_specs.py` |
 | 배정 기반 공유 | `shared_api.py`, `useSharedResource.ts`, `SharedProjects.tsx`, `SharedProject.tsx`, `shared-projects.spec.ts` |
 | 저장소 분석·구현 인계 | `repositories.py`, `source_api.py`, `source_review.py`, `Sources.tsx`, `source.v1.md` |
+| API 명세 | `api_spec_schema.py`, `api_specs.py`, `route_verification/`, `shared_api.py`, `ApiSpecView.tsx`, `api_spec.v1.md`, 관련 테스트 |
 | 실행·배포·환경변수 | `compose.yaml`, `infra/`, `config.py`, `.env.example`, `README.md` |
 
 ## 작업과 검증

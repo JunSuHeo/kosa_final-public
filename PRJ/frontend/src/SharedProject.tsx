@@ -1,24 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  Braces,
   FileText,
   GitBranch,
   LayoutDashboard,
   LayoutTemplate,
   LoaderCircle,
 } from "lucide-react";
-import type { Identity } from "./accounts";
+import { can, type Identity } from "./accounts";
+import ApiSpecView from "./ApiSpecView";
 import { Canvas, FeaturesView, Inspector, PrdDocument } from "./Documents";
 import type { SharedDetail, SharedRevision, Snapshot, Tab } from "./types";
 import { isDenied, isUnauthorized, useSharedResource } from "./useSharedResource";
 import Wireframes from "./Wireframes";
 
+type SharedTab = Tab | "api-spec";
 const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
   { id: "prd", label: "기획 내용", icon: FileText },
   { id: "features", label: "기능 상세", icon: LayoutDashboard },
   { id: "flow", label: "업무 흐름", icon: GitBranch },
   { id: "wireframes", label: "화면 시안", icon: LayoutTemplate },
 ];
+const specTab = { id: "api-spec" as const, label: "API 명세", icon: Braces };
 const noop = () => {};
 const routeFromURL = () => {
   const query = new URLSearchParams(window.location.search);
@@ -29,7 +33,7 @@ const routeFromURL = () => {
       : version === "draft"
         ? version
         : null,
-    tab: tabs.find(({ id }) => id === query.get("tab"))?.id ?? "prd",
+    tab: ([...tabs, specTab].find(({ id }) => id === query.get("tab"))?.id ?? "prd") as SharedTab,
   };
 };
 function isEmpty(snapshot: Snapshot, tab: Tab) {
@@ -69,6 +73,7 @@ export default function SharedProject({
     <SharedContent
       key={scope}
       projectId={projectId}
+      canReadSpec={can(identity, "specs.read")}
       onHome={onHome}
       onError={onError}
       onDenied={() => setDeniedScope(scope)}
@@ -78,11 +83,13 @@ export default function SharedProject({
 
 function SharedContent({
   projectId,
+  canReadSpec,
   onHome,
   onError,
   onDenied,
 }: {
   projectId: string;
+  canReadSpec: boolean;
   onHome: () => void;
   onError: (e: unknown) => void;
   onDenied: () => void;
@@ -157,7 +164,10 @@ function SharedContent({
         </button>
       </main>
     );
-  const { tab } = route;
+  const specVersion = canReadSpec && typeof version === "number" ? version : null;
+  const tab: Tab = route.tab === "api-spec" ? "prd" : route.tab;
+  const showSpec = route.tab === "api-spec" && specVersion !== null;
+  const activeTab = showSpec ? "api-spec" : tab;
   return (
     <main className="shared-project">
       <header className="shared-project-header">
@@ -187,12 +197,12 @@ function SharedContent({
       )}
       {errorNotice}
       <div className="workspace-tabs" role="tablist" aria-label="기획 산출물">
-        {tabs.map(({ id, label, icon: Icon }) => (
+        {[...tabs, ...(specVersion !== null ? [specTab] : [])].map(({ id, label, icon: Icon }) => (
           <button
             role="tab"
-            aria-selected={tab === id}
+            aria-selected={activeTab === id}
             key={id}
-            className={tab === id ? "active" : ""}
+            className={activeTab === id ? "active" : ""}
             onClick={() => go("tab", id)}
           >
             <Icon size={15} />
@@ -200,7 +210,18 @@ function SharedContent({
           </button>
         ))}
       </div>
-      {!snapshot ? (
+      {showSpec ? (
+        <ApiSpecView
+          key={`${projectId}:${specVersion}`}
+          projectId={projectId}
+          version={specVersion}
+          features={snapshot?.features ?? []}
+          onDenied={(e) => {
+            if (isUnauthorized(e)) onError(e);
+            onDenied();
+          }}
+        />
+      ) : !snapshot ? (
         <div className="workspace-empty">
           {version === null ? (
             <p>초안 준비 중이에요.</p>

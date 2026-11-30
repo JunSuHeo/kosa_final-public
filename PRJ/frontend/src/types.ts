@@ -198,6 +198,55 @@ export type SharedRevision = {
   created_at: string;
   snapshot: PublicSnapshot;
 };
+export type RouteCheck = {
+  status: "confirmed" | "unconfirmed";
+  reason: string | null;
+  declarations: { path: string; start_line: number; end_line: number }[];
+  any_method: boolean;
+  config_prefix_excluded: boolean;
+};
+type ApiField = { name: string; type: string; required: boolean; description: string };
+export type ApiEndpoint = {
+  id: string;
+  action: "reuse" | "modify" | "create";
+  method: string;
+  path: string;
+  current: { method: string; path: string } | null;
+  title: string;
+  description: string;
+  change_summary: string;
+  feature_ids: string[];
+  auth: string;
+  request_fields: (ApiField & { location: string })[];
+  responses: { status: number; description: string; fields: ApiField[] }[];
+  evidence: { evidence_id: string; path: string; start_line: number; end_line: number }[];
+};
+type ApiDecision = "changes" | "none" | "undetermined";
+export type ApiSpecResult = {
+  spec: {
+    summary: string;
+    decision: ApiDecision;
+    decision_reason: string;
+    endpoints: ApiEndpoint[];
+    assumptions: string[];
+    open_questions: string[];
+  };
+  verification: {
+    version: string;
+    decision: ApiDecision;
+    reason: string;
+    endpoints: Record<string, RouteCheck>;
+  };
+};
+export type ApiSpecResponse = {
+  version: number;
+  status: "missing" | "queued" | "running" | "completed" | "failed";
+  result: ApiSpecResult | null;
+  error: string | null;
+  updated_at: string | null;
+  can_generate: boolean;
+  blocked_reason: string | null;
+};
 export type Health = {
   status: string;
   auth_mode: string;

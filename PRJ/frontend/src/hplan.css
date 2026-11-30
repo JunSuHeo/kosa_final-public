@@ -2648,3 +2648,14 @@ textarea::placeholder {
   .shared-plan-list button { grid-template-columns: minmax(0, 1fr) auto; }
   .shared-plan-list strong { grid-column: 1 / -1; }
 }
+.api-spec { overflow-wrap: anywhere; }
+.api-spec-endpoint {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.api-spec-endpoint summary { cursor: pointer; }
+.api-spec-endpoint summary > * { margin-right: 8px; }
+.api-spec-fields { width: 100%; border-collapse: collapse; }
+.api-spec-fields td { padding: 6px; border-top: 1px solid var(--line); vertical-align: top; }
