@@ -164,3 +164,10 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 - `GET /api/shared/projects/{project_id}/revisions/{version}`: `{version,created_at,snapshot}`. 버전 0은 404.
 
 공개 산출물은 `prd`, `requirements`, `features`, `flow`, `screens`, `design_profile`(`evidence`는 빈 목록)이다. `idea`, `conversation_brief`, 메시지, job 값, proposal/revision `summary`, issues/diff는 반환하지 않는다. 첫 설명에서 자동 생성된 `title`은 숨기고 `prd.title` 또는 "제목 미정"을 쓴다. 모든 공유 응답(목록·상세 제목, `draft`, `confirmed`, revision `snapshot`)에서 `prd.title`이 같은 값이면 "제목 미정"으로 바꾼다(작성자가 바꾼 프로젝트 제목은 그대로 공유). 구현은 `backend/app/shared_api.py`다.
+
+### DEVELOPER 전용 API 명세
+
+`specs.read`는 DEVELOPER에게만 고정한다. DB 값이나 ADMIN 설정으로 바꿀 수 없다. 조회와 생성에는 `plans.read`와 현재 배정도 필요하다. 다른 역할은 리소스를 조회하기 전에 403이다. 작성자 API, 내보내기, 역할 검토에는 명세를 포함하지 않는다.
+
+- `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다.
+- `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 고정하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐거나 코드 전송 동의가 다르면 409다. 작성자의 현재 배정은 확인하지 않는다.

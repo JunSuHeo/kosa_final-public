@@ -3,7 +3,7 @@ import { ArrowLeft, Plus, Search } from "lucide-react";
 import {
   accountService,
   can,
-  fixedPermissions,
+  fixedPermissionRoles,
   permissionLabels,
   permissions,
   roles,
@@ -36,7 +36,7 @@ const date = (value: string | null) =>
 const descriptions: Record<Role, string> = {
   USER1: "담당 업무를 바탕으로 본인의 기획을 작성합니다.",
   USER2: "USER1과 동일한 기본 기획 권한을 갖습니다. 필요 시 별도로 조정합니다.",
-  DEVELOPER: "배정된 프로젝트의 기획을 조회합니다.",
+  DEVELOPER: "배정된 프로젝트의 기획과 API 명세를 조회합니다.",
   ADMINISTRATOR:
     "계정·권한을 관리하고 게시된 모든 업무를 배정합니다. 다른 사람의 기획은 열람하지 않습니다.",
 };
@@ -549,8 +549,10 @@ export default function UserManagement({
                       <tr key={p}>
                         <th>
                           {permissionLabels[p]}
-                          {fixedPermissions.includes(p) && (
-                            <small>관리자 전용 · 고정</small>
+                          {fixedPermissionRoles[p] && (
+                            <small>
+                              {fixedPermissionRoles[p] === "DEVELOPER" ? "개발자" : "관리자"} 전용 · 고정
+                            </small>
                           )}
                         </th>
                         {roles.map((r) => (
@@ -563,7 +565,7 @@ export default function UserManagement({
                                 busy ||
                                 !policy ||
                                 r === "ADMINISTRATOR" ||
-                                fixedPermissions.includes(p)
+                                !!fixedPermissionRoles[p]
                               }
                               onChange={(e) => {
                                 const enabled = e.target.checked;
@@ -599,7 +601,7 @@ export default function UserManagement({
                 </table>
               </div>
               <p className="muted">
-                계정·권한·이력 관리는 ADMINISTRATOR에 고정됩니다. 다른 사용자의
+                계정·권한·이력 관리는 ADMINISTRATOR에, API 명세 조회는 DEVELOPER에 고정됩니다. 다른 사용자의
                 기획은 조회 권한이 있고 업무에 배정된 USER1·USER2·DEVELOPER만
                 읽기 전용으로 볼 수 있습니다.
               </p>

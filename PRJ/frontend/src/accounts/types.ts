@@ -11,14 +11,16 @@ export const permissionLabels = {
   "accounts.manage": "계정 관리",
   "roles.manage": "역할·권한 설정",
   "audit.read": "변경 이력 조회",
+  "specs.read": "API 명세 조회",
 } as const;
 export type Permission = keyof typeof permissionLabels;
 export const permissions = Object.keys(permissionLabels) as Permission[];
-export const fixedPermissions: Permission[] = [
-  "accounts.manage",
-  "roles.manage",
-  "audit.read",
-];
+export const fixedPermissionRoles: Partial<Record<Permission, Role>> = {
+  "accounts.manage": "ADMINISTRATOR",
+  "roles.manage": "ADMINISTRATOR",
+  "audit.read": "ADMINISTRATOR",
+  "specs.read": "DEVELOPER",
+};
 export type Policy = Record<Role, Record<Permission, boolean>>;
 export interface Account {
   id: string;
@@ -86,7 +88,7 @@ export function can(
   permission: Permission,
 ): boolean {
   if (!identity?.account.active) return false;
-  if (fixedPermissions.includes(permission))
-    return identity.account.role === "ADMINISTRATOR";
+  const fixedRole = fixedPermissionRoles[permission];
+  if (fixedRole) return identity.account.role === fixedRole;
   return identity.policy[identity.account.role][permission];
 }

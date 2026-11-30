@@ -1,4 +1,5 @@
 import copy
+import time
 import psycopg
 import pytest
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +11,8 @@ from app.api_specs import API_SPEC_PROMPT_VERSION, enqueue_on_approval
 from app.config import settings
 from app.db import connect
 from app.worker import process
+from test_accounts import auth_server, create
+from test_assignments import auth
 from test_business_planning import job, setup_business
 from test_source_planning import repos
 from test_studio import approve, bundle, generated
@@ -532,3 +535,162 @@ def test_fallback_never_reuses_usage_that_just_failed(client, repos, monkeypatch
     last = row["attempts"][2]
     assert last["usage"] == expected and last["error"] == api_specs.SAVE_ERROR and "response_id" not in str(last)
     assert (last["provider"], last["model"], last["ai_mode"], last["prompt_version"]) == (row["provider"], row["model"], row["ai_mode"], row["prompt_version"])
+
+
+def test_only_assigned_developer_can_read_and_generate(client, repos, request):
+    pid, source = approved(client, repos)
+    api_specs.process_api_spec(pid, 1)
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    worker = create(server).json()
+    dev = create(server, "dev", "DEVELOPER").json()
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    for person in (worker, dev):
+        server.put(f"/api/sources/{source}/assignments/{person['id']}")
+    for role in ("USER1", "DEVELOPER", "ADMINISTRATOR"):
+        assert server.put(f"/api/roles/{role}/specs.read", json={"enabled": role == "USER1"}).status_code == 403
+    for credentials in (("admin", "initial-password!"), ("worker", "new-password!")):
+        login(*credentials)
+        assert server.get(path).status_code == server.post(path + "/generate").status_code == 403
+    login("dev", "new-password!")
+    response = server.get(path)
+    assert response.status_code == 200 and response.json()["status"] == "completed"
+    assert "quote" not in response.text
+    assert server.post(path + "/generate").status_code == 409
+    assert server.get(path.replace("/revisions/1/", "/revisions/0/")).status_code == 404
+    login()
+    server.put("/api/roles/DEVELOPER/plans.read", json={"enabled": False})
+    login("dev", "new-password!")
+    assert server.get(path).status_code == 403
+    login()
+    server.put("/api/roles/DEVELOPER/plans.read", json={"enabled": True})
+    server.delete(f"/api/sources/{source}/assignments/{dev['id']}")
+    login("dev", "new-password!")
+    assert server.get(path).status_code == server.post(path + "/generate").status_code == 404
+
+
+def test_administrator_gets_403_before_any_lookup(client, repos, request):
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    missing = f"/api/shared/projects/{uuid4()}/revisions/7/api-spec"
+    assert server.get(missing).status_code == server.post(missing + "/generate").status_code == 403
+    pid, _ = approved(client, repos)
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    assert server.get(path).status_code == server.post(path + "/generate").status_code == 403
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_missing_revision_missing_project_and_unassigned_project_share_one_404(client, repos, method):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    suffix = "" if method == "get" else "/generate"
+    send = getattr(client, method)
+    paths = [f"/api/shared/projects/{uuid4()}/revisions/1/api-spec", f"/api/shared/projects/{pid}/revisions/9/api-spec",
+             f"/api/shared/projects/{pid}/revisions/0/api-spec"]
+    missing = [send(p + suffix, headers=auth("dev")) for p in paths]
+    unassigned = send(paths[1].replace("/revisions/9/", "/revisions/1/") + suffix, headers=auth("nobody"))
+    assert {r.status_code for r in [*missing, unassigned]} == {404}
+    assert len({r.text for r in [*missing, unassigned]}) == 1
+
+
+def test_public_result_removes_quotes_and_provider_details_without_changing_storage(client, repos):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    api_specs.process_api_spec(pid, 1)
+    evidence = confirmed(pid)["source_context"]["evidence"][0]
+    with connect() as c:
+        stored = c.execute("SELECT result FROM studio_api_specs WHERE project_id=%s", (pid,)).fetchone()["result"]
+        stored["spec"]["endpoints"][0]["evidence"] = [
+            {"evidence_id": evidence["id"], "quote": "SECRET-QUOTE"}, {"evidence_id": "unknown", "quote": "OTHER-QUOTE"}]
+        c.execute("UPDATE studio_api_specs SET result=%s WHERE project_id=%s", (psycopg.types.json.Jsonb(stored), pid))
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    response = client.get(path, headers=auth("dev"))
+    value = response.json()
+    assert set(value) == {"version", "status", "result", "error", "updated_at", "can_generate", "blocked_reason"}
+    assert set(value["result"]) == {"spec", "verification"} and "endpoints" in value["result"]["verification"]
+    assert value["result"]["spec"]["endpoints"][0]["evidence"] == [
+        {k: evidence[k] for k in ("path", "start_line", "end_line")} | {"evidence_id": evidence["id"]}]
+    assert "QUOTE" not in response.text and "attempts" not in response.text and "usage" not in response.text
+    assert (value["can_generate"], value["blocked_reason"], value["error"]) == (False, None, None)
+    assert rows(pid)[0]["result"] == stored
+
+
+@pytest.mark.parametrize("initial", ["missing", "failed"])
+def test_generation_is_explicit_concurrent_and_keeps_attempts(client, repos, initial):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    with connect() as c:
+        if initial == "missing":
+            c.execute("DELETE FROM studio_api_specs WHERE project_id=%s", (pid,))
+        else:
+            c.execute("UPDATE studio_api_specs SET status='failed',error='이전 오류',model='old',attempts='[{\"status\":\"failed\"}]' WHERE project_id=%s", (pid,))
+        c.execute("UPDATE studio_sources SET owner_id='another-owner' WHERE id=%s", (source,))
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    before = client.get(path, headers=auth("dev")).json()
+    assert before["status"] == initial and before["can_generate"] and len(rows(pid)) == (initial == "failed")
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda _: client.post(path + "/generate", headers=auth("dev")), range(2)))
+    assert [(r.status_code, r.json()["status"]) for r in responses] == [(200, "queued")] * 2
+    assert all(not r.json()["can_generate"] and r.json()["blocked_reason"] is None and r.json()["error"] is None for r in responses)
+    row = rows(pid)[0]
+    assert row["model"] == settings().model and row["error"] is None and row["result"] is None
+    assert len(row["attempts"]) == (initial == "failed")
+
+
+def test_consent_blocks_retry_but_not_completed_result(client, repos, monkeypatch):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    monkeypatch.setattr("app.source_api.model_consent", lambda: {"provider": "x", "model": "new"})
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='failed',error='실패' WHERE project_id=%s", (pid,))
+    value = client.get(path, headers=auth("dev")).json()
+    assert not value["can_generate"] and "동의" in value["blocked_reason"]
+    assert client.post(path + "/generate", headers=auth("dev")).status_code == 409
+    assert rows(pid)[0]["status"] == "failed"
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='queued',error=NULL WHERE project_id=%s", (pid,))
+    queued = client.post(path + "/generate", headers=auth("dev"))
+    assert queued.status_code == 200 and queued.json()["status"] == "queued"
+    assert queued.json()["blocked_reason"] is None and not queued.json()["can_generate"]
+    api_specs.process_api_spec(pid, 1)
+    done = client.get(path, headers=auth("dev")).json()
+    assert done["result"]["spec"] and done["blocked_reason"] is None and not done["can_generate"]
+
+
+def test_spec_never_enters_author_outputs(client, repos):
+    pid, _ = approved(client, repos)
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='completed',result='{\"marker\":\"SPEC-LEAK\"}' WHERE project_id=%s", (pid,))
+    assert client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).status_code == 201
+    for suffix in ("", "/revisions/1", "/revisions/1/export?format=json", "/revisions/1/export", "/reviews?version=1"):
+        response = client.get(f"/api/projects/{pid}{suffix}")
+        assert response.status_code == 200 and "SPEC-LEAK" not in response.text
+
+
+def test_generation_waits_for_source_lock_then_404s_after_assignment_removal(client, repos):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    with connect() as c:
+        c.execute("DELETE FROM studio_api_specs WHERE project_id=%s", (pid,))
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec/generate"
+    with ThreadPoolExecutor(1) as pool:
+        with connect() as removal:
+            removal.execute("SELECT 1 FROM studio_sources WHERE id=%s FOR UPDATE", (source,))
+            removal.execute("DELETE FROM studio_source_assignments WHERE source_id=%s AND account_id='dev'", (source,))
+            future = pool.submit(lambda: client.post(path, headers=auth("dev")))
+            with connect() as watcher:
+                for _ in range(200):
+                    # The generation request holds the project lock and waits on the source row lock.
+                    if watcher.execute(
+                        "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND pid<>pg_backend_pid() "
+                        "AND query LIKE '%studio_sources%FOR UPDATE%'"
+                    ).fetchone():
+                        break
+                    watcher.rollback()
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("generation never waited for the source lock")
+            assert not future.done()
+        response = future.result(timeout=10)
+    assert response.status_code == 404 and rows(pid) == []

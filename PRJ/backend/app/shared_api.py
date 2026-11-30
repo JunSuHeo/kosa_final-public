@@ -2,7 +2,8 @@
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Annotated
-from .accounts import is_administrator
+from .accounts import is_administrator, require
+from .api_specs import NOT_FOUND, read_api_spec, request_api_spec
 from .auth import current_user
 from .config import settings
 from .db import connect
@@ -10,12 +11,18 @@ from .schema import DesignProfile, DraftSnapshot
 
 router = APIRouter(prefix="/api/shared")
 User = Annotated[str, Depends(current_user)]
-NOT_FOUND = "공유된 기획을 찾을 수 없습니다."
 
 
 def deny_administrator(c, viewer: str):
     if settings().auth_mode == "supabase" and is_administrator(c, viewer):
         raise HTTPException(403, "이 기능을 사용할 권한이 없습니다. 관리자에게 문의해 주세요.")
+
+
+def require_spec_access(c, viewer: str):
+    """specs.read is DEVELOPER-only. Checked before any resource lookup so other roles learn nothing."""
+    if settings().auth_mode == "supabase":
+        require(c, viewer, "specs.read")
+        require(c, viewer, "plans.read")
 
 
 def shared_source(c, source_id: UUID, viewer: str, *, lock: bool = False) -> dict:
@@ -155,3 +162,18 @@ def get_revision(project_id: UUID, version: int, viewer: User):
         if not revision:
             raise HTTPException(404, NOT_FOUND)
         return {"version": revision["version"], "created_at": revision["created_at"], "snapshot": public_snapshot(revision["snapshot"], project)}
+
+
+@router.get("/projects/{project_id}/revisions/{version}/api-spec")
+def get_api_spec(project_id: UUID, version: int, viewer: User):
+    with connect() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        require_spec_access(c, viewer)
+        return read_api_spec(c, shared_project(c, project_id, viewer), version)
+
+
+@router.post("/projects/{project_id}/revisions/{version}/api-spec/generate")
+def generate_api_spec(project_id: UUID, version: int, viewer: User):
+    with connect() as c:
+        require_spec_access(c, viewer)
+        return request_api_spec(c, shared_project(c, project_id, viewer, lock=True), version)

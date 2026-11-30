@@ -525,10 +525,25 @@ def test_developer_defaults(auth_server):
     login()
     assert create(client, "dev", "DEVELOPER").status_code == 201
     policy = client.get("/api/roles").json()["DEVELOPER"]
-    assert [name for name, enabled in policy.items() if enabled] == ["plans.read"]
+    assert [name for name, enabled in policy.items() if enabled] == ["plans.read", "specs.read"]
     login("dev", "new-password!")
     assert client.get("/api/projects").status_code == 200
     assert client.post("/api/projects", json={"idea": "새 업무"}).status_code == 403
+
+
+def test_specs_read_is_fixed_to_developer_whatever_is_stored(auth_server):
+    client, login, _, _ = auth_server
+    login()
+    create(client)
+    with connect() as c:
+        c.execute("INSERT INTO studio_role_permissions(role,permission,enabled) VALUES ('USER1','specs.read',true),('DEVELOPER','specs.read',false) "
+                  "ON CONFLICT(role,permission) DO UPDATE SET enabled=excluded.enabled")
+    policy = client.get("/api/roles").json()
+    assert {role: values["specs.read"] for role, values in policy.items()} == {
+        "USER1": False, "USER2": False, "DEVELOPER": True, "ADMINISTRATOR": False}
+    assert client.put("/api/roles/DEVELOPER/specs.read", json={"enabled": False}).status_code == 403
+    login("worker", "new-password!")
+    assert client.get(f"/api/shared/projects/{uuid4()}/revisions/1/api-spec").status_code == 403
 
 
 def test_009_preserves_accounts_and_policies():

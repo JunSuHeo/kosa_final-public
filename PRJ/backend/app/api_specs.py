@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime, timezone
 import logging
 import math
@@ -14,6 +15,7 @@ from .route_verification import VERIFIER_VERSION, verify_routes
 from .source_api import require_code_consent, require_project_source
 
 log = logging.getLogger(__name__)
+NOT_FOUND = "공유된 기획을 찾을 수 없습니다."
 API_SPEC_PROMPT_VERSION = "api_spec.v1"
 FORMAT_ERROR = "생성된 명세를 검증하지 못했습니다. 다시 생성해 주세요."
 SAVE_ERROR = "생성된 명세를 저장하지 못했습니다. 다시 생성해 주세요."
@@ -248,3 +250,83 @@ def process_api_spec(project_id, version):
             _process(project_id, version)
         finally:
             lock.execute("SELECT pg_advisory_unlock(hashtextextended(%s,4))", (key,))
+
+
+def _consent_block(project):
+    try:
+        require_code_consent(project)
+    except HTTPException:
+        return BLOCKED[409]
+    return None
+
+
+def _public_result(result, source_context):
+    """Copy of a stored result for developers: no quotes, evidence reduced to fixed-excerpt locations."""
+    located = {item["id"]: item for item in (source_context or {}).get("evidence", [])}
+    public = copy.deepcopy(result)
+    for endpoint in public["spec"]["endpoints"]:
+        endpoint["evidence"] = [
+            {key: located[cited["evidence_id"]][key] for key in ("path", "start_line", "end_line")}
+            | {"evidence_id": cited["evidence_id"]}
+            for cited in endpoint["evidence"] if cited["evidence_id"] in located
+        ]
+    return public
+
+
+def _spec_view(version, row, project, snapshot):
+    status = row["status"] if row else "missing"
+    blocked = _consent_block(project) if status in ("missing", "failed") else None
+    return {
+        "version": version,
+        "status": status,
+        "result": _public_result(row["result"], snapshot.get("source_context")) if status == "completed" else None,
+        "error": row["error"] if status == "failed" else None,
+        "updated_at": row["updated_at"] if row else None,
+        "can_generate": status in ("missing", "failed") and blocked is None,
+        "blocked_reason": blocked,
+    }
+
+
+def _revision_snapshot(c, project, version):
+    revision = c.execute(
+        "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s AND version>0", (project["id"], version)
+    ).fetchone()
+    if not revision:
+        raise HTTPException(404, NOT_FOUND)
+    return revision["snapshot"]
+
+
+def read_api_spec(c, project, version):
+    """Stored state only. Never creates or changes a row."""
+    snapshot = _revision_snapshot(c, project, version)
+    row = c.execute("SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s", (project["id"], version)).fetchone()
+    return _spec_view(version, row, project, snapshot)
+
+
+def request_api_spec(c, project, version):
+    """Explicit developer request. The caller already holds the project and source locks."""
+    snapshot = _revision_snapshot(c, project, version)
+    row = c.execute(
+        "SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s FOR UPDATE", (project["id"], version)
+    ).fetchone()
+    if row and row["status"] in ("queued", "running"):
+        return _spec_view(version, row, project, snapshot)
+    if row and row["status"] == "completed":
+        raise HTTPException(409, "이미 생성된 명세입니다.")
+    if _consent_block(project):
+        raise HTTPException(409, BLOCKED[409])
+    s = settings()
+    pins = (s.llm_provider, s.model, s.ai_mode, API_SPEC_PROMPT_VERSION)
+    if row:
+        row = c.execute(
+            "UPDATE studio_api_specs SET status='queued',result=NULL,error=NULL,provider=%s,model=%s,ai_mode=%s,"
+            "prompt_version=%s,updated_at=now() WHERE project_id=%s AND version=%s RETURNING *",
+            (*pins, project["id"], version),
+        ).fetchone()
+    else:
+        row = c.execute(
+            "INSERT INTO studio_api_specs(project_id,version,status,provider,model,ai_mode,prompt_version) "
+            "VALUES (%s,%s,'queued',%s,%s,%s,%s) RETURNING *",
+            (project["id"], version, *pins),
+        ).fetchone()
+    return _spec_view(version, row, project, snapshot)
