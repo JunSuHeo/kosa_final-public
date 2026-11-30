@@ -77,7 +77,7 @@ update((snapshot) => {
 
 대화 단계는 기존 localStorage 키 `hplan-workspace-ratio.v1`, 산출물 단계는 `hplan-workspace-ratio.documents.v1`에 조절값을 따로 저장한다. 갱신·새 수정안·프로젝트 이동·새로고침으로 조절값을 초기화하지 않는다. 1180px 이하에서는 기존 대화/산출물 전환을 사용한다.
 
-`Wireframes.tsx`의 상세 시안은 ResizeObserver로 원본 크기를 측정하고 확대/축소된 크기의 래퍼를 캔버스 중앙에 놓는다. 속성 패널을 제외한 가용 영역이 기준이며, 시안이 더 크면 시작 부분부터 스크롤할 수 있다. 목록 썸네일의 자동 맞춤과 상세 시안의 사용자 확대/축소는 별개다. 배치 회귀는 `workspace-layout.spec.ts`, 기존 드래그·모바일 전환은 `workspace-width.spec.ts`, 목록 맞춤은 `visual-fit.spec.ts`로 확인한다.
+`Wireframes.tsx`의 상세 시안은 ResizeObserver로 원본 크기를 측정하고 확대/축소된 크기의 래퍼를 캔버스 중앙에 놓는다. 속성 패널을 제외한 가용 영역이 기준이며, 시안이 더 크면 시작 부분부터 스크롤할 수 있다. 700px 이하에서는 캔버스 폭에 맞춘 배율을 시안과 래퍼에 함께 적용한다(`--wire-scale`). 목록 썸네일의 자동 맞춤과 상세 시안의 사용자 확대/축소는 별개다. 배치 회귀는 `workspace-layout.spec.ts`, 기존 드래그·모바일 전환은 `workspace-width.spec.ts`, 목록 맞춤은 `visual-fit.spec.ts`로 확인한다.
 
 700px 이하에서도 시안 속성 패널은 캔버스를 덮지 않고 옆 공간을 차지한다. 남은 공간보다 시안이 크면 가로 스크롤로 확인하거나 속성 패널을 닫는다. 흐름도의 inspector 배치는 별개다.
 

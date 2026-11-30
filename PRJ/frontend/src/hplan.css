@@ -1738,7 +1738,10 @@ textarea::placeholder {
   display: block;
 }
 .wire-sheet-fit {
+  --wire-scale: var(--desktop-wire-scale);
   position: relative;
+  width: calc(var(--wire-width) * var(--wire-scale));
+  height: calc(var(--wire-height) * var(--wire-scale));
   margin: 0 auto;
 }
 .wire-sheet {
@@ -1746,6 +1749,7 @@ textarea::placeholder {
   top: 0;
   left: 0;
   width: max-content;
+  transform: scale(var(--wire-scale));
   transform-origin: top left;
 }
 
