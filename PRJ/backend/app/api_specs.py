@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import logging
+import psycopg
 from pathlib import Path
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
@@ -14,6 +15,7 @@ from .source_api import require_code_consent, require_project_source
 log = logging.getLogger(__name__)
 API_SPEC_PROMPT_VERSION = "api_spec.v1"
 FORMAT_ERROR = "생성된 명세를 검증하지 못했습니다. 다시 생성해 주세요."
+SAVE_ERROR = "생성된 명세를 저장하지 못했습니다. 다시 생성해 주세요."
 UNEXPECTED_ERROR = "명세 생성에 실패했습니다. 연결 또는 응답 형식을 확인하고 다시 생성해 주세요."
 INPUT_KEYS = ("prd", "requirements", "features", "flow", "screens")
 BLOCKED = {
@@ -82,6 +84,32 @@ def generate_api_spec(row, snapshot):
     )
 
 
+def _has_nul(value):
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return any(_has_nul(v) for v in value)
+    return False
+
+
+def _storable_usage(usage):
+    """Keep provider usage as is when jsonb can store it; otherwise only its numeric token counts."""
+    if usage is None:
+        return None
+    try:
+        if not _has_nul(usage):
+            Jsonb(usage).dumps(usage)
+            return usage
+    except Exception:
+        pass
+    tokens = usage.get("tokens") if isinstance(usage, dict) else None
+    counts = {k: v for k, v in (tokens.items() if isinstance(tokens, dict) else [])
+              if isinstance(k, str) and "\x00" not in k and isinstance(v, (int, float)) and not isinstance(v, bool)}
+    return {"tokens": counts}
+
+
 def _now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -138,6 +166,9 @@ def _process(project_id, version):
     try:
         _check_pins(row, project, snapshot)
         output, usage = generate_api_spec(row, snapshot)
+        usage = _storable_usage(usage)
+        if _has_nul(output):
+            raise ApiSpecError("NUL in AI output")
         spec = ApiSpec.model_validate(output).model_dump()
         validate_api_spec(spec, snapshot)
         with connect() as c:
@@ -149,14 +180,24 @@ def _process(project_id, version):
         # Never log prompts, AI output, code or exception text.
         log.warning("api_spec_failed project=%s version=%s type=%s", project_id, version, type(exc).__name__)
         if isinstance(exc, ModelError):
-            error = str(exc)[:500]
-            usage = exc.usage if exc.usage is not None else usage
+            error = UNEXPECTED_ERROR if _has_nul(str(exc)) else str(exc)[:500]
+            usage = _storable_usage(exc.usage) if exc.usage is not None else usage
         elif isinstance(exc, (ApiSpecError, ValidationError)):
             error = FORMAT_ERROR
         else:
             error = UNEXPECTED_ERROR
     status = "completed" if result is not None else "failed"
     attempts[-1].update(status=status, usage=usage, error=error, finished_at=_now())
+    try:
+        _save(project_id, version, status, result, error, attempts)
+    except psycopg.DataError:
+        # Deterministic: this output can never be stored. Fail it instead of regenerating forever.
+        log.warning("api_spec_save_failed project=%s version=%s type=DataError", project_id, version)
+        attempts[-1].update(status="failed", error=SAVE_ERROR)
+        _save(project_id, version, "failed", None, SAVE_ERROR, attempts)
+
+
+def _save(project_id, version, status, result, error, attempts):
     with connect() as c:
         c.execute(
             "UPDATE studio_api_specs SET status=%s,result=%s,error=%s,attempts=%s,updated_at=now() "

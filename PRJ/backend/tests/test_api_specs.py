@@ -89,6 +89,28 @@ def test_database_failure_rolls_back_revision_and_spec(client, repos, monkeypatc
     assert bundle(client, pid)["project"]["current_version"] == 0 and rows(pid) == []
 
 
+def test_enqueue_conflict_rolls_back_whole_approval(client, repos, monkeypatch):
+    pid, _, proposal = ready(client, repos)
+    def twice(c, project, version):
+        enqueue_on_approval(c, project, version)
+        enqueue_on_approval(c, project, version)
+    def state():
+        with connect() as c:
+            return [c.execute(q, (pid,)).fetchall() for q in (
+                "SELECT version FROM studio_revisions WHERE project_id=%s ORDER BY version",
+                "SELECT current_version FROM studio_projects WHERE id=%s",
+                "SELECT id,status,approved_version FROM studio_proposals WHERE project_id=%s ORDER BY id",
+                "SELECT j.id,j.status FROM studio_jobs j JOIN studio_proposals p ON p.job_id=j.id WHERE p.project_id=%s",
+                "SELECT id FROM studio_messages WHERE project_id=%s ORDER BY id",
+                "SELECT version FROM studio_api_specs WHERE project_id=%s")]
+    before = state()
+    monkeypatch.setattr(main, "enqueue_on_approval", twice)
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        approve(client, pid, proposal)
+    assert state() == before
+    assert before[2][0]["status"] == "pending" and before[3][0]["status"] == "waiting_review" and before[5] == []
+
+
 def test_sourceless_plan_has_no_spec(client):
     pid, result = generated(client)
     assert approve(client, pid, result["proposal"]).status_code == 200
@@ -316,14 +338,75 @@ def test_strict_schema_fits_api_spec_format():
     assert endpoint["id"]["pattern"] == "^api-.+" and endpoint["path"]["maxLength"] == 300
 
 
-def test_queue_loop_continues_after_one_spec_raises(client, repos, monkeypatch):
+def test_queue_loop_continues_after_one_spec_raises(client, repos, monkeypatch, caplog):
     pid, _ = approved(client, repos)
     assert approve(client, pid, job(client, pid, "revise", "문구 수정")["proposal"], 1).status_code == 200
     calls = []
     def flaky(project_id, version):
         calls.append(version)
         if version == 1:
-            raise RuntimeError("boom")
+            raise RuntimeError("secret-text")
     monkeypatch.setattr(worker, "process_api_spec", flaky)
-    worker._process_api_specs()
+    with caplog.at_level("ERROR", logger="app.worker"):
+        worker._process_api_specs()
     assert calls == [1, 2]
+    assert f"{pid}/1" in caplog.text and "RuntimeError" in caplog.text and "secret-text" not in caplog.text
+
+
+USAGE = {"tokens": {"total_tokens": 7}}
+
+
+def twice_once(pid, monkeypatch, value, usage=USAGE, error=None):
+    calls = []
+    def generate(*args):
+        calls.append(args)
+        if error:
+            raise error
+        return value, usage
+    monkeypatch.setattr(api_specs, "generate_api_spec", generate)
+    api_specs.process_api_spec(pid, 1)
+    api_specs.process_api_spec(pid, 1)
+    return calls, rows(pid)[0]
+
+
+def test_nul_in_ai_output_fails_once_with_usage(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    value = api_specs.mock_api_spec(confirmed(pid))
+    value["endpoints"][0]["responses"][0]["description"] = "a\x00b"
+    calls, row = twice_once(pid, monkeypatch, value)
+    assert len(calls) == 1 and row["status"] == "failed" and row["result"] is None
+    assert row["error"] == api_specs.FORMAT_ERROR and len(row["attempts"]) == 1
+    assert row["attempts"][0]["usage"] == USAGE and row["attempts"][0]["error"] == api_specs.FORMAT_ERROR
+
+
+def test_nul_in_ai_output_key_is_rejected(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    value = api_specs.mock_api_spec(confirmed(pid))
+    value["extra\x00"] = 1
+    calls, row = twice_once(pid, monkeypatch, value)
+    assert len(calls) == 1 and row["status"] == "failed" and row["error"] == api_specs.FORMAT_ERROR
+
+
+def test_result_save_data_error_fails_once(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    value = api_specs.mock_api_spec(confirmed(pid))
+    check = {"status": "unconfirmed", "reason": "a\x00b", "declarations": [], "any_method": False, "config_prefix_excluded": False}
+    monkeypatch.setattr(api_specs, "verify_routes", lambda *args: {"api-demo-1": check})
+    calls, row = twice_once(pid, monkeypatch, value)
+    assert len(calls) == 1 and row["status"] == "failed" and row["result"] is None
+    assert row["error"] == api_specs.SAVE_ERROR and len(row["attempts"]) == 1
+    assert row["attempts"][0]["status"] == "failed" and row["attempts"][0]["error"] == api_specs.SAVE_ERROR
+    assert row["attempts"][0]["usage"] == USAGE
+
+
+@pytest.mark.parametrize("failing", [False, True])
+def test_nul_in_usage_keeps_minimal_record(client, repos, monkeypatch, failing):
+    pid, _ = approved(client, repos)
+    usage = {"provider": "x\x00", "tokens": {"total_tokens": 7, "prompt_tokens": 3, "details": {"a\x00": 1}, "note": "n\x00"}}
+    value = api_specs.mock_api_spec(confirmed(pid))
+    error = ModelError("a\x00b", usage=usage) if failing else None
+    calls, row = twice_once(pid, monkeypatch, value, usage, error)
+    assert len(calls) == 1 and row["status"] == ("failed" if failing else "completed")
+    assert row["attempts"][0]["usage"] == {"tokens": {"total_tokens": 7, "prompt_tokens": 3}}
+    if failing:
+        assert row["error"] == api_specs.UNEXPECTED_ERROR

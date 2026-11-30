@@ -267,8 +267,8 @@ def _process_api_specs():
     for spec in specs:
         try:
             process_api_spec(spec["project_id"], spec["version"])
-        except Exception:
-            log.error("API spec interrupted; will resume: %s/%s", spec["project_id"], spec["version"])
+        except Exception as exc:
+            log.error("API spec interrupted; will resume: %s/%s type=%s", spec["project_id"], spec["version"], type(exc).__name__)
 
 
 def main():
