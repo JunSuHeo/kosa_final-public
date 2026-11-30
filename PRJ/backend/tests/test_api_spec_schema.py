@@ -55,7 +55,7 @@ def test_unconfirmed_reuse_changes_none_without_mutating_ai_result():
     value = spec("none", endpoint())
     original = copy.deepcopy(value)
     checks = verify_routes(value, SNAPSHOT["source_context"], {})
-    assert checks["api-1"]["reason"] == "unsupported_framework"
+    assert checks["api-1"]["reason"] == "not_found"
     assert final_decision(value, checks)["decision"] == "undetermined"
     assert final_decision(value, {"api-1": {**checks["api-1"], "status": "confirmed"}})["decision"] == "none"
     assert value == original

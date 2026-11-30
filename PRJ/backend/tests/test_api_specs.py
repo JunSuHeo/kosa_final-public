@@ -209,7 +209,7 @@ def test_worker_completes_once_without_changing_plan(client, repos, monkeypatch)
     row = rows(pid)[0]
     assert len(calls) == 1 and row["status"] == "completed" and len(row["attempts"]) == 1
     assert "로컬 데모" in row["result"]["spec"]["summary"]
-    assert row["result"]["verification"]["version"] == "routes.v0"
+    assert row["result"]["verification"]["version"] == "routes.v1"
     attempt = row["attempts"][0]
     s = settings()
     assert (attempt["provider"], attempt["model"], attempt["ai_mode"], attempt["prompt_version"]) == (s.llm_provider, s.model, s.ai_mode, "api_spec.v1")

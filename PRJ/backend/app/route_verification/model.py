@@ -1,8 +1,9 @@
 """Shared types and pure helpers for server-side API route checks."""
 
+from dataclasses import dataclass
 from typing import Literal, TypedDict
 
-VERIFIER_VERSION = "routes.v0"
+VERIFIER_VERSION = "routes.v1"
 
 
 class Declaration(TypedDict):
@@ -17,6 +18,43 @@ class RouteCheck(TypedDict):
     declarations: list[Declaration]
     any_method: bool
     config_prefix_excluded: bool
+
+
+@dataclass(frozen=True)
+class Route:
+    framework: Literal["spring_mvc", "spring_boot", "fastapi"]
+    app: str
+    methods: frozenset[str] | None  # None accepts every HTTP method
+    path: str
+    file: str
+    start_line: int
+    end_line: int
+
+
+def unconfirmed(reason: str) -> RouteCheck:
+    return {"status": "unconfirmed", "reason": reason, "declarations": [], "any_method": False,
+            "config_prefix_excluded": False}
+
+
+def match_route(method: str, path: str, cited_files: set[str], routes: list[Route]) -> RouteCheck:
+    target = normalize_path(path)
+    matches = [r for r in routes if target is not None and normalize_path(r.path) == target
+               and (r.methods is None or method in r.methods)]
+    if not matches:
+        return unconfirmed("not_found")
+    cited = [r for r in matches if r.file in cited_files]
+    if not cited:
+        return unconfirmed("uncited_file")
+    if len({r.app for r in cited}) > 1:
+        return unconfirmed("ambiguous_app")
+    places = sorted({(r.file, r.start_line, r.end_line) for r in cited})
+    return {
+        "status": "confirmed",
+        "reason": None,
+        "declarations": [{"path": file, "start_line": start, "end_line": end} for file, start, end in places],
+        "any_method": any(r.methods is None for r in cited),
+        "config_prefix_excluded": cited[0].framework in ("spring_boot", "fastapi"),
+    }
 
 
 def _variables(path: str) -> list[str] | None:
