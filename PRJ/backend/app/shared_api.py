@@ -43,18 +43,23 @@ def shared_project(c, project_id: UUID, viewer: str, *, lock: bool = False) -> d
     return project
 
 
-def public_snapshot(snapshot: dict) -> dict:
+def masked_title(project: dict, title: str | None) -> str:
+    generated = project["idea"].strip().split("\n")[0][:55].strip()
+    return title if title and title.strip() != generated else "제목 미정"
+
+
+def public_snapshot(snapshot: dict, project: dict) -> dict:
     result = DraftSnapshot.model_validate({k: snapshot[k] for k in DraftSnapshot.model_fields}).model_dump()
+    result["prd"]["title"] = masked_title(project, result["prd"]["title"])
     profile = snapshot.get("design_profile")
     result["design_profile"] = {**DesignProfile.model_validate(profile).model_dump(), "evidence": []} if profile else None
     return result
 
 
 def public_title(project: dict, snapshot: dict | None) -> str:
-    title, idea = project["title"].strip(), project["idea"].strip()
-    if title != idea.split("\n")[0][:55].strip():
+    if masked_title(project, project["title"]) != "제목 미정":
         return project["title"]
-    return ((snapshot or {}).get("prd") or {}).get("title") or "제목 미정"
+    return masked_title(project, ((snapshot or {}).get("prd") or {}).get("title"))
 
 
 def author_name(row: dict) -> str:
@@ -97,10 +102,11 @@ def confirmed_revision(c, project):
 def list_sources(viewer: User):
     with connect() as c:
         deny_administrator(c, viewer)
-        return c.execute(
+        rows = c.execute(
             "SELECT s.id, s.name FROM studio_sources s WHERE s.publication_id IS NOT NULL AND EXISTS "
             "(SELECT 1 FROM studio_source_assignments a WHERE a.source_id=s.id AND a.account_id=%s) "
             "ORDER BY s.created_at DESC", (viewer,)).fetchall()
+        return [{"id": row["id"], "name": row["name"]} for row in rows]
 
 
 @router.get("/sources/{source_id}/projects")
@@ -133,8 +139,8 @@ def get_project(project_id: UUID, viewer: User):
             **summary(row, viewer, candidate or (revision and revision["snapshot"]), candidate is not None),
             "source_id": row["source_id"],
             "revisions": [{"version": r["version"], "created_at": r["created_at"]} for r in revisions],
-            "draft": public_snapshot(candidate) if candidate else None,
-            "confirmed": public_snapshot(revision["snapshot"]) if revision else None,
+            "draft": public_snapshot(candidate, row) if candidate else None,
+            "confirmed": public_snapshot(revision["snapshot"], row) if revision else None,
         }
 
 
@@ -142,10 +148,10 @@ def get_project(project_id: UUID, viewer: User):
 def get_revision(project_id: UUID, version: int, viewer: User):
     with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        shared_project(c, project_id, viewer)
+        project = shared_project(c, project_id, viewer)
         revision = c.execute(
             "SELECT version,created_at,snapshot FROM studio_revisions WHERE project_id=%s AND version=%s AND version>=1",
             (project_id, version)).fetchone()
         if not revision:
             raise HTTPException(404, NOT_FOUND)
-        return {"version": revision["version"], "created_at": revision["created_at"], "snapshot": public_snapshot(revision["snapshot"])}
+        return {"version": revision["version"], "created_at": revision["created_at"], "snapshot": public_snapshot(revision["snapshot"], project)}

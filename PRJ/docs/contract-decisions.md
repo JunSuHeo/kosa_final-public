@@ -35,4 +35,4 @@ AI 심각도는 조언이며 기존 구조 검사의 blocking/warning 및 승인
 
 ## 공유 조회 API
 
-배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다. 공유 API는 `plans.read`, 계정 역할(Supabase 모드에서 ADMINISTRATOR는 403), 실제 배정 행을 모두 확인한다. 업무 소유자도 배정이 있어야 공유로 읽는다. 응답은 허용된 필드로 새로 만들며 대화·job·message·summary·첫 설명 기반 제목은 노출하지 않는다. 계약은 `docs/spec/README.md`의 "공유 조회 API"다.
+배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다. 공유 API는 `plans.read`, 계정 역할(Supabase 모드에서 ADMINISTRATOR는 403), 실제 배정 행을 모두 확인한다. 업무 소유자도 배정이 있어야 공유로 읽는다. 응답은 허용된 필드로 새로 만들며 대화·job·message·summary·첫 설명 기반 제목은 노출하지 않는다(산출물의 `prd.title`이 같은 값이어도 "제목 미정"으로 가린다). 계약은 `docs/spec/README.md`의 "공유 조회 API"다.

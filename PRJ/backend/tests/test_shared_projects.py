@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 import pytest
 from psycopg.types.json import Jsonb
 from app.db import connect
@@ -103,3 +104,56 @@ def test_roles_author_fallback_and_revocation(client, repos, request):
     login("dev", "new-password!")
     assert server.get(path).status_code == 404
     assert server.get(f"/api/projects/{pid}").status_code == 200
+
+GENERATED = "ZQXGEN 주문 승인 개선"
+
+def generated_project(client, repos):
+    pid, source, _, body = setup_business(client, repos)
+    pid = client.post("/api/projects", json={**body, "id": str(uuid4()), "idea": GENERATED + "\n상세 설명"}).json()["id"]
+    process(bundle(client, pid)["job"]["id"])
+    proposal = job(client, pid, "generate")["proposal"]
+    assert approve(client, pid, proposal).status_code == 200
+    client.put(f"/api/sources/{source}/assignments/user1")
+    return pid
+
+def titles(client, pid, source_id, version):
+    viewer = auth("user1")
+    listed = client.get(f"/api/shared/sources/{source_id}/projects", headers=viewer).json()
+    detail = client.get(f"/api/shared/projects/{pid}", headers=viewer).json()
+    revision = client.get(f"/api/shared/projects/{pid}/revisions/{version}", headers=viewer).json()
+    return [r["title"] for r in listed if r["id"] == pid][0], detail, revision
+
+def propose(client, pid, snapshot, base):
+    result = client.post(f"/api/projects/{pid}/proposals", json={"base_version": base, "snapshot": snapshot, "summary": "복원"})
+    assert result.status_code == 201, result.text
+    return result.json()
+
+def test_generated_title_is_masked_in_every_snapshot(client, repos):
+    pid = generated_project(client, repos)
+    source = bundle(client, pid)["project"]["source_id"]
+    zero = client.get(f"/api/projects/{pid}/revisions/0").json()["snapshot"]
+    assert zero["prd"]["title"] == GENERATED
+    propose(client, pid, zero, 1)  # restore revision 0 as a pending draft
+    title, detail, revision = titles(client, pid, source, 1)
+    assert detail["draft"]["prd"]["title"] == "제목 미정" and detail["title"] == title == "제목 미정"
+    assert revision["snapshot"]["prd"]["title"] != GENERATED
+    for body in (title, detail["title"], detail["draft"]["prd"]["title"], detail["confirmed"]["prd"]["title"], revision["snapshot"]["prd"]["title"]):
+        assert GENERATED not in body
+
+def test_stored_revision_title_masked_and_author_unchanged(client, repos):
+    pid = generated_project(client, repos)
+    source = bundle(client, pid)["project"]["source_id"]
+    assert client.get(f"/api/projects/{pid}/revisions/1").json()["snapshot"]["prd"]["title"] == GENERATED
+    title, detail, revision = titles(client, pid, source, 1)
+    assert detail["confirmed"]["prd"]["title"] == revision["snapshot"]["prd"]["title"] == title == "제목 미정"
+    assert client.get(f"/api/projects/{pid}/revisions/1").json()["snapshot"]["prd"]["title"] == GENERATED
+    # a renamed project keeps its own title while the matching snapshot title stays masked
+    assert client.patch(f"/api/projects/{pid}", json={"title": "직접 바꾼 제목"}).status_code == 200
+    title, detail, revision = titles(client, pid, source, 1)
+    assert title == detail["title"] == "직접 바꾼 제목"
+    assert detail["confirmed"]["prd"]["title"] == revision["snapshot"]["prd"]["title"] == "제목 미정"
+
+def test_list_sources_exposes_only_id_and_name(client, repos):
+    _, source, _, _ = setup_business(client, repos)
+    client.put(f"/api/sources/{source}/assignments/user1")
+    assert [set(r) for r in client.get("/api/shared/sources", headers=auth("user1")).json()] == [{"id", "name"}]

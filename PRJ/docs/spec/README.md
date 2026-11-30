@@ -159,4 +159,4 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 - `GET /api/shared/projects/{project_id}`: 위 필드와 `source_id`, `revisions[{version,created_at}]`, `draft`, `confirmed`. 읽기 전용 REPEATABLE READ.
 - `GET /api/shared/projects/{project_id}/revisions/{version}`: `{version,created_at,snapshot}`. 버전 0은 404.
 
-공개 산출물은 `prd`, `requirements`, `features`, `flow`, `screens`, `design_profile`(`evidence`는 빈 목록)이다. `idea`, `conversation_brief`, 메시지, job 값, proposal/revision `summary`, issues/diff는 반환하지 않는다. 첫 설명에서 자동 생성된 `title`은 숨기고 `prd.title` 또는 "제목 미정"을 쓴다. 구현은 `backend/app/shared_api.py`다.
+공개 산출물은 `prd`, `requirements`, `features`, `flow`, `screens`, `design_profile`(`evidence`는 빈 목록)이다. `idea`, `conversation_brief`, 메시지, job 값, proposal/revision `summary`, issues/diff는 반환하지 않는다. 첫 설명에서 자동 생성된 `title`은 숨기고 `prd.title` 또는 "제목 미정"을 쓴다. 모든 공유 응답(목록·상세 제목, `draft`, `confirmed`, revision `snapshot`)에서 `prd.title`이 같은 값이면 "제목 미정"으로 바꾼다(작성자가 바꾼 프로젝트 제목은 그대로 공유). 구현은 `backend/app/shared_api.py`다.
