@@ -47,3 +47,48 @@
 - Ruling: defer unreadable-snapshot handling — no current write path causes it and responses fail closed — one unreadable artifact would make the whole plan detail fail with 500.
 - Ruling: keep updated_at as the approved design specifies, and ask the user whether its timing may be shared — assigned viewers can infer when conversations finish, although no text is exposed.
 - Ruling: defer the remaining final-review triage items — the reviewer found no current defect needing a fix before merge — later regressions or larger lists could be harder to diagnose or slower.
+
+## 2단계와 3단계
+
+2단계 Task 1~3은 1단계처럼 작업마다 에이전트가 구현하고 다른 에이전트가 검토했다. 토큰 사용량 때문에 사용자가 방식을 바꿔, 나머지는 에이전트 없이 한 세션에서 구현하고 직접 검토했다. 2단계 Task 4의 backend는 중단된 에이전트의 미완성 변경을 검토한 뒤 이어서 완성했다. **2단계 Task 4 이후 작업은 별도 에이전트가 검토하지 않았다.**
+
+| 작업 | 커밋 |
+| --- | --- |
+| 명세 형식 | `02e0e13`, `8dd0ec1` |
+| 작업 저장 | `6eef1c6`, `0a38b05` |
+| AI 생성 worker | `908a53a`, `58659a4`, `03c784e`, `d47e152`, `4d462c1` |
+| 개발자 전용 API | `18b0538` |
+| 명세 화면 | `7cdd249` |
+| 공통 경로 비교 | `4eca893` |
+| Spring MVC XML | `abeaa52` |
+| Spring Boot | `510bdf3` |
+| FastAPI와 안내 | `0786166` |
+| 최종 직접 검토 수정 | `eea2f7c` |
+
+### 최종 검사
+
+- `0786166`: backend 전체 313개, 계약 4개와 예시 3개, web 빌드, 전체 E2E 101개, `git diff --check`가 통과했다.
+- 직접 검토에서 반복되는 상수, router 연결, XML import 때문에 분석이 제한 시간 안에 끝나지 않는 문제를 찾았다. 네 사례 모두 수정 전에는 10초를 넘겼고, 상한을 추가한 뒤에는 통과했다. 새 명세 위에 이전 요청 오류가 남을 수 있는 화면도 고쳤다.
+- 수정 후: backend 전체(317개), web 빌드, API 명세 E2E 8개가 통과했다. 계약과 전체 E2E는 다시 실행하지 않았다. API 계약은 바뀌지 않았다.
+- live 모델, 실제 Supabase, 실제 업무 저장소, 배포·롤백은 검증하지 않았다. 테스트는 격리 환경과 mock AI를 사용했다.
+
+### 추가 결정과 남은 항목
+
+- 전자정부프레임워크에서 자주 쓰는 Service·Repository 애노테이션 필터도 계산한다. 설계는 Controller·RestController 필터만 언급했지만, 그대로 두면 정상 컨트롤러도 모두 미확인이 된다. 두 애노테이션을 함께 쓰는 컨트롤러는 미확인이다. 필터 해석이 틀리면 확인 표시도 틀릴 수 있다.
+- `mount`된 FastAPI 앱과 `import *`를 쓰는 파일은 확인하지 않는다. 실제 API도 미확인이 될 수 있다.
+- 분석 상한을 넘으면 실제 API도 미확인이 될 수 있다.
+- 저장소 갱신이 업무를 잠그고 있으면 승인이 기다릴 수 있다. fork와 승인이 겹치면 교착 상태가 생길 수 있지만 재현하지 않았다. 교착 상태가 되면 PostgreSQL이 한 트랜잭션을 롤백하고, 해당 요청은 실패할 수 있다. 기존 잠금 구조에도 있는 문제라 이번에는 바꾸지 않았다.
+- 공유 `updated_at`으로 작성자의 AI 대화가 끝난 시각을 짐작할 수 있다. 계속 공유할지 사용자에게 확인한다.
+- 분석에서 제외된 파일의 경로는 저장되지 않는다. 빠진 파일이 라우팅 동작을 바꾸는지까지는 알 수 없다.
+
+### 2단계 실행 중 내린 결정
+
+- Ruling: Task 2 also tests upgrading an existing DB from 009 to 010, runtime-role grants/RLS and revision preservation — the design requires upgrade checks and the new table bypasses migration 007's one-time grants — adds one focused migration test.
+- Ruling: Task 4 restores "배정된 프로젝트의 기획과 API 명세를 조회합니다." — stage 1 intentionally removed it until this API exists — role text would otherwise omit the new permission.
+- Ruling: Task 2 extends the rollout/rollback guidance to migration 010 — approval writes the new table, so new code needs it before starting — operators could otherwise start the API without the table.
+- Ruling: use explicit file staging, in-place branch, per-model commit trailers and one full E2E run at the plan's end, as in plan 1 — same checkout and execution conditions — overlap and late regression risks remain as recorded there.
+- Task 1: Ruling: cap feature IDs at 1..80 and assumption/open-question items at 1..1500 characters — the design leaves exact string limits to implementation and requires them to follow existing schema sizes — overlong AI results fail instead of being stored.
+- Task 1: Ruling: worker must store a fixed Korean message for ApiSpecError (carried to Task 3) — validation messages are English and include AI-provided IDs — detailed validation causes stay out of developer-facing errors.
+- Task 2: Ruling: store provider and model in every AI mode, like existing jobs/reviews, with NOT NULL columns — plan Task 4 expects the current model in mock mode, and Task 3 compares all pinned settings — no new configuration is needed.
+- Task 2: Ruling: Task 3 first commits focused fixes to the account-preservation and DB constraint tests and removes ON CONFLICT DO NOTHING from approval enqueue — the required preservation check currently compares None with None, and silently keeping an old row would hide a broken invariant — unexpected conflicts now fail and roll back approval.
+- Task 3: Ruling: include the queue exception type and a real conflict rollback test in fix round 1 — the brief requires the type, and the test protects the approval invariant — small test/log scope.

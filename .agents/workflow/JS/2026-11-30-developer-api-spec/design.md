@@ -1,7 +1,7 @@
 # 개발자 역할·프로젝트 기획 공유·API 명세 설계
 
 - 날짜: 2026-11-30 (Asia/Seoul)
-- 상태: 사용자 승인 완료 (2026-11-30). 1단계 구현·검토 완료, 2·3단계 미완료
+- 상태: 사용자 승인 완료 (2026-11-30). 전체 구현 완료. 검증과 한계는 [구현·검토](agents/implementation.md) 참고
 - 크기: 프로젝트. 하나의 설계를 세 단계로 구현한다. 1단계는 먼저 배포할 수 있다. 완료된 명세는 다시 확인하지 않으므로 2·3단계는 함께 배포한다.
 - 표시: **[사용자]**는 사용자가 정하거나 동의한 내용, **[제안]**은 설계자가 정했고 승인 때 확인할 내용이다.
 
@@ -217,7 +217,7 @@ API 명세 · 확인본 v2       API 변경 2개
 ### ① Spring MVC(Boot 미사용)
 
 - **설정:** `web.xml`의 `DispatcherServlet`과 연결된 Spring XML을 읽는다. 기본 위치(`WEB-INF/{servlet}-servlet.xml`)와 명시된 `contextConfigLocation`을 지원한다. `classpath:`는 같은 모듈의 `src/main/resources`에서 찾는다. 와일드카드 경로는 미확인이다.
-- **등록 확인:** XML의 `context:component-scan` 패키지에 컨트롤러가 있어야 한다. 기본 필터와 Controller/RestController 애노테이션 필터만 계산한다. `mvc:annotation-driven` 또는 경로 관련 속성이 없는 표준 `RequestMappingHandlerMapping` bean도 있어야 한다. 빠진 import나 해석할 수 없는 설정이 있으면 미확인이다.
+- **등록 확인:** XML의 `context:component-scan` 패키지에 컨트롤러가 있어야 한다. 기본 필터와 Controller/RestController/Service/Repository 애노테이션 필터만 계산한다. Service나 Repository 애노테이션도 있는 컨트롤러는 미확인이다. **[구현 중 보완]** `mvc:annotation-driven` 또는 경로 관련 속성이 없는 표준 `RequestMappingHandlerMapping` bean도 있어야 한다. 빠진 import나 해석할 수 없는 설정이 있으면 미확인이다.
 - **접두사:** 서블릿의 `/` 매핑에는 접두사가 없고, `/api/*` 매핑은 `/api`를 붙인다. `*.do` 같은 확장자 매핑은 선언된 경로도 같은 확장자로 끝날 때만 확인한다. 그 외의 매핑은 미확인이다.
 - **`jsonView`:** 다음을 모두 만족하면 API로 확인한다. ① 연결된 XML에 이름이 `jsonView`인 표준 `MappingJackson2JsonView` 또는 `MappingJacksonJsonView` bean이 있다. ② 표준 `BeanNameViewResolver`가 유일한 view resolver이거나, `order` 값이 모두 명시돼 있고 그중 가장 먼저 적용된다. ③ 메서드의 모든 반환값이 `new ModelAndView("jsonView", ...)`, 문자열 `"jsonView"`, 또는 그 `ModelAndView`로 초기화한 뒤 재할당하거나 `setView/setViewName`을 호출하거나 다른 메서드에 넘기지 않은 지역 변수다. 사용자 정의 view 클래스를 쓰거나 JSP도 반환하면 미확인이다.
 - Java 코드로 작성한 서블릿 설정(`WebApplicationInitializer` 등)은 처음에는 미확인이다.

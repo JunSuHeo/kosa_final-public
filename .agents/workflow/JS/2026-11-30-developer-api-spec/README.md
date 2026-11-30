@@ -1,7 +1,7 @@
 # 개발자 역할·프로젝트 기획 공유·API 명세
 
 - 날짜: 2026-11-30 (Asia/Seoul)
-- 상태: 진행 중 (1단계와 2단계 Task 1~3 완료. 에이전트 없이 이어감: [인계](handoff.md))
+- 상태: 완료 (구현·격리 검증. push·PR·배포는 하지 않음)
 - 담당 팀원: JS
 - 참여 AI 에이전트·담당 범위: Claude Code(조사·설계), 별도 검토 에이전트(설계만 읽고 질문 도출)
 - 공동 작업의 대표 기록·관련 팀원 기록: 해당 없음
@@ -42,10 +42,10 @@
 | --- | --- | --- | --- |
 | 저장소 루트 | 관련 소스·계약 정적 확인 | 확인 | 실행 중인 서비스는 확인하지 않음 |
 | 프로젝트 밖 임시 폴더 | Python 3.12에서 tree-sitter 0.27.0과 tree-sitter-java 0.23.5로 Java 코드 파싱 | 통과 | macOS에서 정상 코드와 구문 오류를 구분. Docker는 미확인 |
-| PRJ/ | 1단계 backend 전체, 계약, 빌드, 전체 E2E | 통과 | 명령별 결과는 [구현·검토](agents/implementation.md). 격리 환경과 mock AI 사용. 2·3단계는 미완료 |
+| PRJ/ | 전체 backend, 계약, 빌드, 전체 E2E와 최종 수정 뒤 관련 검사 | 통과 | 명령별 결과는 [구현·검토](agents/implementation.md). 격리 환경과 mock AI 사용 |
 
 ## 결과·인계
 
-- 완료 내용: 조사, 별도 설계 검토, 사용자 결정을 반영한 설계와 승인, [구현 계획](plans/README.md)
-- 미확인·남은 작업: 구현. 사용자가 에이전트별 구현과 작업별 커밋을 승인함. push·PR·배포는 승인 범위가 아님. 프레임워크 범위와 구현 계획은 별도 에이전트가 검토하지 않음
+- 완료 내용: DEVELOPER 역할, 프로젝트 배정, 기획 공유, API 명세, Spring MVC XML·Spring Boot·FastAPI 경로 확인
+- 미확인·남은 작업: live 모델, 실제 Supabase와 업무 저장소 검증, 공유 수정 시각 결정, push·PR·배포. 자세한 내용은 [구현·검토](agents/implementation.md) 참고
 - 다른 에이전트 기록·정제한 로그 링크: [설계 검토](agents/design-review.md), [구현·검토](agents/implementation.md)
