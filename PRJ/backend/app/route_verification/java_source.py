@@ -8,7 +8,7 @@ from typing import Literal
 import tree_sitter_java
 from tree_sitter import Language, Parser
 
-from .model import normalize_path
+from .model import MAX_STEPS, MAX_STRING, normalize_path
 
 LANGUAGE = Language(tree_sitter_java.language())
 WEB = "org.springframework.web.bind.annotation."
@@ -98,6 +98,7 @@ class _JavaFile:
         self.wildcards: set[str] = set()
         self.static_methods = False
         self.constants: dict[tuple[str, str], object] = {}
+        self.values: dict[tuple[str, str], str | None] = {}
         self.classes = [n for n in _children(root) if n.type == "class_declaration"]
         for node in _children(root):
             if node.type == "package_declaration":
@@ -131,7 +132,13 @@ class _JavaFile:
         return next((known for known in KNOWN
                      if known.rsplit(".", 1)[1] == name and known.rsplit(".", 1)[0] in self.wildcards), name)
 
-    def string(self, node, cls: str, seen=()) -> str:
+    def string(self, node, cls: str) -> str:
+        value = self._evaluate(node, cls)
+        if len(value) > MAX_STRING:
+            raise Unresolved
+        return value
+
+    def _evaluate(self, node, cls: str) -> str:
         if node.type == "string_literal":
             try:
                 value = json.loads(_text(node))
@@ -140,15 +147,18 @@ class _JavaFile:
             if isinstance(value, str):
                 return value
         elif node.type == "parenthesized_expression":
-            return self.string(_children(node)[0], cls, seen)
+            return self.string(_children(node)[0], cls)
         elif node.type == "binary_expression" and _text(node.child_by_field_name("operator")) == "+":
-            return (self.string(node.child_by_field_name("left"), cls, seen)
-                    + self.string(node.child_by_field_name("right"), cls, seen))
+            return (self.string(node.child_by_field_name("left"), cls)
+                    + self.string(node.child_by_field_name("right"), cls))
         elif node.type in ("identifier", "field_access"):
             owner, _, name = _text(node).rpartition(".")
             key = (owner or cls, name)
-            if key in self.constants and key not in seen:
-                return self.string(self.constants[key], key[0], (*seen, key))
+            if key not in self.values and key in self.constants:
+                self.values[key] = None  # unresolved while in progress, so cycles stop here
+                self.values[key] = self.string(self.constants[key], key[0])
+            if self.values.get(key) is not None:
+                return self.values[key]
         raise Unresolved
 
     def annotations(self, node) -> dict[str, list]:
@@ -226,6 +236,7 @@ def _returns_json_view(java: _JavaFile, method, cls: str, return_type: str) -> b
                 return False
         return declared == 1
 
+    locals_checked: dict[str, bool] = {}
     returns = [n for n in _walk(body, ("lambda_expression", "class_body")) if n.type == "return_statement"]
     try:
         for item in returns:
@@ -235,7 +246,13 @@ def _returns_json_view(java: _JavaFile, method, cls: str, return_type: str) -> b
             if return_type == "String":
                 if java.string(value, cls) != "jsonView":
                     return False
-            elif not (safe_local(_text(value)) if value.type == "identifier" else creates_view(value)):
+            elif value.type == "identifier":
+                name = _text(value)
+                if name not in locals_checked:
+                    locals_checked[name] = safe_local(name)
+                if not locals_checked[name]:
+                    return False
+            elif not creates_view(value):
                 return False
     except Unresolved:
         return False
@@ -285,6 +302,8 @@ def _controller(java: _JavaFile, cls, path: str, module: str, custom: set[str]) 
             response = "json_view" if _returns_json_view(java, method, name, return_type) else "unknown"
         try:
             methods, paths = _mapping(java, *declared[0], name)
+            if len(bases) * len(paths) + len(result) > MAX_STEPS:
+                raise Unresolved
             full_paths = {_combine(base, item) for base in bases for item in paths}
         except Unresolved:
             continue

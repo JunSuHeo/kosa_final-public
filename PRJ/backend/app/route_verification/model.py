@@ -6,6 +6,11 @@ from typing import Literal, TypedDict
 VERIFIER_VERSION = "routes.v1"
 
 
+# Repository code is untrusted: exceeding a limit leaves routes unconfirmed instead of stalling the worker.
+MAX_STRING = 2_000
+MAX_STEPS = 20_000
+
+
 class Declaration(TypedDict):
     path: str
     start_line: int

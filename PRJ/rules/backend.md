@@ -148,3 +148,5 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 | FastAPI | 모듈 최상위의 앱·router·정적 import·중첩 접두사. 앱을 만드는 함수, 조건부 등록, `mount`된 앱, `import *`를 쓰는 파일, router를 연결한 뒤 추가한 경로는 미확인이다. |
 
 컨트롤러에 Service나 Repository 애노테이션도 있으면 미확인이다. Boot의 context/servlet path와 FastAPI의 `root_path` 같은 설정 접두사는 비교하지 않는다. 분석은 UTF-8 파일만 읽으며 파일 상한에 걸린 코드는 확인할 수 없다. 저장소 분석의 제외 파일 목록에는 경로가 없어서, 분석에서 빠진 파일이 라우팅 동작을 바꾸는지까지는 알 수 없다. `.properties`는 읽지 않는다.
+
+저장소 코드는 신뢰하지 않는다. 문자열 길이, 경로 수, router 연결, XML import에 상한을 두고 상수 계산 결과를 재사용한다. 상한을 넘으면 미확인이다. `test_route_limits.py`가 분석이 제한 시간 안에 끝나는지 검사한다.

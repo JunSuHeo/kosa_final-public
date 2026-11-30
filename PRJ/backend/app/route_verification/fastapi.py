@@ -5,7 +5,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 
-from .model import Route, normalize_path
+from .model import MAX_STEPS, MAX_STRING, Route, normalize_path
 
 VERBS = {"get", "post", "put", "patch", "delete"}
 CONVERTERS = {"int", "str", "float", "uuid"}
@@ -33,6 +33,7 @@ class Module:
     bindings: dict[str, int] = field(default_factory=dict)
     changed: set[str] = field(default_factory=set)
     constants: dict[str, ast.expr] = field(default_factory=dict)
+    values: dict[str, str | None] = field(default_factory=dict)
     # name -> (dotted module, relative level, imported attribute or None)
     imports: dict[str, tuple[str, int, str | None]] = field(default_factory=dict)
     objects: dict[str, tuple[str, str]] = field(default_factory=dict)  # name -> (class, prefix)
@@ -57,14 +58,20 @@ def _module_scope(tree):
             stack.extend(ast.iter_child_nodes(node))
 
 
-def _string(module: Module, node, seen=()) -> str:
+def _string(module: Module, node) -> str:
+    value = None
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return _string(module, node.left, seen) + _string(module, node.right, seen)
-    if isinstance(node, ast.Name) and node.id in module.constants and module.usable(node.id) and node.id not in seen:
-        return _string(module, module.constants[node.id], (*seen, node.id))
-    raise Unresolved
+        value = node.value
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        value = _string(module, node.left) + _string(module, node.right)
+    elif isinstance(node, ast.Name) and module.usable(node.id):
+        if node.id not in module.values and node.id in module.constants:
+            module.values[node.id] = None  # unresolved while in progress, so cycles stop here
+            module.values[node.id] = _string(module, module.constants[node.id])
+        value = module.values.get(node.id)
+    if value is None or len(value) > MAX_STRING:
+        raise Unresolved
+    return value
 
 
 def _keywords(call: ast.Call) -> dict[str, ast.expr]:
@@ -191,10 +198,12 @@ class _Project:
         for path in self.paths:
             try:
                 self.modules[path] = _read(path, files[path])
-            except (SyntaxError, ValueError, RecursionError, Unresolved):
+            except (SyntaxError, ValueError, RecursionError, MemoryError, Unresolved):
                 continue
         self.blocked: set[tuple[str, str]] = set()
         self.blocked_names: set[str] = set()
+        self.steps = 0
+        self.cycles: dict[tuple[str, str], bool] = {}
         self._find_mounts()
 
     def file(self, current: str, dotted: str, level: int) -> str | None:
@@ -264,6 +273,11 @@ class _Project:
                             self.blocked_names |= {raw, aliases.get(raw, raw)}
 
     def imports_back(self, start: str, target: str) -> bool:
+        if (start, target) not in self.cycles:
+            self.cycles[start, target] = self._imports_back(start, target)
+        return self.cycles[start, target]
+
+    def _imports_back(self, start: str, target: str) -> bool:
         seen, stack = set(), [start]
         while stack:
             path = stack.pop()
@@ -288,7 +302,12 @@ class _Project:
             return
         module = self.modules[path]
         prefix += module.objects[name][1]
+        if len(prefix) > MAX_STRING:
+            return
         for event in module.events:
+            self.steps += 1
+            if self.steps > MAX_STEPS:
+                raise RuntimeError("too many route steps")
             if event.owner != name or event.index >= limit:
                 continue
             if event.child is None:

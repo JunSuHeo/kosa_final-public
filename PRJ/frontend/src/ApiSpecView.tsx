@@ -146,7 +146,10 @@ export default function ApiSpecView({
     active.current = true;
     return () => { active.current = false; };
   }, []);
-  useEffect(() => { setRequesting(false); }, [data]);
+  useEffect(() => {
+    setRequesting(false);
+    setRequestError(null);
+  }, [data]);
   useEffect(() => {
     if (!pending) return;
     const timer = window.setInterval(refresh, 1500);

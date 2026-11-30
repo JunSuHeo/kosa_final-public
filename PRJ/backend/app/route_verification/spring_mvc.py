@@ -5,7 +5,7 @@ import re
 from xml.etree import ElementTree
 
 from .java_source import CONTROLLER, REST_CONTROLLER, JavaController, Unresolved, package_contains, read_java
-from .model import Route
+from .model import MAX_STEPS, Route
 
 WEB_XML = "src/main/webapp/WEB-INF/web.xml"
 WEB_NAMESPACES = {"", "http://java.sun.com/xml/ns/j2ee", "http://java.sun.com/xml/ns/javaee",
@@ -64,6 +64,7 @@ class _Context:
         self.handler_mapping = False
         self.beans: list = []
         self.json_unsafe = False
+        self.loads = 0
         for location in locations:
             self._load(self._resolve(location, None), ())
         if not self.handler_mapping:
@@ -81,7 +82,8 @@ class _Context:
         return posixpath.normpath(posixpath.join(posixpath.dirname(current), location))
 
     def _load(self, path: str, parents: tuple[str, ...]):
-        if path in parents or path not in self.files:
+        self.loads += 1
+        if self.loads > 200 or path in parents or path not in self.files:
             raise Unresolved
         root = _parse(self.files[path])
         if root.tag != BEANS + "beans":
@@ -208,6 +210,8 @@ def extract_spring_mvc(files: dict[str, str]) -> list[Route]:
                 for item in controller.mappings:
                     if item.response != "body" and not (item.response == "json_view" and json_view):
                         continue
+                    if len(routes) + len(patterns) > MAX_STEPS:
+                        raise RuntimeError("too many routes")
                     for path in filter(None, (_servlet_path(pattern, item.path) for pattern in patterns)):
                         routes.append(Route("spring_mvc", f"mvc:{module}:{name}", item.methods, path,
                                             controller.file, item.start_line, item.end_line))
