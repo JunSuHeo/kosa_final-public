@@ -8,7 +8,8 @@ from app.worker import process
 from test_accounts import auth_server, create
 from test_assignments import auth
 from test_business_planning import job, setup_business
-from test_source_planning import repos
+from test_source_planning import queue, register, repos, source_body
+from test_business_planning import process_analysis, publish
 from test_studio import approve, bundle
 
 def confirmed(client, repos):
@@ -76,6 +77,31 @@ def test_assignment_controls_access(client, repos):
     assert [client.get(path, headers=auth("user1")).status_code for path in paths] == [404, 404]
     sourceless = client.post("/api/projects", json={"idea": "업무 없는 기획"}).json()["id"]
     assert client.get(f"/api/shared/projects/{sourceless}").status_code == 404
+
+def test_assignment_is_per_source_and_missing_resources_share_one_404(client, repos):
+    pid_a, source_a = confirmed(client, repos)
+    source_b = register(client, "beta")
+    snapshot = queue(client, source_b)
+    process_analysis(snapshot["id"])
+    publication, _ = publish(client, source_b, snapshot["id"])
+    pid_b = client.post("/api/projects", json=source_body(
+        source_b, snapshot, start_mode="conversation", source_publication_id=publication["id"],
+        idea="다른 업무의 기획입니다.")).json()["id"]
+    process(bundle(client, pid_b)["job"]["id"])
+    assert approve(client, pid_b, job(client, pid_b, "generate")["proposal"]).status_code == 200
+    sourceless = client.post("/api/projects", json={"idea": "업무 없는 기획"}).json()["id"]
+    client.put(f"/api/sources/{source_a}/assignments/user1")
+    viewer = auth("user1")
+    assert [row["id"] for row in client.get("/api/shared/sources", headers=viewer).json()] == [source_a]
+    assert client.get(f"/api/shared/projects/{pid_a}/revisions/1", headers=viewer).status_code == 200
+    missing = client.get(f"/api/shared/projects/{uuid4()}", headers=viewer)
+    assert missing.status_code == 404
+    for path in (
+        f"/api/shared/sources/{source_b}/projects", f"/api/shared/projects/{pid_b}",
+        f"/api/shared/projects/{pid_b}/revisions/1", f"/api/shared/projects/{sourceless}",
+    ):
+        response = client.get(path, headers=viewer)
+        assert (response.status_code, response.json()) == (404, missing.json()), path
 
 def test_roles_author_fallback_and_revocation(client, repos, request):
     pid, source = confirmed(client, repos)

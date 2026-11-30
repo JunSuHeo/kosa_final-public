@@ -312,7 +312,7 @@ test("업무 배정으로 같은 업무의 기획을 분리하고 배정 해제 
   await expect(user.getByLabel("기획 도구")).toBeVisible();
 });
 
-test("업무 권한을 위임받은 역할은 본인 게시 업무만 배정하고 계정 관리에는 접근하지 못한다", async ({ page, context, request }) => {
+test("업무 권한을 위임받은 역할은 본인 게시 업무를 배정하고 관리자도 조회할 수 있으며 계정 관리에는 접근하지 못한다", async ({ page, context, request }) => {
   await login(page);
   await menu(page, "역할·권한 설정");
   await page.getByLabel("USER1 업무 연결 준비", { exact: true }).check();
@@ -336,7 +336,8 @@ test("업무 권한을 위임받은 역할은 본인 게시 업무만 배정하�
   await user.getByLabel("배정할 업무",{exact:true}).selectOption(source.id);
   await user.getByRole("checkbox",{name:"user2 업무 배정",exact:true}).check();
   await expect(user.getByRole("status")).toContainText("user2 계정의 업무 배정을 추가");
-  expect((await request.get(`/api/sources/${source.id}/assignments`,{headers})).status()).toBe(200);  await page.getByLabel("USER1 업무 배정",{exact:true}).uncheck();
+  expect((await request.get(`/api/sources/${source.id}/assignments`,{headers})).status()).toBe(200);
+  await page.getByLabel("USER1 업무 배정",{exact:true}).uncheck();
   await expect(user).toHaveURL(/\/$/);
   await expect(user.getByRole("heading",{name:"업무 배정",exact:true})).toHaveCount(0);
   await user.goto("/?view=accounts"); await expect(user).toHaveURL(/\/$/);

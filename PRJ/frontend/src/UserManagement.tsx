@@ -36,9 +36,9 @@ const date = (value: string | null) =>
 const descriptions: Record<Role, string> = {
   USER1: "담당 업무를 바탕으로 본인의 기획을 작성합니다.",
   USER2: "USER1과 동일한 기본 기획 권한을 갖습니다. 필요 시 별도로 조정합니다.",
-  DEVELOPER: "배정된 프로젝트의 기획과 API 명세를 조회합니다.",
+  DEVELOPER: "배정된 프로젝트의 기획을 조회합니다.",
   ADMINISTRATOR:
-    "계정·권한을 관리하고 본인이 연결한 업무를 배정합니다. 다른 사람의 기획은 열람하지 않습니다.",
+    "계정·권한을 관리하고 게시된 모든 업무를 배정합니다. 다른 사람의 기획은 열람하지 않습니다.",
 };
 export default function UserManagement({
   page,
