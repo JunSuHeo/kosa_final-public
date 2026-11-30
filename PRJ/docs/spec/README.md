@@ -52,7 +52,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 ## API 명세 형식
 
-개발자용 API 명세의 AI 결과는 [JSON schema](api-spec.schema.json), 예시는 [fixture](example-api-spec.json)다. 서버의 경로 확인 결과와 최종 판단은 AI 결과와 분리해 저장하며 AI 결과를 바꾸지 않는다. 구현은 `backend/app/api_spec_schema.py`(형식·검증)와 `backend/app/route_verification/`(경로 확인 공통 타입, 현재 `routes.v0`는 모든 기존 API를 `unsupported_framework`로 미확인 처리)다.
+개발자용 API 명세의 AI 결과는 [JSON schema](api-spec.schema.json), 예시는 [fixture](example-api-spec.json)다. 서버의 경로 확인 결과와 최종 판단은 AI 결과와 분리해 저장하며 AI 결과를 바꾸지 않는다. 확인본별 명세 작업은 `studio_api_specs`(`backend/migrations/010_api_specs.sql`)에 저장하며, 업무에 연결된 기획을 승인하면 `backend/app/api_specs.py`가 확인본과 같은 트랜잭션에서 `queued`(권한·동의 문제가 있으면 안내 문구와 함께 `failed`) 행을 만든다. 구현은 `backend/app/api_spec_schema.py`(형식·검증)와 `backend/app/route_verification/`(경로 확인 공통 타입, 현재 `routes.v0`는 모든 기존 API를 `unsupported_framework`로 미확인 처리)다.
 
 ## 역할별 AI 검토
 

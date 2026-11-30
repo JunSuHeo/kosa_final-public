@@ -18,6 +18,7 @@ from .role_reviews import (
     Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
 
+from .api_specs import enqueue_on_approval
 from .source_api import router as source_router, owned_source, ready_basis, model_consent, require_code_consent, source_fingerprint, published_basis, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
@@ -662,6 +663,7 @@ def decide(
                     proposal["summary"],
                 ),
             )
+            enqueue_on_approval(c, p, version)
             c.execute(
                 "UPDATE studio_projects SET current_version=%s,updated_at=now() WHERE id=%s",
                 (version, project_id),

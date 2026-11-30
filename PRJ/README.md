@@ -86,8 +86,8 @@ cd .. && make up
 
 **롤아웃·롤백 절차(실행한 기록이 아니라 지켜야 할 절차):** 009 migration 뒤 seed가 DEVELOPER 정책 행을 저장하므로 이전 API는 DEVELOPER 정책을 읽다 오류(로그인·갱신·`/api/auth/me`·권한 검사 요청이 500)가 난다. Supabase 환경은 `AUTO_MIGRATE=false`라 migrate를 따로 실행한다.
 
-- 롤아웃: 이전 API·worker·web을 중지하고 migrate를 실행한 뒤 새 API·worker·web을 함께 시작한다. 이전 API가 서비스 중일 때 migrate하지 않는다.
-- 롤백: 새 서비스를 중지한다. 이전 API는 DEVELOPER 계정을 처리하지 못하므로 관리자가 해당 계정의 처리 방법을 명시적으로 결정한다(작성 권한이 생기는 USER1/USER2로 임의 변환 금지). DEVELOPER 정책 행을 백업한 뒤 삭제하고 이전 API를 시작한다. 넓힌 CHECK 제약은 그대로 둔다.
+- 롤아웃: 이전 API·worker·web을 중지하고 migrate(009와 010)를 실행한 뒤 새 API·worker·web을 함께 시작한다. 이전 API가 서비스 중일 때 migrate하지 않는다. 010의 `studio_api_specs`는 새 API가 승인 시 기록하므로 새 API 시작 전에 적용돼 있어야 한다.
+- 롤백: 새 서비스를 중지한다. 이전 API는 DEVELOPER 계정을 처리하지 못하므로 관리자가 해당 계정의 처리 방법을 명시적으로 결정한다(작성 권한이 생기는 USER1/USER2로 임의 변환 금지). DEVELOPER 정책 행을 백업한 뒤 삭제하고 이전 API를 시작한다. 넓힌 CHECK 제약은 그대로 둔다. 추가된 `studio_api_specs` 테이블과 행은 삭제하지 않고 그대로 둔다.
 
 계정·권한은 서버 계정 API와 DB로 관리하며 비밀번호 검증은 Supabase Auth가 담당한다. IT 최종 승인은 후속 범위다. 업무 연결은 소유자가 준비·게시하고 계정별로 배정한다. 관리자는 다른 계정의 기획을 열람하지 않는다. 코드 변경은 5분 간격으로 백그라운드 확인하며 기존 기획의 코드 기준을 자동 교체하지 않는다.
 

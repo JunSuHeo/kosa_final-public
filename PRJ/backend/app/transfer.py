@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb, set_json_loads
 
 TABLES = ('studio_sources', 'studio_code_snapshots', 'studio_source_publications',
-          'studio_projects', 'studio_revisions', 'studio_jobs', 'studio_proposals',
+          'studio_projects', 'studio_revisions', 'studio_api_specs', 'studio_jobs', 'studio_proposals',
           'studio_messages', 'studio_reviews', 'studio_review_agents', 'studio_source_assignments')
 OWNED = ('studio_sources', 'studio_projects')
 
@@ -36,7 +36,7 @@ def transfer(source_url, target_url, transfer_id, *, apply=False):
         if origin == destination:
             raise ValueError('원본과 대상 DB가 같습니다.')
         target.execute('SELECT pg_advisory_xact_lock(247317)')
-        for table in ('studio_jobs', 'studio_reviews', 'studio_code_snapshots'):
+        for table in ('studio_jobs', 'studio_reviews', 'studio_code_snapshots', 'studio_api_specs'):
             if source.execute(sql.SQL("SELECT 1 FROM {} WHERE status IN ('queued','running') LIMIT 1").format(sql.Identifier(table))).fetchone():
                 raise ValueError('진행 중인 작업을 마친 뒤 쓰기와 Worker를 중지해 주세요.')
         if source.execute('SELECT 1 FROM studio_sources GROUP BY kind,repository,ref HAVING count(*)>1 LIMIT 1').fetchone():

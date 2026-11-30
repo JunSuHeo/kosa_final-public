@@ -1,6 +1,7 @@
 from uuid import uuid4
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 from app.config import settings
 from app.db import connect, initialize
 from test_business_planning import setup_business, job
@@ -37,6 +38,7 @@ def test_transfer_dry_run_atomic_ownership_and_immutable_history(client, repos, 
     approved = client.post(f"/api/projects/{pid}/proposals/{initial['proposal']['id']}/approve", json={'expected_version': 0, 'acknowledge_warnings': True})
     assert approved.status_code == 200
     with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='completed',result=%s WHERE project_id=%s", (Jsonb({'spec': {}, 'verification': {}}), pid))
         c.execute("UPDATE studio_projects SET owner_id='old-user' WHERE id=%s", (pid,))
         c.execute("UPDATE studio_sources SET owner_id='old-user' WHERE id=%s", (source_id,))
         c.execute("INSERT INTO studio_source_assignments(source_id,account_id,assigned_by) VALUES (%s,'old-user','alice')", (source_id,))
@@ -55,6 +57,7 @@ def test_transfer_dry_run_atomic_ownership_and_immutable_history(client, repos, 
         assert c.execute('SELECT count(*) FROM studio_source_assignments').fetchone()[0] == 0
         assert c.execute('SELECT current_version FROM studio_projects').fetchone()[0] == 1
         assert c.execute('SELECT count(*) FROM studio_revisions').fetchone()[0] == 2
+        assert c.execute('SELECT count(*) FROM studio_api_specs').fetchone()[0] == 1
     with pytest.raises(psycopg.Error), psycopg.connect(target_url) as c:
         c.execute("UPDATE studio_revisions SET summary='changed' WHERE version=1")
     with pytest.raises(psycopg.Error), psycopg.connect(target_url) as c:
@@ -73,4 +76,18 @@ def test_transfer_blocks_nonempty_destination_and_running_work(client, target):
     with psycopg.connect(target_url) as c:
         c.execute("INSERT INTO studio_projects(id,owner_id,title,idea) VALUES (%s,'other','기존','업무')", (uuid4(),))
     with pytest.raises(ValueError, match='비어'):
+        transfer(source_url, target_url, str(uuid4()), apply=True)
+
+
+def test_transfer_blocks_running_api_spec(client, repos, target):
+    from app.transfer import transfer
+    pid, _, _, _ = setup_business(client, repos)
+    process(bundle(client, pid)['job']['id'])
+    proposal = job(client, pid, 'generate')['proposal']
+    assert client.post(f"/api/projects/{pid}/proposals/{proposal['id']}/approve", json={'expected_version': 0, 'acknowledge_warnings': True}).status_code == 200
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET status='completed'")
+        assert c.execute("SELECT status FROM studio_api_specs").fetchone()['status'] == 'queued'
+    source_url, target_url = target
+    with pytest.raises(ValueError, match='진행 중'):
         transfer(source_url, target_url, str(uuid4()), apply=True)

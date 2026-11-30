@@ -34,7 +34,7 @@ worker → 모델 공급자 / 허용된 로컬 저장소 / GitHub
 
 Supabase 구성은 `infra/supabase.compose.yaml`의 `manage` 서비스를 통해 스키마 변경·초기 관리자 생성·데이터 이전을 명시적으로 실행한다. API·worker는 `AUTO_MIGRATE=false`이며 worker에는 Auth 관리자 키와 이전용 DB 연결을 전달하지 않는다. 현재 준비 상태와 후속 절차는 [전환 인계](../docs/supabase-transition.md)를 확인한다.
 
-DEVELOPER 역할(009 migration)을 배포·롤백하는 절차는 순서가 중요하다. 이는 지켜야 할 절차이며 실행한 기록이 아니다. migrate 뒤 seed가 DEVELOPER 정책 행을 저장하면 이전 API는 정책을 읽다 오류가 나 로그인·갱신·`/api/auth/me`·권한 검사 요청이 500을 낸다. 롤아웃은 이전 API·worker·web 중지, migrate, 새 API·worker·web 동시 시작 순서이며 이전 API가 서비스 중일 때 migrate하지 않는다. 롤백은 새 서비스를 중지하고, 관리자가 DEVELOPER 계정의 처리 방법을 명시적으로 결정한 뒤(USER1/USER2로 임의 변환하면 작성 권한이 생기므로 금지) DEVELOPER 정책 행을 백업·삭제하고 이전 API를 시작한다. 넓힌 CHECK 제약은 유지한다. 자동화는 두지 않는다.
+DEVELOPER 역할(009 migration)을 배포·롤백하는 절차는 순서가 중요하다. 이는 지켜야 할 절차이며 실행한 기록이 아니다. migrate 뒤 seed가 DEVELOPER 정책 행을 저장하면 이전 API는 정책을 읽다 오류가 나 로그인·갱신·`/api/auth/me`·권한 검사 요청이 500을 낸다. 롤아웃은 이전 API·worker·web 중지, migrate(009와 010), 새 API·worker·web 동시 시작 순서이며 이전 API가 서비스 중일 때 migrate하지 않는다. 롤백은 새 서비스를 중지하고, 관리자가 DEVELOPER 계정의 처리 방법을 명시적으로 결정한 뒤(USER1/USER2로 임의 변환하면 작성 권한이 생기므로 금지) DEVELOPER 정책 행을 백업·삭제하고 이전 API를 시작한다. 넓힌 CHECK 제약은 유지한다. 010 migration의 `studio_api_specs` 테이블과 행은 추가 전용이므로 롤백해도 삭제하지 않는다. 새 API는 승인 때 이 테이블에 쓰므로 010은 새 API 시작 전에 적용한다. 자동화는 두지 않는다.
 
 2026-11-20 이 체크아웃의 관리형 Supabase 앱은 별도 `planning-studio-supabase` 프로젝트의 웹 5178/API 8014에서 실제 인증·mock AI로 검증했다. 실행 명령은 [README의 Supabase 연결](../README.md#supabase-postgresql-연결), 실제 확인 사항은 [실계정 검증](../docs/supabase-verification.md#관리형-supabase-연결-검증-2026-11-20)을 따른다. 기존 기본 프로젝트의 로컬 DB·서비스와 구분한다.
 
