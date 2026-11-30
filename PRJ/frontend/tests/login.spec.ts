@@ -45,6 +45,71 @@ test("로그인 전에는 계정과 업무 데이터를 표시하지 않고 빈 
   expect(privateCalls).toEqual([]);
 });
 
+test("비밀번호에 포커스가 있을 때만 확인된 Caps Lock 상태를 안내한다", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let capsLockOn = true;
+    const getModifierState = KeyboardEvent.prototype.getModifierState;
+    KeyboardEvent.prototype.getModifierState = function (key) {
+      return key === "CapsLock" ? capsLockOn : getModifierState.call(this, key);
+    };
+    window.addEventListener(
+      "keyup",
+      (event) => {
+        if (event.key === "CapsLock") capsLockOn = !capsLockOn;
+      },
+      { capture: true },
+    );
+  });
+  await page.goto("/");
+  const id = page.getByLabel("아이디", { exact: true });
+  const pw = page.getByLabel("비밀번호", { exact: true });
+  const status = page
+    .getByRole("form", { name: "로그인", exact: true })
+    .getByRole("status");
+  const warning = "Caps Lock이 켜져 있습니다.";
+
+  await pw.click();
+  await expect(status).toBeEmpty();
+  await page.keyboard.down("Shift");
+  await expect(status).toHaveText(warning);
+  await page.keyboard.up("Shift");
+  await expect(status).toHaveText(warning);
+  await pw.dispatchEvent("keyup", { key: "CapsLock", code: "CapsLock" });
+  await expect(status).toBeEmpty();
+
+  await id.click();
+  await id.dispatchEvent("keyup", { key: "CapsLock", code: "CapsLock" });
+  await expect(status).toBeEmpty();
+  await page.keyboard.down("Tab");
+  await expect(pw).toBeFocused();
+  await expect(status).toHaveText(warning);
+  await page.keyboard.up("Tab");
+  await pw.press("Tab");
+  const toggle = page.getByRole("button", { name: "비밀번호 보기", exact: true });
+  await expect(toggle).toBeFocused();
+  await expect(status).toBeEmpty();
+  await toggle.press("Space");
+  await expect(pw).toHaveAttribute("type", "text");
+  await id.fill("wrong");
+  await pw.fill(password);
+  await expect(status).toHaveText(warning);
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(status).toBeEmpty();
+  await pw.press("Shift");
+  await expect(status).toHaveText(warning);
+
+  await pw.press("Enter");
+  await expect(page.getByRole("alert")).toContainText(
+    "ID 또는 비밀번호를 확인해 주세요",
+  );
+});
+
 test("오입력은 ID를 유지하고 비밀번호를 지우며 표시 전환·Enter 로그인을 지원한다", async ({
   page,
 }) => {
