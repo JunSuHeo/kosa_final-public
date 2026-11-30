@@ -32,3 +32,16 @@ def test_modify_uses_current_and_other_extractors_survive(monkeypatch):
     value = {"endpoints": [endpoint, {**endpoint, "id": "api-2", "action": "create", "current": None, "evidence": []}]}
     result = route_verification.verify_routes(value, context, {})
     assert set(result) == {"api-1"} and result["api-1"]["status"] == "confirmed"
+
+
+def test_real_extractors_are_registered_and_static(monkeypatch):
+    import socket, subprocess
+    def forbidden(*args, **kwargs):
+        pytest.fail("network/process access")
+    monkeypatch.setattr(socket, "socket", forbidden)
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+    assert [e.__name__ for e in route_verification.EXTRACTORS] == ["extract_spring_mvc", "extract_spring_boot", "extract_fastapi"]
+    endpoint = {"id": "api-1", "action": "reuse", "method": "GET", "path": "/x", "current": None, "evidence": [{"evidence_id": "e", "quote": "x"}]}
+    files = {"main.py": 'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/x")\ndef x(): pass\nraise RuntimeError("must not execute")\n'}
+    result = route_verification.verify_routes({"endpoints": [endpoint]}, {"evidence": [{"id": "e", "path": "main.py"}]}, files)
+    assert result["api-1"]["status"] == "confirmed"

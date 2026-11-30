@@ -207,6 +207,7 @@ export function SourcePicker({
             placeholder={kind === "local" ? "허용 루트 아래의 상대 경로" : "https://github.com/owner/repository"} /></label>
           <label>브랜치 <input name="ref" required maxLength={250} value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
           <label>분석 우선 경로 <input name="analysisPaths" placeholder="예: frontend/src, tests" defaultValue={returnFlow?.fields.analysisPaths} /></label>
+          <small>큰 저장소는 컨트롤러와 웹 설정 폴더를 입력해 주세요.</small>
           <label>설명 <input name="description" maxLength={1000} defaultValue={returnFlow?.fields.description} /></label>
           <button className="secondary" disabled={working || (kind === "github" && githubWorking)}>등록하고 분석</button>
       </form>

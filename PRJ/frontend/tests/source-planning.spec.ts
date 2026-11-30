@@ -32,6 +32,7 @@ test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 �
   await page
     .getByRole("button", { name: "기준 프로젝트 등록", exact: true })
     .click();
+  await expect(page.getByText("큰 저장소는 컨트롤러와 웹 설정 폴더를 입력해 주세요.")).toBeVisible();
   await page.getByLabel("이름", { exact: true }).fill("발주관리 업무");
   await page.getByLabel("저장소", { exact: true }).fill(repository!);
   await page

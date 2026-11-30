@@ -136,3 +136,15 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 - `app/shared_api.py`: `/api/shared` 라우터, `shared_source`/`shared_project`(`lock=True`는 기획 → 업무 순서로 잠금), `public_snapshot`, `public_title`. 테스트는 `tests/test_shared_projects.py`.
 - `accounts.request_permission`이 `/api/shared` 하위 모든 메서드에 `plans.read`를 요구한다. `assignable_source`는 배정 관리용이며 공유 조회에 쓰지 않는다.
 - 배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다.
+
+## API 경로 확인
+
+`route_verification/`은 기획에 고정된 `analysis.files`만 읽는다. 대상 코드를 실행·빌드·import하지 않고 네트워크나 AI도 호출하지 않는다. 메서드와 전체 경로가 같고 선언 파일이 AI가 인용한 파일일 때만 확인한다. 분석 결과를 확신할 수 없으면 미확인이며 명세는 실패하지 않는다. 추출기 하나가 실패해도 다른 결과는 유지한다.
+
+| 대상 | 지원 범위 |
+| --- | --- |
+| Spring MVC | `src/main/webapp/WEB-INF/web.xml`과 연결된 Spring XML, 같은 모듈의 `src/main/java` 컨트롤러, 안전하게 확인되는 표준 `jsonView`. component-scan의 Controller·RestController·Service·Repository 애노테이션 필터를 계산한다. Java 설정, 예전 Eclipse 폴더 구조, 다른 모듈의 컨트롤러는 미확인이다. |
+| Spring Boot | 같은 모듈의 `@SpringBootApplication` 하나와 기본 또는 리터럴 패키지 스캔. 경로나 스캔을 바꾸는 코드가 있으면 모듈 전체가 미확인이다. WebFlux와 Kotlin은 지원하지 않는다. |
+| FastAPI | 모듈 최상위의 앱·router·정적 import·중첩 접두사. 앱을 만드는 함수, 조건부 등록, `mount`된 앱, `import *`를 쓰는 파일, router를 연결한 뒤 추가한 경로는 미확인이다. |
+
+컨트롤러에 Service나 Repository 애노테이션도 있으면 미확인이다. Boot의 context/servlet path와 FastAPI의 `root_path` 같은 설정 접두사는 비교하지 않는다. 분석은 UTF-8 파일만 읽으며 파일 상한에 걸린 코드는 확인할 수 없다. 저장소 분석의 제외 파일 목록에는 경로가 없어서, 분석에서 빠진 파일이 라우팅 동작을 바꾸는지까지는 알 수 없다. `.properties`는 읽지 않는다.

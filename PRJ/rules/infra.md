@@ -130,3 +130,7 @@ Compose의 web은 전용 `studio-proxy` 네트워크에만 참여하고 API는 �
 ## GitHub 저장소 연결
 
 GitHub App 연결은 API·worker의 공통 환경변수 5개와 `008_github_connections.sql`이 필요하다. 웹 콜백 `/github/callback`은 OAuth 쿼리 로그와 Referrer 전송을 끈다. [GitHub 승인 설정](../README.md#업무-연결에서-github-승인)을 따른다.
+
+## API 경로 확인 의존성
+
+backend 이미지에는 Java 구문 분석용 `tree-sitter==0.27.0`과 `tree-sitter-java==0.23.5`가 포함된다. 버전은 `uv.lock`에 고정한다. 대상 프로젝트의 빌드 도구나 의존성은 설치하지 않는다.

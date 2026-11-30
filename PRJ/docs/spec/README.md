@@ -171,3 +171,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 - `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다.
 - `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 고정하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐거나 코드 전송 동의가 다르면 409다. 작성자의 현재 배정은 확인하지 않는다.
+
+### API 경로 확인 결과
+
+`verification`은 확인기 버전, 최종 판단과 이유, 기존 API별 확인 결과를 저장한다. 상태는 `confirmed/unconfirmed`다. 미확인 이유는 `not_found/uncited_file/ambiguous_app/verifier_error` 중 하나다. 확인된 항목에는 선언 파일과 줄 번호, 메서드 제한이 없는지, 설정 접두사를 비교에서 제외했는지가 포함된다. 지원 범위는 [백엔드 안내](../../rules/backend.md#api-경로-확인)를 따른다.
