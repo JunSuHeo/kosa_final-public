@@ -1,8 +1,21 @@
+from datetime import datetime, timezone
+import logging
+from pathlib import Path
 from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import ValidationError
+from .api_spec_schema import ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
+from .db import connect
+from .generation import ModelError, structured_completion
+from .route_verification import VERIFIER_VERSION, verify_routes
 from .source_api import require_code_consent, require_project_source
 
+log = logging.getLogger(__name__)
 API_SPEC_PROMPT_VERSION = "api_spec.v1"
+FORMAT_ERROR = "생성된 명세를 검증하지 못했습니다. 다시 생성해 주세요."
+UNEXPECTED_ERROR = "명세 생성에 실패했습니다. 연결 또는 응답 형식을 확인하고 다시 생성해 주세요."
+INPUT_KEYS = ("prd", "requirements", "features", "flow", "screens")
 BLOCKED = {
     404: "작성자의 업무 사용 권한을 확인할 수 없어 명세를 만들지 않았습니다.",
     409: "현재 AI 모델에 대한 코드 전송 동의가 없어 명세를 만들 수 없습니다.",
@@ -28,3 +41,137 @@ def enqueue_on_approval(c, project, version):
         (project["id"], version, "failed" if error else "queued", error,
          s.llm_provider, s.model, s.ai_mode, API_SPEC_PROMPT_VERSION),
     )
+
+
+def mock_api_spec(snapshot):
+    """Fixed local demo result; a marker in the plan title picks the decision."""
+    title = snapshot["prd"]["title"]
+    decision = "none" if "[API 변경 없음]" in title else "undetermined" if "[API 판단 불가]" in title else "changes"
+    endpoints = []
+    if decision == "changes":
+        endpoints = [{
+            "id": "api-demo-1", "action": "create", "method": "POST", "path": "/demo/items", "current": None,
+            "title": "로컬 데모 API", "description": "로컬 데모용 예시입니다.",
+            "change_summary": "구현 전 전체 코드에서 기존 API를 확인하세요.",
+            "feature_ids": [snapshot["features"][0]["id"]], "auth": "미확인",
+            "request_fields": [],
+            "responses": [{"status": 200, "description": "성공", "fields": []}],
+            "evidence": [],
+        }]
+    return {
+        "summary": "로컬 데모: 실제 AI 분석이 아닌 예시 API 명세입니다.",
+        "decision": decision,
+        "decision_reason": "로컬 데모 결과입니다. 실제 AI 판단이 아닙니다.",
+        "endpoints": endpoints,
+        "assumptions": ["로컬 데모 결과입니다."],
+        "open_questions": [],
+    }
+
+
+def generate_api_spec(row, snapshot):
+    if row["ai_mode"] == "mock":
+        return ApiSpec.model_validate(mock_api_spec(snapshot)).model_dump(), {"mode": "mock", "stage": "api_spec"}
+    prompt = Path(__file__).resolve().parents[2] / "prompts/api_spec.v1.md"
+    if not prompt.exists():
+        prompt = Path("/prompts/api_spec.v1.md")
+    context = {key: snapshot[key] for key in INPUT_KEYS}
+    context["implementation"] = snapshot.get("implementation")
+    context["source_context"] = snapshot["source_context"]
+    return structured_completion(
+        "api_spec", context, row, prompt.read_text(), ApiSpec, row["prompt_version"], max_tokens=16000
+    )
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _check_pins(row, project, snapshot):
+    s = settings()
+    if (row["provider"], row["model"], row["ai_mode"]) != (s.llm_provider, s.model, s.ai_mode):
+        raise ModelError("모델 설정이 바뀌었습니다. 다시 생성해 주세요.")
+    if row["prompt_version"] != API_SPEC_PROMPT_VERSION:
+        raise ModelError("명세 프롬프트 버전이 바뀌었습니다. 다시 생성해 주세요.")
+    basis = snapshot.get("source_context") or {}
+    if not project["code_snapshot_id"] or str(project["code_snapshot_id"]) != basis.get("snapshot_id"):
+        raise ModelError("명세의 코드 기준을 확인할 수 없습니다. 다시 생성해 주세요.")
+
+
+def _verified(spec, source_context, files):
+    try:
+        checks = verify_routes(spec, source_context, files)
+    except Exception as exc:
+        log.warning("api_spec_verifier_failed type=%s", type(exc).__name__)
+        checks = {
+            item["id"]: {"status": "unconfirmed", "reason": "verifier_error", "declarations": [],
+                         "any_method": False, "config_prefix_excluded": False}
+            for item in spec["endpoints"] if item["action"] in ("reuse", "modify")
+        }
+    return {"spec": spec, "verification": {"version": VERIFIER_VERSION, **final_decision(spec, checks), "endpoints": checks}}
+
+
+def _process(project_id, version):
+    # The row lock is held only while recording the attempt; no transaction stays open during AI or verification.
+    with connect() as c:
+        row = c.execute(
+            "SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s AND status IN ('queued','running') FOR UPDATE",
+            (project_id, version),
+        ).fetchone()
+        if not row:
+            return
+        project = c.execute("SELECT code_snapshot_id FROM studio_projects WHERE id=%s", (project_id,)).fetchone()
+        snapshot = c.execute(
+            "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (project_id, version)
+        ).fetchone()["snapshot"]
+        attempts = row["attempts"]
+        if attempts and attempts[-1]["status"] == "running":
+            attempts[-1].update(status="interrupted", error="worker 재시작. 공급자 응답 기록 없음.", finished_at=_now())
+        attempts.append({
+            "status": "running", "provider": row["provider"], "model": row["model"], "ai_mode": row["ai_mode"],
+            "prompt_version": row["prompt_version"], "usage": None, "error": None, "started_at": _now(),
+        })
+        c.execute(
+            "UPDATE studio_api_specs SET status='running',error=NULL,attempts=%s,updated_at=now() WHERE project_id=%s AND version=%s",
+            (Jsonb(attempts), project_id, version),
+        )
+    usage, result, error = None, None, None
+    try:
+        _check_pins(row, project, snapshot)
+        output, usage = generate_api_spec(row, snapshot)
+        spec = ApiSpec.model_validate(output).model_dump()
+        validate_api_spec(spec, snapshot)
+        with connect() as c:
+            files = c.execute(
+                "SELECT analysis->'files' AS files FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
+            ).fetchone()["files"]
+        result = _verified(spec, snapshot["source_context"], files)
+    except Exception as exc:
+        # Never log prompts, AI output, code or exception text.
+        log.warning("api_spec_failed project=%s version=%s type=%s", project_id, version, type(exc).__name__)
+        if isinstance(exc, ModelError):
+            error = str(exc)[:500]
+            usage = exc.usage if exc.usage is not None else usage
+        elif isinstance(exc, (ApiSpecError, ValidationError)):
+            error = FORMAT_ERROR
+        else:
+            error = UNEXPECTED_ERROR
+    status = "completed" if result is not None else "failed"
+    attempts[-1].update(status=status, usage=usage, error=error, finished_at=_now())
+    with connect() as c:
+        c.execute(
+            "UPDATE studio_api_specs SET status=%s,result=%s,error=%s,attempts=%s,updated_at=now() "
+            "WHERE project_id=%s AND version=%s AND status='running'",
+            (status, Jsonb(result) if result is not None else None, error, Jsonb(attempts), project_id, version),
+        )
+
+
+def process_api_spec(project_id, version):
+    with connect() as lock:
+        lock.autocommit = True
+        key = f"{project_id}:{version}"
+        if not lock.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,4)) AS acquired", (key,)).fetchone()["acquired"]:
+            return
+        try:
+            _process(project_id, version)
+        finally:
+            lock.execute("SELECT pg_advisory_unlock(hashtextextended(%s,4))", (key,))

@@ -17,7 +17,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/app/db.py` | psycopg 연결, 정렬된 SQL migration 실행과 초기화 잠금 |
 | `backend/app/schema.py` | 엄격한 snapshot·출력 타입, 연결 검증, diff |
 | `backend/app/review.py` | AI/수동 proposal과 승인에 공유하는 검증·diff |
-| `backend/app/worker.py` | 저장소 분석 → 생성 job → 역할 검토 큐 조회, 단계별 저장·재개 |
+| `backend/app/worker.py` | 저장소 분석 → 생성 job → 역할 검토 → API 명세(최대 20개) 큐 조회, 단계별 저장·재개. 명세 하나가 실패해도 다음 명세를 계속 처리 |
 | `backend/app/generation.py` | 단계별 출력 schema, OpenAI/OpenRouter 호출, mock 결과 |
 | `backend/app/role_reviews.py` | 독립 검토, snapshot hash·근거 ID·원문 검증, 실패 역할 재시도 |
 | `backend/app/repositories.py` | 고정 커밋의 읽기 전용 로컬 Git / GitHub 분석·상한·제외 규칙 |
@@ -29,7 +29,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/migrations/006_accounts.sql` | 서버 계정·권한·세션·감사 테이블 |
 | `backend/migrations/007_runtime_security.sql` | 전용 런타임 역할, RLS 및 데이터 이전 제약 |
 | `backend/migrations/010_api_specs.sql` | 확인본별 API 명세 작업(provider·model·ai_mode·prompt_version은 항상 NOT NULL로 고정) `studio_api_specs`(RLS, `studio_runtime`은 SELECT/INSERT/UPDATE만) |
-| `backend/app/api_specs.py` | 업무에 연결된 기획을 승인할 때 같은 트랜잭션에서 명세 행을 저장(AI 호출 없음). 작성자 권한·코드 전송 동의가 없으면 `failed`로 저장하고 승인은 유지 |
+| `backend/app/api_specs.py` | 업무에 연결된 기획을 승인할 때 같은 트랜잭션에서 명세 행을 저장(AI 호출 없음). 작성자 권한·코드 전송 동의가 없으면 `failed`로 저장하고 승인은 유지. worker는 `process_api_spec`(명세별 advisory lock 시드 4)으로 provider·model·ai_mode·prompt_version·코드 기준을 확인한 뒤 생성하고, 형식·근거 검증 → 경로 확인기 → 서버 최종 판단 순으로 `{spec, verification}`을 저장한다. 형식 오류는 고정 문구, 시도 기록은 보존하며 AI·검증 중에는 DB 트랜잭션을 열지 않는다. 프롬프트는 `prompts/api_spec.v1.md` |
 
 `manage.py seed-test-accounts`는 local Supabase 환경에서만 admin/user1/user2/developer1을 명시적으로 구성한다. 비밀번호는 대화형 입력 또는 `--password-file`로 받고 일반 재실행은 기존 계정·정책을 유지한다. `--reset-passwords`만 기존 비밀번호를 바꾸고 세션을 해제한다. 역할·활성 상태가 다르면 자동 변경하지 않는다. `test_seed_accounts.py`가 생성·재실행·정책/소유 데이터 보존·세션 해제·모드/역할 충돌을 검증한다.
 

@@ -28,7 +28,7 @@ kosa_final-public/
     ├── backend/app/         # FastAPI, worker, 모델 호출, 저장소 분석
     ├── backend/migrations/  # PostgreSQL SQL
     ├── backend/tests/       # PostgreSQL 기반 pytest
-    ├── prompts/             # 생성·역할 검토·소스 기반 기획 프롬프트
+    ├── prompts/             # 생성·역할 검토·소스 기반 기획·API 명세 프롬프트
     ├── infra/               # 이미지 빌드, nginx, 선택적 저장소 마운트
     ├── scripts/             # E2E, smoke, 평가·운영 검증
     ├── docs/                # 계약, 구현 계획, 기존 검증 근거
@@ -64,6 +64,7 @@ kosa_final-public/
 | API 요청·응답 | `main.py` / `source_api.py`, 호출 UI, `docs/spec/README.md` / `openapi.json`, 관련 테스트 |
 | 생성·복구·취소 | `worker.py`, `generation.py`, job 저장 구조, `test_auth_and_recovery.py` |
 | 역할 검토 | `role_reviews.py`, `RoleReview.tsx`, `review.v1.md`, `test_role_reviews.py` |
+| API 명세 생성 | `api_specs.py`, `api_spec_schema.py`, `worker.py`, `api_spec.v1.md`, `test_api_specs.py` |
 | 배정 기반 공유 | `shared_api.py`, `useSharedResource.ts`, `SharedProjects.tsx`, `SharedProject.tsx`, `shared-projects.spec.ts` |
 | 저장소 분석·구현 인계 | `repositories.py`, `source_api.py`, `source_review.py`, `Sources.tsx`, `source.v1.md` |
 | 실행·배포·환경변수 | `compose.yaml`, `infra/`, `config.py`, `.env.example`, `README.md` |

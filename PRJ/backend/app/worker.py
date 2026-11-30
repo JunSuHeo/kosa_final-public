@@ -4,6 +4,7 @@ import uuid
 from psycopg.types.json import Jsonb
 from .config import settings
 from .db import connect, initialize
+from .api_specs import process_api_spec
 from .generation import generate
 from .review import review
 from .repositories import process_analysis
@@ -258,6 +259,18 @@ def _process(job_id):
         )
 
 
+def _process_api_specs():
+    with connect() as c:
+        specs = c.execute(
+            "SELECT project_id,version FROM studio_api_specs WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20"
+        ).fetchall()
+    for spec in specs:
+        try:
+            process_api_spec(spec["project_id"], spec["version"])
+        except Exception:
+            log.error("API spec interrupted; will resume: %s/%s", spec["project_id"], spec["version"])
+
+
 def main():
     from .role_reviews import process_review
     logging.basicConfig(level=logging.INFO)
@@ -286,6 +299,7 @@ def main():
                 process_review(report["id"])
             except Exception:
                 logging.error("Role review interrupted; will resume: %s", report["id"])
+        _process_api_specs()
         time.sleep(1)
 
 

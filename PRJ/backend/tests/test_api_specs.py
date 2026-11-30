@@ -1,7 +1,11 @@
+import copy
 import psycopg
 import pytest
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from app import main
+from app import api_specs, main, worker
+from app.api_spec_schema import ApiSpec
+from app.generation import ModelError, strict_schema
 from app.api_specs import API_SPEC_PROMPT_VERSION, enqueue_on_approval
 from app.config import settings
 from app.db import connect
@@ -157,3 +161,169 @@ def test_upgrade_from_009_keeps_data_and_secures_table():
     finally:
         with psycopg.connect(source, autocommit=True) as c:
             c.execute(psycopg.sql.SQL("DROP DATABASE {} WITH (FORCE)").format(psycopg.sql.Identifier(name)))
+
+
+def approved(client, repos):
+    pid, source, proposal = ready(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    return pid, source
+
+
+def confirmed(pid, version=1):
+    with connect() as c:
+        return c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (pid, version)).fetchone()["snapshot"]
+
+
+def test_worker_completes_once_without_changing_plan(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    before, calls = bundle(client, pid), []
+    original = api_specs.generate_api_spec
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *a: calls.append(a) or original(*a))
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda _: api_specs.process_api_spec(pid, 1), range(2)))
+    row = rows(pid)[0]
+    assert len(calls) == 1 and row["status"] == "completed" and len(row["attempts"]) == 1
+    assert "로컬 데모" in row["result"]["spec"]["summary"]
+    assert row["result"]["verification"]["version"] == "routes.v0"
+    attempt = row["attempts"][0]
+    s = settings()
+    assert (attempt["provider"], attempt["model"], attempt["ai_mode"], attempt["prompt_version"]) == (s.llm_provider, s.model, s.ai_mode, "api_spec.v1")
+    assert attempt["status"] == "completed" and attempt["started_at"] and attempt["finished_at"]
+    assert bundle(client, pid) == before
+
+
+@pytest.mark.parametrize("failure", ["model", "format", "unexpected", "evidence", "provider", "settings", "mode", "prompt", "code"])
+def test_failure_is_safe_and_author_can_continue(client, repos, monkeypatch, failure):
+    pid, _ = approved(client, repos)
+    usage = {"tokens": {"total_tokens": 7}}
+    if failure == "model":
+        def fail(*args):
+            raise ModelError("안전한 오류", usage=usage)
+        monkeypatch.setattr(api_specs, "generate_api_spec", fail)
+    elif failure == "unexpected":
+        def fail(*args):
+            raise KeyError("secret-prompt-text")
+        monkeypatch.setattr(api_specs, "generate_api_spec", fail)
+    elif failure in {"format", "evidence"}:
+        bad = copy.deepcopy(api_specs.mock_api_spec(confirmed(pid)))
+        if failure == "evidence":
+            bad["endpoints"][0]["evidence"] = [{"evidence_id": "missing-id", "quote": "x"}]
+        else:
+            bad["endpoints"][0]["feature_ids"] = ["ai-made-up-id"]
+        monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (bad, usage))
+    else:
+        if failure == "code":
+            with connect() as c:
+                c.execute("SET session_replication_role=replica")
+                c.execute("UPDATE studio_revisions SET snapshot=jsonb_set(snapshot,'{source_context,snapshot_id}','\"other\"') WHERE project_id=%s AND version=1", (pid,))
+        else:
+            column = {"provider": "provider", "settings": "model", "mode": "ai_mode", "prompt": "prompt_version"}[failure]
+            with connect() as c:
+                c.execute(f"UPDATE studio_api_specs SET {column}='old' WHERE project_id=%s", (pid,))
+        monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: pytest.fail("must not call AI"))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "failed" and row["result"] is None and row["error"]
+    assert row["attempts"][-1]["status"] == "failed" and row["attempts"][-1]["error"] == row["error"]
+    if failure in {"model", "format", "evidence"}:
+        assert row["attempts"][-1]["usage"] == usage
+    if failure in {"format", "evidence"}:
+        assert row["error"] == "생성된 명세를 검증하지 못했습니다. 다시 생성해 주세요."
+        assert "missing-id" not in str(row) and "ai-made-up-id" not in str(row)
+    if failure == "model":
+        assert row["error"] == "안전한 오류"
+    if failure == "unexpected":
+        assert row["error"] == api_specs.UNEXPECTED_ERROR and "secret" not in str(row)
+    assert bundle(client, pid)["project"]["current_version"] == 1
+    if failure != "code":  # the code case corrupts the revision itself, which the author's own jobs also check
+        assert job(client, pid, "discuss", "계속 작성할게요")["job"]["status"] == "completed"
+
+
+def test_model_error_message_is_limited(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    def fail(*args):
+        raise ModelError("가" * 900)
+    monkeypatch.setattr(api_specs, "generate_api_spec", fail)
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0]["error"] == "가" * 500
+
+
+def test_restart_preserves_attempt_and_verifier_error_is_unconfirmed(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    snapshot = confirmed(pid)
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='running',attempts='[{\"status\":\"running\"}]' WHERE project_id=%s", (pid,))
+    value = api_specs.mock_api_spec(snapshot)
+    endpoint, evidence = value["endpoints"][0], snapshot["source_context"]["evidence"][0]
+    endpoint.update(action="reuse", evidence=[{"evidence_id": evidence["id"], "quote": evidence["quote"]}])
+    value["decision"] = "none"
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (value, {}))
+    def broken(*args):
+        raise RecursionError("test")
+    monkeypatch.setattr(api_specs, "verify_routes", broken)
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert [a["status"] for a in row["attempts"]] == ["interrupted", "completed"]
+    assert row["result"]["spec"]["decision"] == "none"
+    assert row["result"]["verification"]["decision"] == "undetermined"
+    assert row["result"]["verification"]["endpoints"][endpoint["id"]]["reason"] == "verifier_error"
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0] == row
+
+
+def test_live_request_uses_only_allowed_context(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    snapshot = confirmed(pid)
+    captured = []
+    def complete(*args, **kwargs):
+        captured.append((args, kwargs))
+        return api_specs.mock_api_spec(snapshot), {}
+    monkeypatch.setattr(api_specs, "structured_completion", complete)
+    api_specs.generate_api_spec({**rows(pid)[0], "ai_mode": "live"}, snapshot)
+    args, kwargs = captured[0]
+    assert set(args[1]) == {"prd", "requirements", "features", "flow", "screens", "implementation", "source_context"}
+    assert args[1]["source_context"] == snapshot["source_context"]
+    assert kwargs["max_tokens"] == 16000 and "비신뢰" in args[3]
+
+
+@pytest.mark.parametrize("marker,decision", [("", "changes"), ("[API 변경 없음]", "none"), ("[API 판단 불가]", "undetermined")])
+def test_mock_decisions(client, repos, marker, decision):
+    pid, _ = approved(client, repos)
+    snapshot = confirmed(pid)
+    snapshot["prd"]["title"] = marker + " 기획"
+    value = api_specs.mock_api_spec(snapshot)
+    api_specs.validate_api_spec(value, snapshot)
+    assert value["decision"] == decision
+
+
+def test_strict_schema_fits_api_spec_format():
+    schema = strict_schema(ApiSpec)
+    objects = []
+    def walk(value):
+        if isinstance(value, dict):
+            assert "default" not in value
+            if value.get("type") == "object":
+                objects.append(value)
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+    walk(schema)
+    assert len(objects) > 5
+    assert all(o["additionalProperties"] is False and o["required"] == list(o["properties"]) for o in objects)
+    endpoint = schema["$defs"]["Endpoint"]["properties"]
+    assert endpoint["id"]["pattern"] == "^api-.+" and endpoint["path"]["maxLength"] == 300
+
+
+def test_queue_loop_continues_after_one_spec_raises(client, repos, monkeypatch):
+    pid, _ = approved(client, repos)
+    assert approve(client, pid, job(client, pid, "revise", "문구 수정")["proposal"], 1).status_code == 200
+    calls = []
+    def flaky(project_id, version):
+        calls.append(version)
+        if version == 1:
+            raise RuntimeError("boom")
+    monkeypatch.setattr(worker, "process_api_spec", flaky)
+    worker._process_api_specs()
+    assert calls == [1, 2]
