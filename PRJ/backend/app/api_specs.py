@@ -24,7 +24,7 @@ def enqueue_on_approval(c, project, version):
     s = settings()
     c.execute(
         "INSERT INTO studio_api_specs(project_id,version,status,error,provider,model,ai_mode,prompt_version) "
-        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (project_id,version) DO NOTHING",
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
         (project["id"], version, "failed" if error else "queued", error,
          s.llm_provider, s.model, s.ai_mode, API_SPEC_PROMPT_VERSION),
     )

@@ -4,9 +4,8 @@ from uuid import uuid4
 from app import main
 from app.api_specs import API_SPEC_PROMPT_VERSION, enqueue_on_approval
 from app.config import settings
-from app.db import connect, initialize
+from app.db import connect
 from app.worker import process
-from test_assignments import auth
 from test_business_planning import job, setup_business
 from test_source_planning import repos
 from test_studio import approve, bundle, generated
@@ -92,7 +91,7 @@ def test_sourceless_plan_has_no_spec(client):
     assert rows(pid) == []
 
 
-def test_upgrade_from_009_keeps_data_and_secures_table(monkeypatch):
+def test_upgrade_from_009_keeps_data_and_secures_table():
     from pathlib import Path
     import app.db as db
     from app.accounts import seed_policy
@@ -105,20 +104,28 @@ def test_upgrade_from_009_keeps_data_and_secures_table(monkeypatch):
     info["dbname"] = name
     url = psycopg.conninfo.make_conninfo(**info)
     migrations = sorted((Path(db.__file__).parent.parent / "migrations").glob("*.sql"))
-    assert migrations[-1].name == "010_api_specs.sql" and migrations[-2].name.startswith("009")
+    position = next(i for i, m in enumerate(migrations) if m.name == "010_api_specs.sql")
+    assert migrations[position - 1].name.startswith("009")
     try:
         with psycopg.connect(url) as c:
-            for migration in migrations[:-1]:
+            for migration in migrations[:position]:
                 c.execute(migration.read_text())
             seed_policy(c)
             pid = uuid4()
             c.execute("INSERT INTO studio_projects(id,owner_id,title,idea) VALUES (%s,'u','제목','업무')", (pid,))
             c.execute("INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,0,'{}','s')", (pid,))
             c.execute("INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,1,'{}','t')", (pid,))
+            c.execute("INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,2,'{}','u')", (pid,))
+            c.execute("INSERT INTO studio_accounts(id,auth_user_id,login_id,name,role,active,provisioning_status) "
+                      "VALUES ('dev-1',%s,'dev.one','개발자','DEVELOPER',true,'ready')", (uuid4(),))
+            default = c.execute("SELECT enabled FROM studio_role_permissions WHERE role='DEVELOPER' AND permission='plans.create'").fetchone()[0]
+            c.execute("UPDATE studio_role_permissions SET enabled=%s WHERE role='DEVELOPER' AND permission='plans.create'", (not default,))
             before = {t: c.execute(f"SELECT md5(string_agg(x::text,'|' ORDER BY x::text)) FROM {t} x").fetchone()[0]
                       for t in ("studio_projects", "studio_revisions", "studio_role_permissions", "studio_accounts")}
+            assert all(before.values())
+            assert c.execute("SELECT count(*) FROM studio_accounts WHERE role='DEVELOPER'").fetchone()[0] == 1
         with psycopg.connect(url) as c:
-            c.execute(migrations[-1].read_text())
+            c.execute(migrations[position].read_text())
         with psycopg.connect(url) as c:
             after = {t: c.execute(f"SELECT md5(string_agg(x::text,'|' ORDER BY x::text)) FROM {t} x").fetchone()[0] for t in before}
             assert after == before
@@ -135,19 +142,18 @@ def test_upgrade_from_009_keeps_data_and_secures_table(monkeypatch):
                 with pytest.raises(psycopg.errors.NotNullViolation), c.transaction():
                     c.execute("INSERT INTO studio_api_specs(project_id,version,status,provider,model,ai_mode,prompt_version) VALUES (%s,1,'queued',%s,%s,%s,%s)",
                               (pid, values["provider"], values["model"], values["ai_mode"], values["prompt_version"]))
-            for version, status, result, ok in [(1, "queued", None, True), (1, "queued", None, False),
-                                                (0, "queued", None, False), (1, "bogus", None, False)]:
-                try:
-                    with c.transaction():
-                        c.execute("INSERT INTO studio_api_specs(project_id,version,status,result,provider,model,ai_mode,prompt_version) VALUES (%s,%s,%s,%s,'p','m','mock','v')", (pid, version, status, result))
-                    assert ok
-                except psycopg.errors.IntegrityError:
-                    assert not ok
+            insert = "INSERT INTO studio_api_specs(project_id,version,status,provider,model,ai_mode,prompt_version) VALUES (%s,%s,%s,'p','m','mock','v')"
+            c.execute(insert, (pid, 1, "queued"))
+            for version, status, error in [(1, "queued", psycopg.errors.UniqueViolation),
+                                           (0, "queued", psycopg.errors.CheckViolation),
+                                           (2, "bogus", psycopg.errors.CheckViolation),
+                                           (9, "queued", psycopg.errors.ForeignKeyViolation)]:
+                with pytest.raises(error) as raised, c.transaction():
+                    c.execute(insert, (pid, version, status))
+                assert type(raised.value) is error
             for status, result in [("completed", None), ("queued", psycopg.types.json.Jsonb({}))]:
                 with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
                     c.execute("UPDATE studio_api_specs SET status=%s,result=%s WHERE version=1", (status, result))
-            with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
-                c.execute("INSERT INTO studio_api_specs(project_id,version,status,provider,model,ai_mode,prompt_version) VALUES (%s,9,'queued','p','m','mock','v')", (pid,))
     finally:
         with psycopg.connect(source, autocommit=True) as c:
             c.execute(psycopg.sql.SQL("DROP DATABASE {} WITH (FORCE)").format(psycopg.sql.Identifier(name)))
