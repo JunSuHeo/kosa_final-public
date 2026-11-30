@@ -137,11 +137,11 @@ UI 동작 검증은 `PRJ/`에서 `sh scripts/e2e.sh`를 실행한다. 세부 전
 
 홈의 **프로젝트 기획**은 `/api/shared/sources`의 배정된 프로젝트만 선택지로 쓴다. `plans.read`가 있는 USER/DEVELOPER에게 표시하고 ADMINISTRATOR에게는 표시하지 않는다. `preparing` 기획은 선택할 수 없다. USER의 `mine` 기획만 작성 화면으로 열고 나머지는 읽기 전용 화면으로 연다. DEVELOPER는 `plans.create`가 없으면 업무 선택 영역을 숨기며 "내 기획"은 유지한다.
 
-읽기 전용 화면의 주소는 `/?shared=<id>&version=<n|draft>&tab=<prd|features|flow|wireframes>`다. `shared`가 있으면 `project`와 `view`를 읽지 않으며, 작성자 API(`/api/projects`)는 목록도 호출하지 않는다. 버전을 지정하지 않으면 최신 확인본, 확인본이 없으면 초안을 연다.
+읽기 전용 화면의 주소는 `/?shared=<id>&version=<n|draft>&tab=<prd|features|flow|wireframes>`다. `shared`는 UUID만 받는다. 값이 잘못되면 기획 API를 호출하지 않고 접근 거부 화면을 표시한다. 버전은 양의 정수(9자리 이하)나 `draft`만 받고 다른 값은 무시한다. `shared`가 있으면 `project`와 `view`를 읽지 않으며, 작성자 API(`/api/projects`)는 목록도 호출하지 않는다. 버전을 지정하지 않으면 최신 확인본, 확인본이 없으면 초안을 연다.
 
 `useSharedResource`는 30초마다, 그리고 창이 활성화될 때 다시 조회한다. 경로가 바뀌면 이전 요청을 취소하고 데이터를 바로 비운다. 401/403/404면 데이터를 비우고, 다른 오류에는 현재 경로의 데이터만 유지한다. `SharedProject`는 과거 버전을 보는 중에도 상세 API를 조회한다. 상세나 버전 응답 중 하나라도 거부되면 내용 컴포넌트를 제거해 두 응답을 모두 버린다. 계정이나 기획이 바뀔 때도 새로 마운트한다. 산출물은 브라우저 저장소에 저장하지 않는다.
 
-`PrdDocument`·`Inspector`·`Wireframes`의 `readOnly`(기본값 `false`)는 수정 요청과 편집 동작을 숨긴다. 흐름 이동과 시안 확대·화면 이동은 유지한다. 공유 시안에는 `screenPreviews`와 `previousSnapshot`을 전달하지 않는다.
+`PrdDocument`·`Inspector`·`Wireframes`의 `readOnly`(기본값 `false`)는 수정 요청과 편집 동작을 숨긴다. 흐름 이동과 시안 확대·화면 이동은 유지한다. `Canvas`는 렌더 후 흐름을 상태로 복사한다. 그래서 공유 화면에서는 버전과 흐름 내용을 key로 써서, 둘 중 하나가 바뀌면 새로 마운트하고 화면에 다시 맞춘다. 공유 시안에는 `screenPreviews`와 `previousSnapshot`을 전달하지 않는다.
 
 ## GitHub 저장소 연결
 

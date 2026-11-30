@@ -85,10 +85,14 @@ const panels: { id: Panel; label: string; icon: typeof FileText }[] = [
   { id: "documents", label: "자료", icon: FolderOpen },
   { id: "versions", label: "기록", icon: History },
 ];
-const sharedFromURL = () =>
-  new URLSearchParams(window.location.search).get("shared");
+const uuidPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// null means there is no shared route. An invalid ID becomes "", which opens the denial screen.
+const sharedFromURL = () => {
+  const id = new URLSearchParams(window.location.search).get("shared");
+  return id === null || uuidPattern.test(id) ? id : "";
+};
 const projectFromURL = () =>
-  sharedFromURL()
+  sharedFromURL() !== null
     ? null
     : new URLSearchParams(window.location.search).get("project");
 const projectRoute = () => {
@@ -100,7 +104,7 @@ const projectRoute = () => {
   return { tab, review: query.get("review") === "1", confirmed: query.get("confirmed") === "1" };
 };
 const pageFromURL = () =>
-  (!sharedFromURL() && new URLSearchParams(window.location.search).get("view")) || "home";
+  (sharedFromURL() === null && new URLSearchParams(window.location.search).get("view")) || "home";
 function Logo({ compact = false }: { compact?: boolean }) {
   return compact ? <HomeIcon size={23} /> : <Brand />;
 }
@@ -127,7 +131,7 @@ export default function App() {
   const [mobileView, setMobileView] = useState<"chat" | "artifacts">(() => projectRoute().tab ? "artifacts" : "chat");
   const [projectId, setProjectId] = useState<string | null>(projectFromURL);
   const [sharedId, setSharedId] = useState<string | null>(sharedFromURL);
-  const viewingShared = !!sharedId;
+  const viewingShared = sharedId !== null;
   const idRef = useRef(projectId);
   idRef.current = projectId;
   const [bundle, setBundle] = useState<Bundle | null>(null);
@@ -375,7 +379,7 @@ export default function App() {
                 ? "sources.manage"
                 : page === "intake"
                   ? "plans.create"
-                  : projectId || sharedId
+                  : projectId || viewingShared
                     ? "plans.read"
                     : null;
     if (needed && !allowed(needed)) {
@@ -388,7 +392,7 @@ export default function App() {
       setEdit(null);
       setError("이 화면을 사용할 권한이 없어 업무 홈으로 이동했습니다.");
     }
-  }, [authed, health, page, projectId, sharedId, identity]);
+  }, [authed, health, page, projectId, viewingShared, identity]);
   const create = async (idea: string, source: Source, intent: PlanningIntent) =>
     !!(await run(async () => {
       const owner = identity!.account.id;
@@ -843,7 +847,7 @@ export default function App() {
           </button>
         </div>
       )}
-      {sharedId && identity && allowed("plans.read") ? (
+      {sharedId !== null && identity && allowed("plans.read") ? (
         <SharedProject
           projectId={sharedId}
           identity={identity}

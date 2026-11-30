@@ -26,7 +26,7 @@ export default function SharedProjects({
   const sources = useSharedResource<SharedSource[]>("/api/shared/sources");
   const source = sources.data?.find(({ id }) => id === selected) ?? sources.data?.[0];
   const projects = useSharedResource<SharedSummary[]>(
-    source ? `/api/shared/sources/${source.id}/projects` : null,
+    source ? `/api/shared/sources/${encodeURIComponent(source.id)}/projects` : null,
   );
   const error = sources.error ?? projects.error;
   const unauthorized = [sources.error, projects.error].find(isUnauthorized);

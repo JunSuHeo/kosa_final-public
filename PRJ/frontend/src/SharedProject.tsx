@@ -22,8 +22,13 @@ const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
 const noop = () => {};
 const routeFromURL = () => {
   const query = new URLSearchParams(window.location.search);
+  const version = query.get("version") ?? "";
   return {
-    version: query.get("version"),
+    version: /^[1-9]\d{0,8}$/.test(version)
+      ? Number(version)
+      : version === "draft"
+        ? version
+        : null,
     tab: tabs.find(({ id }) => id === query.get("tab"))?.id ?? "prd",
   };
 };
@@ -53,7 +58,7 @@ export default function SharedProject({
     return () => window.removeEventListener("popstate", reset);
   }, []);
   // Unmounting the content discards both responses, so neither can reappear after a denial.
-  return deniedScope === scope ? (
+  return !projectId || deniedScope === scope ? (
     <main className="boot-screen">
       <p role="alert">이 기획을 더 이상 볼 수 없습니다.</p>
       <button className="secondary" onClick={onHome}>
@@ -100,18 +105,18 @@ function SharedContent({
     setSelected(null);
   };
 
-  const path = `/api/shared/projects/${projectId}`;
+  const path = `/api/shared/projects/${encodeURIComponent(projectId)}`;
   const detail = useSharedResource<SharedDetail>(path);
   const plan = detail.data;
   let version: number | "draft" | null = null;
   if (plan) {
-    if (/^[1-9]\d{0,8}$/.test(route.version ?? "")) version = Number(route.version);
+    if (typeof route.version === "number") version = route.version;
     else if (plan.draft && (route.version === "draft" || !plan.confirmed)) version = "draft";
     else if (plan.confirmed) version = plan.current_version;
   }
   const isLatest = !!plan?.confirmed && version === plan.current_version;
   const revision = useSharedResource<SharedRevision>(
-    typeof version === "number" && !isLatest ? `${path}/revisions/${version}` : null,
+    typeof version === "number" && !isLatest ? `${path}/revisions/${encodeURIComponent(version)}` : null,
   );
   const published =
     (version === "draft" ? plan?.draft : isLatest ? plan?.confirmed : revision.data?.snapshot) ?? null;
@@ -227,7 +232,9 @@ function SharedContent({
                 update={noop}
               />
             ) : tab === "flow" ? (
+              // Canvas copies the flow into state after rendering, so another flow needs a new canvas.
               <Canvas
+                key={`${version}:${JSON.stringify(snapshot.flow)}`}
                 snapshot={snapshot}
                 mode="flow"
                 selected={selected}

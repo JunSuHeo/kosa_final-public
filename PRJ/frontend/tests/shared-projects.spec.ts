@@ -211,3 +211,123 @@ test("관리자와 배정되지 않은 사용자의 홈, 작성 권한을 받은
   await reader.reload();
   await expect(picker(reader)).toBeVisible();
 });
+
+test("읽기 화면의 기획 항목과 기능·흐름 상세에는 수정 동작이 없다", async ({ page, browser }) => {
+  const { id, reader } = await shared(page, browser);
+  await reader.goto(`/?shared=${id}&tab=prd`);
+  await expect(reader.locator(".prd-field").first()).toBeVisible();
+  await expect.soft(reader.locator(".prd-field .field-title button")).toHaveCount(0);
+  const inspector = reader.locator(".inspector");
+  for (const [tab, item] of [["기능 상세", ".feature-article > .text-button"], ["업무 흐름", ".react-flow__node"]]) {
+    await reader.getByRole("tab", { name: tab }).click();
+    await expect(inspector).toHaveCount(0);
+    await reader.locator(item).first().click();
+    await expect(inspector).toBeVisible();
+    await expect.soft(inspector.getByRole("button", { name: "이 항목을 AI와 수정" }), tab).toHaveCount(0);
+    await expect.soft(inspector.locator("input, textarea, select, [contenteditable=true]"), tab).toHaveCount(0);
+  }
+});
+
+type Flow = { flow: { nodes: { title: string; x: number; y: number }[] } };
+const flowed = <T extends Flow>(snapshot: T, name: string, offset: number) => ({
+  ...snapshot,
+  flow: {
+    ...snapshot.flow,
+    nodes: snapshot.flow.nodes.map((node) => ({ ...node, title: `${name} ${node.title}`, x: node.x + offset, y: node.y + offset })),
+  },
+});
+
+test("업무 흐름은 버전 전환과 재조회의 첫 렌더부터 표시 중인 버전만 보여준다", async ({ page, browser }) => {
+  const { id, reader } = await shared(page, browser);
+  const body = await detail(reader, id);
+  const at = (version: number) => ({ version, created_at: body.updated_at });
+  // The heading names the response, so a frame is mixed when its nodes belong to another one.
+  let response = {
+    ...body, title: "응답1", status: "draft", current_version: 2, revisions: [at(2), at(1)],
+    confirmed: flowed(body.confirmed, "확인본2", 4000), draft: flowed(body.confirmed, "초안가", -4000),
+  };
+  await reader.route(`**/api/shared/projects/${id}`, (route) => route.fulfill({ json: response }));
+  await reader.route(`**/api/shared/projects/${id}/revisions/1`, (route) => route.fulfill({
+    json: { ...at(1), snapshot: flowed(body.confirmed, "확인본1", 8000) },
+  }));
+  await reader.goto(`/?shared=${id}&tab=flow`);
+  const nodes = reader.locator(".react-flow__node");
+  const total = body.confirmed.flow.nodes.length;
+  const shows = async (name: string) => {
+    await expect(nodes.filter({ hasText: name })).toHaveCount(total);
+    await expect(nodes).toHaveCount(total);
+    for (const node of await nodes.all()) await expect(node, `${name} 화면 맞춤`).toBeInViewport();
+  };
+  // Records every DOM commit, and marks the canvas to detect one reused for another artifact.
+  const watch = () => reader.evaluate(() => {
+    const frames: { heading: string; version: string; nodes: string[] }[] = [];
+    const record = () => frames.push({
+      heading: document.querySelector(".shared-project-header h1")?.textContent ?? "",
+      version: document.querySelector<HTMLSelectElement>("#shared-version")?.value ?? "",
+      nodes: [...document.querySelectorAll(".react-flow__node strong")].map((node) => node.textContent!.split(" ")[0]),
+    });
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    document.querySelector(".react-flow")!.setAttribute("data-stale-canvas", "true");
+    Object.assign(window, { stopWatching: () => { observer.disconnect(); record(); return frames; } });
+  });
+  const change = async (name: string, version: string, action: () => Promise<unknown>) => {
+    await watch();
+    await action();
+    await expect(nodes.filter({ hasText: name })).toHaveCount(total);
+    const frames = await reader.evaluate(() =>
+      (window as unknown as { stopWatching: () => { heading: string; version: string; nodes: string[] }[] }).stopWatching());
+    const current = frames.filter((frame) => frame.version === version && frame.heading === response.title);
+    expect(current.length).toBeGreaterThan(0);
+    const mixed = current.filter((frame) => frame.nodes.some((node) => node !== name));
+    expect.soft(mixed, `${name} 표시와 섞인 렌더`).toEqual([]);
+    expect.soft(await reader.locator("[data-stale-canvas]").count(), `${name} 이전 캔버스 재사용`).toBe(0);
+    await shows(name);
+  };
+  const select = (value: string) => () => reader.getByLabel("보기", { exact: true }).selectOption(value);
+  const focus = () => reader.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await shows("확인본2");
+
+  // Polling moves the default view to a new confirmed version.
+  response = {
+    ...response, title: "응답2", current_version: 3, revisions: [at(3), at(2), at(1)],
+    confirmed: flowed(body.confirmed, "확인본3", -8000),
+  };
+  await change("확인본3", "3", focus);
+  await change("초안가", "draft", select("draft"));
+  // Polling replaces the draft while the version label stays the same.
+  response = { ...response, title: "응답3", draft: flowed(body.confirmed, "초안나", 12000) };
+  await change("초안나", "draft", focus);
+  await change("확인본1", "1", select("1"));
+  await change("확인본3", "3", select("3"));
+  await change("초안나", "draft", select("draft"));
+});
+
+test("잘못된 공유 ID와 버전은 API 경로에 넣지 않는다", async ({ page, browser }) => {
+  const { id, reader } = await shared(page, browser);
+  await reader.goto("about:blank");
+  const calls: string[] = [];
+  reader.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (/^\/api\/projects|^\/api\/shared\/projects/.test(path)) calls.push(path);
+  });
+  const denied = reader.getByText("이 기획을 더 이상 볼 수 없습니다.");
+  for (const value of [`../../projects/${id}`, `..\\..\\projects\\${id}`, `%2e%2e/%2e%2e/projects/${id}`, `${id}/revisions/1`, `${id}?x=1`, "not-a-uuid", ""]) {
+    await reader.goto(`/?shared=${encodeURIComponent(value)}&project=${id}`);
+    await expect.soft(denied, value).toBeVisible();
+    await reader.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+    await reader.waitForTimeout(200);
+    expect.soft(calls, value).toEqual([]);
+    calls.length = 0;
+  }
+  await reader.getByRole("button", { name: "프로젝트 기획" }).click();
+  await expect(reader.getByRole("region", { name: "프로젝트 기획" })).toBeVisible();
+
+  await reader.goto("about:blank");
+  calls.length = 0;
+  for (const value of [`../../../../projects/${id}`, "1/../../../../../projects", "0", "-1", "1e3", "1.5", ""]) {
+    await reader.goto(`/?shared=${id}&version=${encodeURIComponent(value)}`);
+    await expect(reader.getByLabel("보기", { exact: true }), value).toHaveValue("1");
+  }
+  expect([...new Set(calls)]).toEqual([`/api/shared/projects/${id}`]);
+});
