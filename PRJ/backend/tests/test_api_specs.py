@@ -3,6 +3,7 @@ import time
 import psycopg
 import pytest
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from uuid import uuid4
 from app import api_specs, main, worker
 from app.api_spec_schema import ApiSpec
@@ -10,11 +11,12 @@ from app.generation import ModelError, strict_schema
 from app.api_specs import API_SPEC_PROMPT_VERSION, enqueue_on_approval
 from app.config import settings
 from app.db import connect
+from app.repositories import process_analysis
 from app.worker import process
 from test_accounts import auth_server, create
 from test_assignments import auth
-from test_business_planning import job, setup_business
-from test_source_planning import repos
+from test_business_planning import job, publish, setup_business
+from test_source_planning import git, queue, repos, source_body
 from test_studio import approve, bundle, generated
 
 
@@ -40,6 +42,44 @@ def test_owner_approval_enqueues_once_and_versions_are_separate(client, repos):
     assert len(rows(pid)) == 1
     assert approve(client, pid, next_proposal, 1).status_code == 200
     assert [r["version"] for r in rows(pid)] == [1, 2]
+
+
+@pytest.mark.parametrize("mode", ["conversation", "direct"])
+def test_approval_and_fork_do_not_deadlock(client, repos, monkeypatch, mode):
+    pid, source, proposal = ready(client, repos)
+    (repos / "alpha" / "later.py").write_text("value = 1\n")
+    git(repos / "alpha", "add", "later.py")
+    git(repos / "alpha", "commit", "-qm", "later")
+    snapshot = queue(client, source)
+    process_analysis(snapshot["id"])
+    fork = source_body(source, snapshot, forked_from=pid)
+    if mode == "conversation":
+        publication, _ = publish(client, source, snapshot["id"])
+        fork.update(start_mode="conversation", source_publication_id=publication["id"])
+    project_locked, fork_waiting = Event(), Event()
+
+    def enqueue(*args):
+        project_locked.set()
+        assert fork_waiting.wait(10)
+        return enqueue_on_approval(*args)
+
+    monkeypatch.setattr(main, "enqueue_on_approval", enqueue)
+    with ThreadPoolExecutor(2) as pool:
+        approval = pool.submit(approve, client, pid, proposal)
+        assert project_locked.wait(10)
+        creation = pool.submit(client.post, "/api/projects", json=fork)
+        # Approval holds the project row; continue only once the fork is really waiting for it.
+        deadline = time.monotonic() + 8
+        waiting = False
+        while not waiting and time.monotonic() < deadline:
+            with connect() as c:
+                waiting = c.execute("SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted) AS w").fetchone()["w"]
+            time.sleep(0.02)
+        fork_waiting.set()
+        assert waiting
+        assert approval.result(timeout=15).status_code == 200
+        assert creation.result(timeout=15).status_code == 201
+    assert [r["version"] for r in rows(pid)] == [1]
 
 
 @pytest.mark.parametrize("blocked", [None, "assignment"])

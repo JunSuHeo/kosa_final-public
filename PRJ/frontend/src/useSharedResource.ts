@@ -14,8 +14,10 @@ export function useSharedResource<T>(path: string | null, intervalMs = 30_000) {
     data: null,
     error: null,
   });
-  const load = useRef(() => {});
-  const refresh = useCallback(() => load.current(), []);
+  const load = useRef((_onlyIfIdle: boolean) => {});
+  const refresh = useCallback(() => load.current(false), []);
+  // Timers must not cancel a response slower than their interval. The API proxy ends stalled requests.
+  const poll = useCallback(() => load.current(true), []);
   useEffect(() => {
     setState({ path, data: null, error: null });
     if (!path) return;
@@ -40,11 +42,15 @@ export function useSharedResource<T>(path: string | null, intervalMs = 30_000) {
           data: isDenied(error) ? null : previous.data,
           error,
         }));
+      } finally {
+        if (controller?.signal === signal) controller = undefined;
       }
     };
-    load.current = () => void request();
+    load.current = (onlyIfIdle) => {
+      if (!onlyIfIdle || !controller) void request();
+    };
     refresh();
-    const timer = window.setInterval(refresh, intervalMs);
+    const timer = window.setInterval(poll, intervalMs);
     window.addEventListener("focus", refresh);
     return () => {
       controller?.abort();
@@ -52,9 +58,9 @@ export function useSharedResource<T>(path: string | null, intervalMs = 30_000) {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [path, intervalMs, refresh]);
+  }, [path, intervalMs, refresh, poll]);
   // The state still belongs to the previous path during the first render after a change.
   const { data, error }: Resource<T> =
     state.path === path ? state : { data: null, error: null };
-  return { data, error, refresh };
+  return { data, error, refresh, poll };
 }

@@ -136,7 +136,7 @@ export default function ApiSpecView({
   onDenied: (error: ApiError) => void;
 }) {
   const path = `/api/shared/projects/${encodeURIComponent(projectId)}/revisions/${version}/api-spec`;
-  const { data, error, refresh } = useSharedResource<ApiSpecResponse>(path);
+  const { data, error, refresh, poll } = useSharedResource<ApiSpecResponse>(path);
   const [requesting, setRequesting] = useState(false);
   const [requestError, setRequestError] = useState<Error | null>(null);
   const active = useRef(false);
@@ -152,9 +152,9 @@ export default function ApiSpecView({
   }, [data]);
   useEffect(() => {
     if (!pending) return;
-    const timer = window.setInterval(refresh, 1500);
+    const timer = window.setInterval(poll, 1500);
     return () => window.clearInterval(timer);
-  }, [pending, refresh]);
+  }, [pending, poll]);
   useEffect(() => { if (denied) onDenied(denied); }, [denied]);
   if (denied) return null;
 

@@ -134,6 +134,7 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 ## 공유 조회 API
 
 - `app/shared_api.py`: `/api/shared` 라우터, `shared_source`/`shared_project`(`lock=True`는 기획 → 업무 순서로 잠금), `public_snapshot`, `public_title`. 테스트는 `tests/test_shared_projects.py`.
+- 기획과 업무를 함께 잠글 때는 항상 기획 → 업무 순서다. 분기 생성도 외래 키가 원본 기획을 잠그므로 업무보다 원본 기획을 먼저 잠근다. 동시 승인 검증은 `tests/test_api_specs.py`에 있다.
 - `accounts.request_permission`이 `/api/shared` 하위 모든 메서드에 `plans.read`를 요구한다. `assignable_source`는 배정 관리용이며 공유 조회에 쓰지 않는다.
 - 배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다.
 
@@ -145,7 +146,15 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 | --- | --- |
 | Spring MVC | `src/main/webapp/WEB-INF/web.xml`과 연결된 Spring XML, 같은 모듈의 `src/main/java` 컨트롤러, 안전하게 확인되는 표준 `jsonView`. component-scan의 Controller·RestController·Service·Repository 애노테이션 필터를 계산한다. Java 설정, 예전 Eclipse 폴더 구조, 다른 모듈의 컨트롤러는 미확인이다. |
 | Spring Boot | 같은 모듈의 `@SpringBootApplication` 하나와 기본 또는 리터럴 패키지 스캔. 경로나 스캔을 바꾸는 코드가 있으면 모듈 전체가 미확인이다. WebFlux와 Kotlin은 지원하지 않는다. |
-| FastAPI | 모듈 최상위의 앱·router·정적 import·중첩 접두사. 앱을 만드는 함수, 조건부 등록, `mount`된 앱, `import *`를 쓰는 파일, router를 연결한 뒤 추가한 경로는 미확인이다. |
+| FastAPI | 모듈 최상위의 앱·router·정적 import·중첩 접두사. 앱을 만드는 함수, 조건부 등록, `mount`된 앱, `import *`를 쓰는 파일, router를 연결한 뒤 추가한 경로는 미확인이다. `mount` 처리와 한계는 아래를 따른다. |
+
+FastAPI의 `mount`는 앱별로 판단한다.
+
+- 대상이 파일 전체에서 한 번만 정의된 이름으로 확인되면 그 앱만 제외한다. 같은 방식으로 확인되는 `StaticFiles(...)`와 리터럴 `http(s)://` 주소를 쓰는 `requests`의 `mount`는 무시한다.
+- 대상을 알 수 없는 `mount`가 하나라도 있으면 다른 코드로 전달될 수 있는 앱을 미확인으로 둔다. 같은 파일에서 값으로 쓰이거나, 다른 파일에서 같은 이름을 import·속성·문자열로 쓰는 앱이다. `app.get(...)` 같은 등록 메서드 호출에만 쓰인 앱은 유지한다. 같은 파일의 데코레이터 없는 모듈 최상위 함수에 넘긴 앱도, 함수가 그 매개변수를 등록 메서드나 결과를 쓰지 않는 `getattr(target, name)(...)`의 호출 대상으로만 쓰면 유지한다. 그래서 알 수 없는 `mount`와 `uvicorn.run(app)`이 함께 있으면 `app`은 미확인이다.
+- 문자열 `mount`는 `getattr`, `attrgetter`, `methodcaller`, `__getattribute__`, `vars()[...]`, `__dict__[...]`에서 속성 이름으로 쓰일 때만 본다. `getattr` 등의 이름은 문자열 상수의 결합도 계산한다. 파일에서 한 번만 정의된 이름만 상수로 쓴다. 이름을 계산할 수 없으면 (1) 대상이 `FastAPI` 클래스나 확인된 앱·router일 때, (2) `getattr`·`__getattribute__` 결과를 `mount`와 맞는 인자로 바로 호출할 때, (3) 저장소에 값이 정확히 `mount`나 `Mount`인 문자열도 있을 때 알 수 없는 `mount`로 본다.
+- 해석하지 못한 파일은 단어만 비교한다. 탐색 상한을 넘으면 FastAPI 전체가 미확인이다. 테스트 파일은 보지 않는다.
+- 정적으로 알 수 없어 잘못 확인될 수 있는 경우: 매개변수 같은 대상에서 계산할 수 없는 이름으로 꺼낸 메서드를 변수에 담아 나중에 mount하고 저장소에 `mount` 문자열도 없을 때, `getattr` 자체에 다른 이름을 붙일 때, `globals()`를 순회하며 mount할 때, 다른 파일에서 모듈 속성을 바꿀 때, 외부 패키지나 분석에서 빠진 파일이 mount할 때.
 
 컨트롤러에 Service나 Repository 애노테이션도 있으면 미확인이다. Boot의 context/servlet path와 FastAPI의 `root_path` 같은 설정 접두사는 비교하지 않는다. 분석은 UTF-8 파일만 읽으며 파일 상한에 걸린 코드는 확인할 수 없다. 저장소 분석의 제외 파일 목록에는 경로가 없어서, 분석에서 빠진 파일이 라우팅 동작을 바꾸는지까지는 알 수 없다. `.properties`는 읽지 않는다.
 

@@ -74,6 +74,42 @@ test("실패한 명세를 다시 생성하고 자동으로 갱신한다", async 
   expect(posts).toBe(1);
 });
 
+test("상태 응답이 조회 주기보다 느려도 완료로 바뀐다", async ({ page, browser }) => {
+  const queued = { version: 1, status: "queued", result: null, error: null, updated_at: null, can_generate: false, blocked_reason: null };
+  const reader = await open(page, browser, queued);
+  await expect(reader.getByText("API 명세를 만드는 중이에요.")).toBeVisible();
+  await reader.route("**/api-spec", async (r) => {
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    await r.fulfill({ json: completed("none") }).catch(() => {});
+  });
+  await expect(reader.getByText("API 변경 없음", { exact: true })).toBeVisible({ timeout: 8500 });
+});
+
+test("30초보다 느린 상태 응답도 취소하지 않고 창 활성화 때는 새로 조회한다", async ({ page, browser }) => {
+  const queued = { version: 1, status: "queued", result: null, error: null, updated_at: null, can_generate: false, blocked_reason: null };
+  const reader = await open(page, browser, queued);
+  await expect(reader.getByText("API 명세를 만드는 중이에요.")).toBeVisible();
+  let reads = 0, release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await reader.route("**/api-spec", async (r) => {
+    if (!reads++) return r.fulfill({ json: queued });
+    await wait;
+    await r.fulfill({ json: completed("none") }).catch(() => {});
+  });
+  await reader.clock.install();
+  await reader.reload();
+  await expect(reader.getByText("API 명세를 만드는 중이에요.")).toBeVisible();
+  await reader.clock.runFor(2000);
+  await expect.poll(() => reads).toBe(2);
+  await reader.clock.runFor(34_000);
+  await reader.evaluate(() => fetch("/health").catch(() => {}));
+  expect(reads).toBe(2);
+  await reader.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBe(3);
+  release();
+  await expect(reader.getByText("API 변경 없음", { exact: true })).toBeVisible();
+});
+
 test("버전을 바꾼 뒤 늦게 온 명세는 표시하지 않는다", async ({ page, browser }) => {
   const reader = await open(page, browser);
   await expect(reader.getByRole("tab", { name: "API 명세" })).toBeVisible();

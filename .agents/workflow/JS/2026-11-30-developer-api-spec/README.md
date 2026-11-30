@@ -31,6 +31,7 @@
 
 - design.md: 사용자가 승인한 설계
 - agents/implementation.md: 단계별 구현·검토·검사 결과와 실행 중 결정
+- [agents/review-fixes.md](agents/review-fixes.md): PR #40 독립 리뷰의 원인·수정·검증
 - plans/: 단계별 구현 계획 3개와 공통 실행 안내
 - README.md: 작업 기록
 - agents/design-review.md: 검토 질문과 처리
