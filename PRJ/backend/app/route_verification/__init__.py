@@ -4,10 +4,11 @@ from typing import Callable
 from .model import (
     VERIFIER_VERSION, Route, RouteCheck, final_decision, match_route, normalize_path, path_variables,
 )
+from .spring_mvc import extract_spring_mvc
 
 log = logging.getLogger(__name__)
 Extractor = Callable[[dict[str, str]], list[Route]]
-EXTRACTORS: tuple[Extractor, ...] = ()
+EXTRACTORS: tuple[Extractor, ...] = (extract_spring_mvc,)
 
 
 def verify_routes(spec: dict, source_context: dict, files: dict[str, str]) -> dict[str, RouteCheck]:
