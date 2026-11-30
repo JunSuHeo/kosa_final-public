@@ -107,6 +107,8 @@ def require(c, account_id, permission):
 
 
 def request_permission(path, method):
+    if path == '/api/shared' or path.startswith('/api/shared/'):
+        return 'plans.read'
     if path.startswith('/api/projects'):
         if path.endswith('/export'):
             return 'plans.export'

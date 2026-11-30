@@ -32,3 +32,7 @@ Supabase 인증과 실제 모델 호출은 독립된 모드다. OpenRouter는 Ch
 각 지적은 원문 ID/인용·문제 설명·수정 제안·검증 기준을 포함한다. 서버가 ID와 연속 인용 문자열을 실제 대상 snapshot과 대조하며 일치하지 않으면 그 역할을 실패 처리한다. 단, 인용의 존재 검증이 지적의 정확성을 보장하지는 않는다. 실제 코드 감사나 사용자 조사 결과로 표현하지 않는다.
 
 AI 심각도는 조언이며 기존 구조 검사의 blocking/warning 및 승인 조건을 변경하지 않는다. 검토는 proposal·revision·current_version을 쓰지 않는다. 수동 수정으로 새 proposal이 생기면 이전 검토를 새 기획의 결과로 재사용하지 않는다. 현재 보고서를 자동 수정에 연결하는 기능은 포함하지 않는다.
+
+## 공유 조회 API
+
+배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다. 공유 API는 `plans.read`, 계정 역할(Supabase 모드에서 ADMINISTRATOR는 403), 실제 배정 행을 모두 확인한다. 업무 소유자도 배정이 있어야 공유로 읽는다. 응답은 허용된 필드로 새로 만들며 대화·job·message·summary·첫 설명 기반 제목은 노출하지 않는다. 계약은 `docs/spec/README.md`의 "공유 조회 API"다.

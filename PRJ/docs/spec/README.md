@@ -149,3 +149,14 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 - 미전송 입력은 생성에 암묵적으로 포함하지 않고 먼저 전송하도록 안내한다. 같은 탭에서 계정별 임시 입력과 기준 버전에 연결된 직접 편집을 복원한다. 인증 만료 시 보존하며 명시적 로그아웃 시 제거한다. 임시 보관은 서버 저장/확정과 다르다. 기존 확인본만 내보내며 자동 승인·외부 전달은 추가하지 않는다.
 
 계정 등록 재시도는 pending 계정의 loginId/이름/역할이 동일한 경우 기존 계정/인증 UID를 사용해 완료한다. 새 작업에서 요청한 비밀번호를 실제로 적용한 뒤 ready로 전환한다. ready 계정 중복 등록 및 pending 메타데이터 불일치는409이며, 오래된 미완료 작업은 새 작업을 덮어쓰지 못한다.
+
+### 공유 조회 API
+
+배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다. 모두 `plans.read`와 배정이 필요하다. Supabase 모드의 ADMINISTRATOR는 배정돼 있어도 403이며 소유 업무라는 이유만으로 허용하지 않는다. 없는·미배정·업무 없는·게시 해제된 리소스는 동일한 404다. mock 인증은 역할 검사를 생략하지만 배정은 검사한다.
+
+- `GET /api/shared/sources`: 배정된 게시 업무 `[{id,name}]`.
+- `GET /api/shared/sources/{source_id}/projects`: 업무의 모든 기획 `[{id,title,author_name,mine,status,current_version,updated_at}]`, `updated_at` 내림차순. `status`는 `draft`/`confirmed`/`preparing`.
+- `GET /api/shared/projects/{project_id}`: 위 필드와 `source_id`, `revisions[{version,created_at}]`, `draft`, `confirmed`. 읽기 전용 REPEATABLE READ.
+- `GET /api/shared/projects/{project_id}/revisions/{version}`: `{version,created_at,snapshot}`. 버전 0은 404.
+
+공개 산출물은 `prd`, `requirements`, `features`, `flow`, `screens`, `design_profile`(`evidence`는 빈 목록)이다. `idea`, `conversation_brief`, 메시지, job 값, proposal/revision `summary`, issues/diff는 반환하지 않는다. 첫 설명에서 자동 생성된 `title`은 숨기고 `prd.title` 또는 "제목 미정"을 쓴다. 구현은 `backend/app/shared_api.py`다.

@@ -128,3 +128,9 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 `github_connection.py`에서 GitHub App 사용자 승인과 저장소 목록을 처리한다. state는 등록을 시작한 H‑PlanIT 계정에 묶이고 PKCE로 코드를 교환한다. 토큰은 `008_github_connections.sql` 테이블에 암호화하며, API와 worker는 저장소 소유자 기준으로 토큰을 조회하고 갱신한다. GitHub 분석 버전 `git-text.v2`는 전체 60초 제한 없이 commit, tree, blob을 읽고 파일 수·크기 상한과 GitHub 요청별 타임아웃을 적용한다. 같은 커밋의 기존 분석 버전은 보존한다.
 
 현업 대화 프로젝트에서 초안 또는 수정안 생성 요청이 최근 사용자 메시지와 같으면 그 메시지를 다시 저장하지 않는다. 생성 작업은 기존 요청과 대화 이력을 읽어 실행한다.
+
+## 공유 조회 API
+
+- `app/shared_api.py`: `/api/shared` 라우터, `shared_source`/`shared_project`(`lock=True`는 기획 → 업무 순서로 잠금), `public_snapshot`, `public_title`. 테스트는 `tests/test_shared_projects.py`.
+- `accounts.request_permission`이 `/api/shared` 하위 모든 메서드에 `plans.read`를 요구한다. `assignable_source`는 배정 관리용이며 공유 조회에 쓰지 않는다.
+- 배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 쓰기와 작성자 API(`/api/projects`)는 소유자 전용이다.
