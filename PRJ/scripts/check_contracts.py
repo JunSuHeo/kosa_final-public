@@ -8,6 +8,7 @@ import sys
 # This script runs with PRJ/backend's locked Python environment.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
+from app.api_spec_schema import ApiSpec, ApiSpecError, validate_api_spec
 from app.main import app
 from app.role_reviews import AgentResult, ReviewError, evidence_items, validate_evidence
 from app.schema import Snapshot, validate_snapshot
@@ -22,6 +23,7 @@ def verify():
         "openapi.json": app.openapi(),
         "snapshot.schema.json": Snapshot.model_json_schema(),
         "role-review.schema.json": AgentResult.model_json_schema(),
+        "api-spec.schema.json": ApiSpec.model_json_schema(),
     }
     for name, expected in generated.items():
         if json.loads((SPEC / name).read_text()) != expected:
@@ -31,6 +33,8 @@ def verify():
     if any(issue["severity"] == "blocking" for issue in validate_snapshot(snapshot)):
         errors.append("Example snapshot has blocking validation errors.")
     validate_evidence(review, evidence_items(snapshot))
+    api_spec = ApiSpec.model_validate_json((SPEC / "example-api-spec.json").read_text()).model_dump()
+    validate_api_spec(api_spec, snapshot)
     return errors
 
 
@@ -38,13 +42,13 @@ def main():
     argparse.ArgumentParser(description=__doc__).parse_args()
     try:
         errors = verify()
-    except (OSError, ValueError, ValidationError, ReviewError) as exc:
+    except (OSError, ValueError, ValidationError, ReviewError, ApiSpecError) as exc:
         print(f"Contract check could not validate the stored files: {exc}", file=sys.stderr)
         return 1
     for error in errors:
         print(error, file=sys.stderr)
     if not errors:
-        print("3 generated contracts and 2 examples verified.")
+        print("4 generated contracts and 3 examples verified.")
     return int(bool(errors))
 
 

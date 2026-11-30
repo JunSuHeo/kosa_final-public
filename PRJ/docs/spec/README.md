@@ -50,6 +50,10 @@ job에 AI 모드·공급자·모델을 고정한다. worker는 job별 세션 adv
 JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PRD·가정·요구사항·기능·노드/간선·와이어프레임·block과 연결 ID를 포함한다. 파일 저장과 만료를 운영하는 v1 큐 계약은 폐기하고 즉시 다운로드 방식으로 변경했다.
 
 
+## API 명세 형식
+
+개발자용 API 명세의 AI 결과는 [JSON schema](api-spec.schema.json), 예시는 [fixture](example-api-spec.json)다. 서버의 경로 확인 결과와 최종 판단은 AI 결과와 분리해 저장하며 AI 결과를 바꾸지 않는다. 구현은 `backend/app/api_spec_schema.py`(형식·검증)와 `backend/app/route_verification/`(경로 확인 공통 타입, 현재 `routes.v0`는 모든 기존 API를 `unsupported_framework`로 미확인 처리)다.
+
 ## 역할별 AI 검토
 
 개발자(developer)·기획자(planner)·보안(security)·UI/UX(ux)·QA(qa)가 같은 저장된 snapshot을 독립적으로 검토한다. 생성 job과 별도 큐이며 `queued → running → completed | partial | failed`다. 각 역할은 `queued → running → completed | failed`다. 최대 세 역할을 동시에 호출한다. 일부 실패 시 완료 결과를 보존하고 실패 역할만 재시도한다. worker 재시작은 미완료 역할부터 재개한다.

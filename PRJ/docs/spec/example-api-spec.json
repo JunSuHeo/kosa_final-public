@@ -1,0 +1,49 @@
+{
+  "summary": "독서 기록 보관 결과를 조회하는 API를 새로 제안한다.",
+  "decision": "changes",
+  "decision_reason": "예시 기획의 보관 결과 조회 기능에 대응하는 기존 API 근거가 없어 새 API를 제안한다.",
+  "endpoints": [
+    {
+      "id": "api-1",
+      "action": "create",
+      "method": "GET",
+      "path": "/books/{book_id}/storage-result",
+      "current": null,
+      "title": "보관 결과 조회",
+      "description": "책의 보관 결과를 조회한다.",
+      "change_summary": "",
+      "feature_ids": [
+        "feat-storage-result"
+      ],
+      "auth": "미확인",
+      "request_fields": [
+        {
+          "location": "path",
+          "name": "book_id",
+          "type": "string",
+          "required": true,
+          "description": "책 ID"
+        }
+      ],
+      "responses": [
+        {
+          "status": 200,
+          "description": "성공",
+          "fields": [
+            {
+              "name": "result",
+              "type": "string",
+              "required": true,
+              "description": "보관 결과"
+            }
+          ]
+        }
+      ],
+      "evidence": []
+    }
+  ],
+  "assumptions": [
+    "구현 전 전체 코드에서 기존 API를 확인한다."
+  ],
+  "open_questions": []
+}
