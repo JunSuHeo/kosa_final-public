@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { accountService, type Account } from "./accounts";
 import { api } from "./api";
 import { Brand } from "./BusinessHome";
-import type { BusinessSource } from "./types";
+import type { AssignableSource } from "./types";
 export default function AssignmentSettings({
   navigation,
   accountMenu,
@@ -15,7 +15,7 @@ export default function AssignmentSettings({
   onHome: () => void;
   onError: (error: unknown) => void;
 }) {
-  const [sources, setSources] = useState<BusinessSource[]>([]);
+  const [sources, setSources] = useState<AssignableSource[]>([]);
   const [accounts, setAccounts] = useState<
     Pick<Account, "id" | "name" | "loginId" | "active">[]
   >([]);
@@ -27,12 +27,12 @@ export default function AssignmentSettings({
   useEffect(() => {
     let active = true;
     Promise.all([
-      api<BusinessSource[]>("/api/sources"),
+      api<AssignableSource[]>("/api/sources/assignable"),
       accountService.assignmentAccounts(),
     ])
       .then(([all, users]) => {
         if (active) {
-          setSources(all.filter((s) => s.can_manage && s.publication_id));
+          setSources(all);
           setAccounts(users);
         }
       })
@@ -78,7 +78,7 @@ export default function AssignmentSettings({
           <span className="eyebrow">업무 연결 준비</span>
           <h1>업무 배정</h1>
           <p>
-            본인이 게시한 업무를 계정별로 배정합니다. 배정을 해제해도 기존
+            배정할 수 있는 게시된 업무를 계정별로 배정합니다. 배정을 해제해도 기존
             문서와 확인본은 유지됩니다.
           </p>
         </div>
@@ -101,8 +101,8 @@ export default function AssignmentSettings({
           </label>
           {!sources.length && (
             <p>
-              본인이 게시한 업무가 없습니다. 업무 연결 권한이 있는 담당자가 연결
-              준비와 게시를 먼저 진행해 주세요.
+              배정할 수 있는 게시된 업무가 없습니다. 업무 연결 권한이 있는 담당자가
+              연결 준비와 게시를 먼저 진행해 주세요.
             </p>
           )}
           {notice && <p role="status">{notice}</p>}

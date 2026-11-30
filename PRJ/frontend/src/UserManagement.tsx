@@ -15,7 +15,7 @@ import {
 } from "./accounts";
 import { api, ApiError } from "./api";
 import { Brand } from "./BusinessHome";
-import type { Source } from "./types";
+import type { AssignableSource } from "./types";
 
 type Form = {
   loginId: string;
@@ -72,9 +72,11 @@ export default function UserManagement({
   const [form, setForm] = useState<Form>(blank);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sources, setSources] = useState<Source[]>([]);
+  const [sources, setSources] = useState<AssignableSource[]>([]);
   const [assignments, setAssignments] = useState<Record<string, boolean>>({});
-  const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
+  const [assignmentsFor, setAssignmentsFor] = useState<string | null>(null);
+  const assignmentsLoaded =
+    !!selected && selected !== "new" && assignmentsFor === selected.id;
   const loadAudit = useCallback(async (cursor?: string) => {
     if (auditLoadingRef.current) return;
     auditLoadingRef.current = true;
@@ -112,15 +114,14 @@ export default function UserManagement({
   useEffect(() => {
     let active = true;
     setAssignments({});
-    setAssignmentsLoaded(false);
+    setAssignmentsFor(null);
     setSources([]);
     if (!selected || selected === "new" || !can(identity, "sources.assign"))
       return;
-    api<Source[]>("/api/sources")
+    api<AssignableSource[]>("/api/sources/assignable")
       .then(async (all) => {
-        const owned = all.filter((s) => s.can_manage && s.publication_id);
         const values = await Promise.all(
-          owned.map(
+          all.map(
             async (s) =>
               [
                 s.id,
@@ -133,9 +134,9 @@ export default function UserManagement({
           ),
         );
         if (active) {
-          setSources(owned);
+          setSources(all);
           setAssignments(Object.fromEntries(values));
-          setAssignmentsLoaded(true);
+          setAssignmentsFor(selected.id);
         }
       })
       .catch(onError);
@@ -456,8 +457,8 @@ export default function UserManagement({
                         <div className="editor-section">
                           <h3>사용 가능한 업무</h3>
                           <p>
-                            본인이 게시한 업무를 배정합니다. 해제해도 기존
-                            문서와 확인본은 유지됩니다.
+                            배정할 수 있는 게시된 업무를 배정합니다. 해제해도
+                            기존 문서와 확인본은 유지됩니다.
                           </p>
                           {!assignmentsLoaded ? (
                             <p>업무 배정을 불러오는 중…</p>
@@ -472,13 +473,8 @@ export default function UserManagement({
                               >
                                 <input
                                   type="checkbox"
-                                  disabled={
-                                    busy || selected.id === identity.account.id
-                                  }
-                                  checked={
-                                    !!assignments[s.id] ||
-                                    selected.id === identity.account.id
-                                  }
+                                  disabled={busy}
+                                  checked={!!assignments[s.id]}
                                   onChange={(e) => {
                                     const assigned = e.target.checked;
                                     setAssignments((current) => ({
@@ -514,8 +510,6 @@ export default function UserManagement({
                                   <strong>{s.name}</strong>
                                   <small>
                                     {s.description || "게시된 업무"}
-                                    {selected.id === identity.account.id &&
-                                      " · 업무 소유자"}
                                   </small>
                                 </span>
                               </label>

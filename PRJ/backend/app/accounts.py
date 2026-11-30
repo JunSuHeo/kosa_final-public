@@ -24,6 +24,11 @@ def default_permission(role: str, permission: str) -> bool:
     return permission.startswith('plans.')
 
 
+def is_administrator(c, account_id: str) -> bool:
+    return bool(c.execute("SELECT 1 FROM studio_accounts WHERE id=%s AND role='ADMINISTRATOR' AND active "
+                          "AND provisioning_status='ready'", (account_id,)).fetchone())
+
+
 def seed_policy(c):
     for role in ROLES:
         for permission in PERMISSIONS:
@@ -115,7 +120,7 @@ def request_permission(path, method):
             return None
         return 'plans.edit'
     if path.startswith('/api/sources'):
-        if '/assignments' in path:
+        if '/assignments' in path or path == '/api/sources/assignable':
             return 'sources.assign'
         if path == '/api/sources' and method == 'GET':
             return None

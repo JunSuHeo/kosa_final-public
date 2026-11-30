@@ -133,7 +133,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 `studio_source_assignments(source_id,account_id)`는 서버 관계다. GET 업무 목록은 소유 업무와 배정받은 게시 업무를 합친다. 배정자는 이름·설명·게시 ID/스냅샷·게시 시각·모델 정보만 받으며, 저장소 경로와 분석 상세는 업무 소유자에게만 제공한다. `can_manage`는 소유 여부이고 역할 권한과 별도로 판단한다.
 
-배정 조회/변경은 `GET /api/sources/{id}/assignments`, `PUT/DELETE /api/sources/{id}/assignments/{account_id}`다. 인증 actor는 토큰에서만 얻고 서버에서 업무 소유권을 검사한다. 게시 업무만 배정한다. 프로젝트 생성은 소유자 또는 배정자를 검사하고 프로젝트 owner는 항상 인증 actor다. 다른 사람의 기획에 대한 관리자 예외는 없다.
+배정 조회/변경은 `GET /api/sources/{id}/assignments`, `PUT/DELETE /api/sources/{id}/assignments/{account_id}`다. 인증 actor는 토큰에서만 얻는다. 업무 소유자는 본인 업무를, 실제 인증(Supabase) 모드의 ADMINISTRATOR는 게시된 모든 업무를 배정한다(저장소 경로·분석 상세는 받지 않는다). 그 외에는 동일한 404다. `GET /api/sources/assignable`은 `sources.assign` 권한이 필요하며 ADMINISTRATOR에게는 게시된 모든 업무를, 나머지에게는 본인의 게시 업무를 `[{id,name,description,published_at}]`로 반환한다. 게시 업무만 배정한다. 프로젝트 생성은 소유자 또는 배정자를 검사하고 프로젝트 owner는 항상 인증 actor다. 다른 사람의 기획에 대한 관리자 예외는 없다(배정 관리는 기획 열람과 별개다).
 
 새 AI 요청·질문 답변 재개·역할 검토 시작/재시도는 source row를 잠그고 배정을 재검사한다. 배정 해제와 새 작업 시작은 같은 잠금으로 직렬화하며 이미 시작한 작업은 고정된 기준으로 완료할 수 있다. 동일 실행 ID의 재요청은 새 작업을 만들지 않는다. 배정 해제 뒤에도 본인 프로젝트·revision·확인본 내보내기는 유지한다. 프로젝트 묶음의 `source_access`로 화면에도 상태를 안내한다.
 

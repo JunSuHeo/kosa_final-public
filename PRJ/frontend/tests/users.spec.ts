@@ -336,9 +336,79 @@ test("업무 권한을 위임받은 역할은 본인 게시 업무만 배정하�
   await user.getByLabel("배정할 업무",{exact:true}).selectOption(source.id);
   await user.getByRole("checkbox",{name:"user2 업무 배정",exact:true}).check();
   await expect(user.getByRole("status")).toContainText("user2 계정의 업무 배정을 추가");
-  expect((await request.get(`/api/sources/${source.id}/assignments`,{headers})).status()).toBe(404);
-  await page.getByLabel("USER1 업무 배정",{exact:true}).uncheck();
+  expect((await request.get(`/api/sources/${source.id}/assignments`,{headers})).status()).toBe(200);  await page.getByLabel("USER1 업무 배정",{exact:true}).uncheck();
   await expect(user).toHaveURL(/\/$/);
   await expect(user.getByRole("heading",{name:"업무 배정",exact:true})).toHaveCount(0);
   await user.goto("/?view=accounts"); await expect(user).toHaveURL(/\/$/);
+});
+
+test("소유자의 실제 배정 상태를 표시하고 변경한다", async ({ page }) => {
+  const source = await businessSource(page.request);
+  await login(page);
+  await menu(page, "계정 관리");
+  const detail = await manage(page, "admin");
+  const assignment = detail.locator(
+    `[data-source-id="${source.id}"] input[type="checkbox"]`,
+  );
+  await expect(assignment).toBeVisible();
+  await expect(assignment).toBeEnabled();
+  await expect(assignment).not.toBeChecked();
+  await assignment.check();
+  await expect(page.getByRole("status")).toContainText("업무를 배정했습니다");
+  await page.reload();
+  await manage(page, "admin");
+  await expect(assignment).toBeChecked();
+  await expect(assignment).toBeEnabled();
+  await assignment.uncheck();
+  await expect(page.getByRole("status")).toContainText("업무를 해제했습니다");
+  await page.reload();
+  await manage(page, "admin");
+  await expect(assignment).not.toBeChecked();
+});
+
+test("다른 계정을 선택하면 응답 전까지 이전 계정의 배정을 표시하지 않는다", async ({
+  page,
+}) => {
+  const source = await businessSource(page.request);
+  await login(page);
+  await menu(page, "계정 관리");
+  let detail = await manage(page, "user1");
+  const assignment = detail.locator(
+    `[data-source-id="${source.id}"] input[type="checkbox"]`,
+  );
+  await assignment.check();
+  await expect(page.getByRole("status")).toContainText("업무를 배정했습니다");
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __seen: string[] }).__seen = seen;
+    new MutationObserver(() => {
+      const heading = [...document.querySelectorAll("h2")].find((h) =>
+        /^user\d 계정$/.test(h.textContent ?? ""),
+      );
+      const box = document.querySelector<HTMLInputElement>(
+        "[data-source-id] input[type=checkbox]",
+      );
+      if (heading && box) seen.push(`${heading.textContent}:${box.checked}`);
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    });
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/sources/*/assignments", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  detail = await manage(page, "user2");
+  await expect(detail.getByText("업무 배정을 불러오는 중")).toBeVisible();
+  await expect(assignment).toHaveCount(0);
+  release();
+  await expect(assignment).toBeVisible();
+  await expect(assignment).not.toBeChecked();
+  const seen = await page.evaluate(
+    () => (window as unknown as { __seen: string[] }).__seen,
+  );
+  expect(seen).not.toContain("user2 계정:true");
 });

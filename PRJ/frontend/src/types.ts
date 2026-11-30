@@ -266,6 +266,12 @@ export type BusinessSource = Pick<
   | "published_model"
   | "published_at"
 >;
+export type AssignableSource = {
+  id: string;
+  name: string;
+  description: string;
+  published_at: string;
+};
 export type SourcePreview = {
   context: SourceContext;
   model: { provider: string; model: string } | null;
