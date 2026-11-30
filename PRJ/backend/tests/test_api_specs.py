@@ -469,14 +469,16 @@ def test_unstorable_usage_with_result_save_failure_fails_once(client, repos, mon
     assert row["attempts"][0]["usage"] == {"tokens": {"total_tokens": 7}} and row["attempts"][0]["status"] == "failed"
 
 
-def test_fallback_keeps_earlier_attempts_and_full_usage(client, repos, monkeypatch):
+def test_fallback_keeps_earlier_attempts_and_minimal_usage(client, repos, monkeypatch):
     pid, _ = approved(client, repos)
     with connect() as c:
         c.execute("UPDATE studio_api_specs SET status='running',attempts='[{\"status\":\"completed\",\"note\":\"keep\"},{\"status\":\"running\"}]' WHERE project_id=%s", (pid,))
     fail_save_once(monkeypatch)
     calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), FULL_USAGE)
     assert len(calls) == 1 and [a["status"] for a in row["attempts"]] == ["completed", "interrupted", "failed"]
-    assert row["attempts"][0]["note"] == "keep" and row["attempts"][2]["usage"] == FULL_USAGE
+    assert row["attempts"][0]["note"] == "keep"
+    assert row["attempts"][2]["usage"] == {"tokens": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost": 0.0012}}
+    assert row["error"] == api_specs.SAVE_ERROR and row["attempts"][2]["error"] == api_specs.SAVE_ERROR
 
 
 def test_lone_surrogate_in_output_is_rejected(client, repos, monkeypatch):
@@ -508,3 +510,25 @@ def test_storable_usage_never_raises():
     assert api_specs._storable_usage(cyclic) == {"tokens": {"total_tokens": 7}}
     assert api_specs._storable_usage(deep) == {"tokens": {"total_tokens": 7}}
     assert api_specs._storable_usage(FULL_USAGE) == FULL_USAGE
+
+
+@pytest.mark.parametrize("rejects,expected", [
+    (lambda usage: bool(usage) and "response_id" in usage, {"tokens": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15, "cost": 0.0012}}),
+    (lambda usage: bool(usage), None),
+])
+def test_fallback_never_reuses_usage_that_just_failed(client, repos, monkeypatch, rejects, expected):
+    pid, _ = approved(client, repos)
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='running',attempts='[{\"status\":\"completed\",\"note\":\"keep\"},{\"status\":\"running\"}]' WHERE project_id=%s", (pid,))
+    real = api_specs._save
+    def save(project_id, version, status, result, error, attempts):
+        if rejects(attempts[-1].get("usage")):
+            raise psycopg.errors.UntranslatableCharacter("test")
+        return real(project_id, version, status, result, error, attempts)
+    monkeypatch.setattr(api_specs, "_save", save)
+    calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), FULL_USAGE)
+    assert len(calls) == 1 and row["status"] == "failed" and row["result"] is None and row["error"] == api_specs.SAVE_ERROR
+    assert [a["status"] for a in row["attempts"]] == ["completed", "interrupted", "failed"] and row["attempts"][0]["note"] == "keep"
+    last = row["attempts"][2]
+    assert last["usage"] == expected and last["error"] == api_specs.SAVE_ERROR and "response_id" not in str(last)
+    assert (last["provider"], last["model"], last["ai_mode"], last["prompt_version"]) == (row["provider"], row["model"], row["ai_mode"], row["prompt_version"])

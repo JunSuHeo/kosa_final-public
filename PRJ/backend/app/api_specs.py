@@ -123,6 +123,10 @@ def _storable_usage(usage):
     """Keep provider usage whole when jsonb can store it; otherwise only its finite numeric token counts."""
     if usage is None or _jsonb_safe(usage):
         return usage
+    return _minimal_usage(usage)
+
+
+def _minimal_usage(usage):
     tokens = usage.get("tokens") if isinstance(usage, dict) else None
     if not isinstance(tokens, dict):
         return {"tokens": {}}
@@ -216,8 +220,13 @@ def _process(project_id, version):
     except psycopg.DataError:
         # Deterministic: this output can never be stored. Fail it instead of regenerating forever.
         log.warning("api_spec_save_failed project=%s version=%s type=DataError", project_id, version)
-        attempts[-1].update(status="failed", error=SAVE_ERROR)
-        _save(project_id, version, "failed", None, SAVE_ERROR, attempts)
+        # Rebuild the attempt from pinned row values and timestamps only; never reuse the usage that just failed.
+        keep = {k: attempts[-1][k] for k in ("provider", "model", "ai_mode", "prompt_version", "started_at")}
+        keep.update(status="failed", error=SAVE_ERROR, finished_at=_now())
+        try:
+            _save(project_id, version, "failed", None, SAVE_ERROR, [*attempts[:-1], {**keep, "usage": _minimal_usage(usage)}])
+        except psycopg.DataError:
+            _save(project_id, version, "failed", None, SAVE_ERROR, [*attempts[:-1], {**keep, "usage": None}])
 
 
 def _save(project_id, version, status, result, error, attempts):
