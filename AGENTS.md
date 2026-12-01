@@ -102,6 +102,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 8. 완료와 검증
 
+- `main`으로 PR이나 브랜치 병합을 완료하면 현재 작업 공간에서 로컬 `main`으로 전환하고 `git pull --ff-only`로 원격 변경을 반영한 뒤 상태를 확인한다. 전환이나 pull이 미커밋 변경과 충돌하거나, 다른 worktree가 `main`을 사용하거나, fast-forward가 불가능하면 기존 작업을 보존하고 원인을 보고한다. 임의로 변경을 폐기하거나 stash하지 않는다.
 - 요청에 맞는 완료 조건을 먼저 정하고 변경 규모에 맞는 검증을 수행한다. 문서만 바꾼 작업은 링크·경로·명령 전제·기존 지침 보존 여부를 확인한다.
 - 서비스 코드 변경은 해당 영역 문서와 PRJ/README.md의 검증 명령을 따른다. 실제 서비스 DB를 테스트에 연결하지 않는다.
 - 기록과 완료 보고는 실제 실행·mock/live·정적 확인·미실행·미확인 항목을 구분한다. 실행하지 않은 예시를 통과했다고 쓰지 않는다.
