@@ -8,6 +8,8 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [저장소 지식 인덱스](2026-12-01-source-knowledge/README.md)
+
 - [병합 후 로컬 main 갱신 규칙](2026-12-01-post-merge-main/README.md)
 - [공용 Superpowers 스킬 제거](2026-12-01-remove-superpowers/README.md)
 - [업무 연결에서 GitHub 인증](2026-11-25-github-source-connection/README.md)

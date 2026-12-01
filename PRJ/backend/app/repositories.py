@@ -14,12 +14,14 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 import httpx
+from psycopg import Error as DatabaseError
 
 from psycopg.types.json import Jsonb
 
 from .config import settings
 from .db import connect
 from .github_connection import connected_token
+from . import source_knowledge
 
 LOCAL_ANALYSIS_VERSION = "git-text.v1"
 GITHUB_ANALYSIS_VERSION = "git-text.v2"
@@ -176,7 +178,10 @@ def resolve(source):
 
 
 def analysis_version(source):
-    return GITHUB_ANALYSIS_VERSION if source["kind"] == "github" else LOCAL_ANALYSIS_VERSION
+    version = GITHUB_ANALYSIS_VERSION if source["kind"] == "github" else LOCAL_ANALYSIS_VERSION
+    if settings().source_gortex_binary:
+        return version + ".knowledge-v1"
+    return version
 
 
 def schedule(c, source, sha, dirty):
@@ -370,6 +375,44 @@ def analyze(source, snapshot):
                             tree_truncated=tree.get("truncated", False))
 
 
+def source_history(source, sha, files):
+    deadline = time.monotonic() + 25
+    if source["kind"] == "local":
+        path = local_path(source["repository"])
+        local_gitdir(path, deadline)
+        commits = git(["log", "-n", "20", "--format=%H", sha, "--"],
+                      directory=path, deadline=deadline).decode().splitlines()
+        items = []
+        for commit_sha in commits:
+            if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+                continue
+            message = git(["show", "-s", "--format=%B", commit_sha, "--"], directory=path,
+                          deadline=deadline, limit=32_000).decode("utf-8", errors="replace")
+            changed = git(["diff-tree", "--root", "-m", "--no-renames", "--no-commit-id", "--name-only",
+                           "-r", "-z", commit_sha, "--"], directory=path, deadline=deadline,
+                          limit=256_000).decode("utf-8", errors="replace").split("\0")
+            items.append((commit_sha, message, changed))
+        return history_documents(items, files)
+    with github_repository(source, f"commits?sha={quote(sha, safe='')}&per_page=10", deadline=deadline) as (client, commits):
+        items = []
+        for entry in commits:
+            commit_sha = entry["sha"]
+            if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+                continue
+            commit = github_get(client, f"commits/{commit_sha}?per_page=100", deadline=deadline, limit=1_000_000)
+            items.append((commit_sha, commit["commit"]["message"], [f["filename"] for f in commit["files"]]))
+        return history_documents(items, files)
+
+
+def history_documents(items, files):
+    history = []
+    for sha, message, paths in items:
+        scope = list(dict.fromkeys(path for path in paths if path in files))
+        if scope and re.fullmatch(r"[0-9a-f]{40}", sha) and message.strip() and not SECRET.search(message):
+            history.append({"sha": sha, "paths": scope, "message": message.replace("\0", "").strip()[:3000]})
+    return history
+
+
 def process_analysis(snapshot_id):
     with connect() as lease:
         lease.autocommit = True
@@ -391,14 +434,42 @@ def process_analysis(snapshot_id):
             lease.execute("UPDATE studio_code_snapshots SET status='failed',error=%s WHERE id=%s",
                           (str(error) if isinstance(error, RepositoryError) else "저장소를 읽을 수 없습니다.", snapshot_id))
         else:
+            if settings().source_gortex_binary:
+                stage = "graph"
+                try:
+                    graph = source_knowledge.build_graph(result["files"], settings().source_gortex_binary)
+                    try:
+                        history = source_history(source, snapshot["commit_sha"], result["files"])
+                    except (RepositoryError, OSError, KeyError, TypeError, ValueError):
+                        history = []
+                        result["knowledge_history"] = "unavailable"
+                    stage = "embedding_or_storage"
+                    with lease.transaction():
+                        source_knowledge.save(lease, snapshot_id, graph, result["files"], history)
+                        result["knowledge_status"] = "ready"
+                        result["knowledge_history_count"] = len(history)
+                        lease.execute("UPDATE studio_code_snapshots SET status='ready',analysis=%s WHERE id=%s",
+                                      (Jsonb(result), snapshot_id))
+                    return
+                except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, subprocess.SubprocessError,
+                        OSError, KeyError, TypeError, ValueError, source_knowledge.ElementTree.ParseError):
+                    result["knowledge_status"] = "failed"
+                    result["knowledge_failure_stage"] = stage
             lease.execute("UPDATE studio_code_snapshots SET status='ready',analysis=%s WHERE id=%s",
                           (Jsonb(result), snapshot_id))
 
 
-def planning_context(source, snapshot, request):
+def planning_context(source, snapshot, request, c=None, *, include_history=False):
     """Select bounded evidence deterministically; commit content never executes."""
     analysis = snapshot["analysis"]
     words = {word.casefold() for word in re.findall(r"[\w]+", request) if len(word) >= 2}
+    related = {}
+    if c is not None and settings().source_embedding_url and analysis.get("knowledge_status") == "ready":
+        try:
+            _, paths = source_knowledge.search(c, snapshot["id"], request, include_history=include_history)
+            related = {path: 8 - i // 2 for i, path in enumerate(paths)}
+        except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
+            pass
     ranked = []
     for entry in analysis["manifest"]:
         path = entry["path"]
@@ -410,6 +481,7 @@ def planning_context(source, snapshot, request):
             if not quote.strip() or len(quote.encode()) > 3000 or SECRET.search(quote):
                 continue
             score = path_score * 4 + sum(word in quote.casefold() for word in words)
+            score += related.get(path, 0)
             if rule and offset == 0:
                 score += 100
             ranked.append((-score, offset, path, quote, entry["sha256"]))

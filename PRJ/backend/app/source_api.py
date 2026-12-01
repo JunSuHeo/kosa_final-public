@@ -2,10 +2,13 @@ from pathlib import PurePosixPath
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from psycopg import Error as DatabaseError
 from pydantic import Field
 from psycopg.types.json import Jsonb
 
+from . import source_knowledge
 from .auth import current_user
 from .config import settings
 from .db import connect
@@ -75,7 +78,7 @@ def ready_basis(c, source_id, snapshot_id, owner, idea):
     snapshot = code_snapshot(c, source_id, snapshot_id)
     if snapshot["status"] != "ready":
         raise HTTPException(409, "코드 분석이 준비된 후 기획을 시작해 주세요.")
-    return planning_context(source, snapshot, idea)
+    return planning_context(source, snapshot, idea, c, include_history=True)
 
 
 def source_fingerprint(context, consent, idea):
@@ -155,7 +158,7 @@ def published_basis(c, source_id, publication_id, owner, idea):
     if publication["consent"] != model_consent():
         raise HTTPException(409, "AI 연결 설정이 변경되었습니다. 업무 연결 설정에서 다시 게시해 주세요.")
     snapshot = code_snapshot(c, source_id, publication["snapshot_id"])
-    return planning_context(source, snapshot, idea), publication
+    return planning_context(source, snapshot, idea, c), publication
 
 
 @router.get("")
@@ -163,6 +166,7 @@ def list_sources(owner: User):
     with connect() as c:
         rows = c.execute(
                 "SELECT s.*, cs.commit_sha, cs.analysis_version, cs.status, cs.error, "
+                "cs.analysis->>'knowledge_status' AS knowledge_status, "
                 "pub.snapshot_id AS published_snapshot_id, pub.design_profile, pub.consent AS published_model, pub.created_at AS published_at "
                 "FROM studio_sources s LEFT JOIN studio_code_snapshots cs ON cs.id=s.current_snapshot_id "
                 "LEFT JOIN studio_source_publications pub ON pub.id=s.publication_id "
@@ -335,6 +339,22 @@ def preview(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owner: User):
         context = ready_basis(c, source_id, snapshot_id, owner, inp.idea.strip())
     consent = model_consent()
     return {"context": context, "model": consent, "fingerprint": source_fingerprint(context, consent, inp.idea.strip())}
+
+
+@router.post("/{source_id}/snapshots/{snapshot_id}/knowledge/search")
+def search_knowledge(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owner: User):
+    with connect() as c:
+        owned_source(c, source_id, owner)
+        snapshot = code_snapshot(c, source_id, snapshot_id)
+        if not (snapshot["analysis"] or {}).get("knowledge_status") == "ready":
+            raise HTTPException(409, "저장소 지식 인덱스가 준비되지 않았습니다.")
+        if not settings().source_embedding_url:
+            raise HTTPException(503, "저장소 지식 검색이 비활성화되어 있습니다.")
+        try:
+            hits, paths = source_knowledge.search(c, snapshot_id, inp.idea.strip(), include_history=True)
+        except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
+            raise HTTPException(503, "저장소 지식 검색을 완료할 수 없습니다.") from None
+    return {"snapshot_id": snapshot_id, "commit_sha": snapshot["commit_sha"], "hits": hits, "related_paths": paths}
 
 
 @router.post("/{source_id}/snapshots/{snapshot_id}/retry")

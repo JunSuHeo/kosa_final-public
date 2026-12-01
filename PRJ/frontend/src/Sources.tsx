@@ -118,6 +118,8 @@ export function SourcePicker({
           <div>{selected.repository} · {selected.ref} {selected.commit_sha && <code>{selected.commit_sha}</code>}</div>
           {selected.description && <p>{selected.description}</p>}
           {selected.working_tree_dirty && <p>미커밋 변경 감지. 기준 커밋의 내용만 분석합니다.</p>}
+          {selected.knowledge_status === "ready" && <p>코드 그래프와 지식 검색 준비 완료</p>}
+          {selected.knowledge_status === "failed" && <p>지식 인덱스 생성에 실패했습니다. 코드 분석 결과는 사용할 수 있습니다.</p>}
           {(selected.last_error || selected.error) && <p role="alert">{selected.last_error || selected.error}</p>}
           <div className="source-actions">
             <button className="secondary" disabled={working} onClick={() => run(async () => {

@@ -310,6 +310,7 @@ export type SourceContext = {
   evidence: CodeEvidence[];
 };
 export type Source = {
+  knowledge_status?: "ready" | "failed" | null;
   can_manage?: boolean;
   published_at?: string;
   id: string;
