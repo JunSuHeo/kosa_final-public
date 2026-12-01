@@ -122,21 +122,6 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 | [web-design-guidelines](.agents/skills/web-design-guidelines/SKILL.md) | 웹 화면의 접근성·UX 구현을 리뷰할 때 |
 | [supabase-postgres-best-practices](.agents/skills/supabase-postgres-best-practices/SKILL.md) | PostgreSQL 쿼리·마이그레이션·RLS·풀링을 변경하거나 진단할 때 |
 | [playwright](.agents/skills/playwright/SKILL.md) | 브라우저에서 UI 문제를 재현하고 스크린샷·트레이스를 확인할 때 |
-| [using-superpowers](.agents/skills/superpowers/using-superpowers/SKILL.md) | 대화 시작 시 적용할 스킬과 사용 순서를 확인할 때 |
-| [brainstorming](.agents/skills/superpowers/brainstorming/SKILL.md) | 새 기능이나 동작을 설계할 때 |
-| [writing-plans](.agents/skills/superpowers/writing-plans/SKILL.md) | 요구사항을 여러 단계의 구현 계획으로 정리할 때 |
-| [using-git-worktrees](.agents/skills/superpowers/using-git-worktrees/SKILL.md) | 현재 작업 공간에서 분리해 기능을 개발할 때 |
-| [executing-plans](.agents/skills/superpowers/executing-plans/SKILL.md) | 현재 세션에서 구현 계획을 직접 실행할 때 |
-| [dispatching-parallel-agents](.agents/skills/superpowers/dispatching-parallel-agents/SKILL.md) | 병렬 위임이 허용되고 서로 독립적인 작업이 여럿일 때 |
-| [subagent-driven-development](.agents/skills/superpowers/subagent-driven-development/SKILL.md) | 위임이 허용된 세션에서 구현 계획의 독립 작업을 맡길 때 |
-| [test-driven-development](.agents/skills/superpowers/test-driven-development/SKILL.md) | 기능이나 버그 수정의 구현 코드를 쓰기 전에 |
-| [systematic-debugging](.agents/skills/superpowers/systematic-debugging/SKILL.md) | 버그, 테스트 실패, 예상 밖 동작의 원인을 조사할 때 |
-| [requesting-code-review](.agents/skills/superpowers/requesting-code-review/SKILL.md) | 주요 변경을 마쳤거나 병합 전 리뷰를 요청할 때 |
-| [receiving-code-review](.agents/skills/superpowers/receiving-code-review/SKILL.md) | 리뷰 피드백을 검토하고 반영할 때 |
-| [verification-before-completion](.agents/skills/superpowers/verification-before-completion/SKILL.md) | 완료나 테스트 통과를 보고하기 전에 |
-| [finishing-a-development-branch](.agents/skills/superpowers/finishing-a-development-branch/SKILL.md) | 구현·검증을 마친 브랜치의 통합 방법을 정할 때 |
-| [writing-skills](.agents/skills/superpowers/writing-skills/SKILL.md) | 스킬을 작성·수정하거나 배포 전 동작을 검증할 때 |
-| [diagnosing-superpowers](.agents/skills/superpowers/diagnosing-superpowers/SKILL.md) | Superpowers 세션에서 발생한 문제의 원인을 조사할 때 |
 
 - `studio-pr-check`의 판단이나 보고 방식이 바뀌면 [회귀 평가](.agents/evals/studio-pr-check/README.md)를 확인한다. 반복 실수는 [팀 검토 절차](.agents/workflow/README.md#반복된-문제-반영)에 따라 지침이나 스킬에 반영한다.
 - 스킬을 적용해도 사용자 요청 범위·기존 승인·도구 권한은 달라지지 않는다. GitHub 연결·개인 설정은 각 팀원이 준비한다.
