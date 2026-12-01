@@ -126,7 +126,7 @@ export function SourcePicker({
               await api(`/api/sources/${selected.id}/analyze`, {});
               await refresh();
             })}>{selected.current_snapshot_id ? "최신 커밋 확인" : "코드 분석 시작"}</button>
-            {selected.status === "failed" && selected.current_snapshot_id && (
+            {(selected.status === "failed" || selected.knowledge_status === "failed") && selected.current_snapshot_id && (
               <button className="secondary" disabled={working} onClick={() => run(async () => {
                 await api(`/api/sources/${selected.id}/snapshots/${selected.current_snapshot_id}/retry`, {});
                 await refresh();

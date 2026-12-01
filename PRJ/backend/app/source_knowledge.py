@@ -174,7 +174,7 @@ def save(c, snapshot_id, graph, files, history):
         )
 
 
-def search(c, snapshot_id, question, *, include_history=False):
+def search(c, snapshot_id, question):
     with vector_query(c):
         index = c.execute(
             "SELECT graph, embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
@@ -186,19 +186,23 @@ def search(c, snapshot_id, question, *, include_history=False):
         # Filter by the already authorized snapshot before comparing vectors.
         hits = c.execute(
             "SELECT kind, source_ref, paths, body FROM studio_source_knowledge_documents "
-            "WHERE snapshot_id=%s AND (%s OR kind='source') "
+            "WHERE snapshot_id=%s "
             "ORDER BY embedding <=> %s::vector, ordinal LIMIT %s",
-            (snapshot_id, include_history, vector, MAX_HITS),
+            (snapshot_id, vector, MAX_HITS),
         ).fetchall()
-    graph = index["graph"]
-    paths = dict.fromkeys(path for hit in hits for path in hit["paths"])
+    paths = list(dict.fromkeys(path for hit in hits for path in hit["paths"]))
+    return hits, related_paths(index["graph"], paths)
+
+
+def related_paths(graph, paths):
+    seeds = set(paths)
     related = {}
     for start, end, kind in graph["edges"]:
         if kind == "defines":
             continue
         left, right = graph["nodes"][start]["path"], graph["nodes"][end]["path"]
-        if left in paths and right not in paths:
+        if left in seeds and right not in seeds:
             related[right] = None
-        if right in paths and left not in paths:
+        if right in seeds and left not in seeds:
             related[left] = None
-    return hits, list(dict.fromkeys([*paths, *related]))[:16]
+    return [*paths, *related][:16]

@@ -69,3 +69,18 @@ def test_knowledge_index_is_commit_scoped_and_owner_only(client, repos, monkeypa
     assert client.post(new_url + "/preview", json={"idea": "approval"}).status_code == 200
     assert client.post(new_url + "/knowledge/search", json={"idea": "approval"}).status_code == 409
     assert client.post(url, json={"idea": "approval"}).json() == result
+    retry = client.post(new_url + "/retry", json={})
+    assert retry.status_code == 200
+    retry_id = retry.json()["id"]
+    assert retry_id != after["id"] and queue(client, source)["id"] == retry_id
+    monkeypatch.setattr(config, "source_gortex_binary", os.environ["STUDIO_TEST_GORTEX"])
+    repositories.process_analysis(retry_id)
+    retry_url = detail_url.replace(before["id"], retry_id)
+    assert client.get(retry_url).json()["analysis"]["knowledge_status"] == "ready"
+    assert client.get(new_url).json()["analysis"]["knowledge_status"] == "failed"
+
+    def offline(*args, **kwargs):
+        pytest.fail("Planning preview must not call an embedding model")
+
+    monkeypatch.setattr(source_knowledge, "embed", offline)
+    assert client.post(retry_url + "/preview", json={"idea": "approval"}).status_code == 200

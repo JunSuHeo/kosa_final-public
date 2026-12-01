@@ -12,7 +12,7 @@ from . import source_knowledge
 from .auth import current_user
 from .config import settings
 from .db import connect
-from .repositories import RepositoryError, github_url, local_path, planning_context, resolve, schedule
+from .repositories import RepositoryError, analysis_version, github_url, local_path, planning_context, resolve, schedule
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
 from .design import extract_design
@@ -78,7 +78,7 @@ def ready_basis(c, source_id, snapshot_id, owner, idea):
     snapshot = code_snapshot(c, source_id, snapshot_id)
     if snapshot["status"] != "ready":
         raise HTTPException(409, "코드 분석이 준비된 후 기획을 시작해 주세요.")
-    return planning_context(source, snapshot, idea, c, include_history=True)
+    return planning_context(source, snapshot, idea, c)
 
 
 def source_fingerprint(context, consent, idea):
@@ -351,7 +351,7 @@ def search_knowledge(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owne
         if not settings().source_embedding_url:
             raise HTTPException(503, "저장소 지식 검색이 비활성화되어 있습니다.")
         try:
-            hits, paths = source_knowledge.search(c, snapshot_id, inp.idea.strip(), include_history=True)
+            hits, paths = source_knowledge.search(c, snapshot_id, inp.idea.strip())
         except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
             raise HTTPException(503, "저장소 지식 검색을 완료할 수 없습니다.") from None
     return {"snapshot_id": snapshot_id, "commit_sha": snapshot["commit_sha"], "hits": hits, "related_paths": paths}
@@ -360,8 +360,20 @@ def search_knowledge(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owne
 @router.post("/{source_id}/snapshots/{snapshot_id}/retry")
 def retry_analysis(source_id: UUID, snapshot_id: UUID, owner: User):
     with connect() as c:
-        owned_source(c, source_id, owner)
-        code_snapshot(c, source_id, snapshot_id)
+        source = owned_source(c, source_id, owner, lock=True)
+        snapshot = code_snapshot(c, source_id, snapshot_id)
+        if (source["current_snapshot_id"] == snapshot_id and snapshot["status"] == "ready"
+                and (snapshot["analysis"] or {}).get("knowledge_status") == "failed"
+                and settings().source_gortex_binary):
+            result = c.execute(
+                "INSERT INTO studio_code_snapshots(id,source_id,commit_sha,analysis_version,dirty,status) "
+                "VALUES (%s,%s,%s,%s,%s,'queued') RETURNING id,status",
+                (uuid4(), source_id, snapshot["commit_sha"], f"{analysis_version(source)}.retry-{uuid4().hex}",
+                 snapshot["dirty"]),
+            ).fetchone()
+            c.execute("UPDATE studio_sources SET current_snapshot_id=%s,last_error=NULL WHERE id=%s",
+                      (result["id"], source_id))
+            return result
         result = c.execute(
             "UPDATE studio_code_snapshots SET status='queued',error=NULL WHERE id=%s AND status='failed' RETURNING id,status",
             (snapshot_id,),
