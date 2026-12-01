@@ -73,8 +73,9 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 - `POST /api/sources`는 이름, 설명, 로컬 상대 경로 또는 GitHub URL, 브랜치, 선택적인 분석 우선 경로를 받는다. `GET /api/sources`는 로그인 사용자의 등록 목록과 최근 확인 상태를 반환한다.
 - `GET /api/sources/github`는 GitHub App 설정과 현재 H‑PlanIT 계정의 연결 상태를 반환한다. `POST /api/sources/github/start`는 10분 동안 유효한 일회성 OAuth 요청을 생성하고, `POST /api/sources/github/complete`는 동일 계정의 state와 PKCE를 확인하고 코드를 교환한다. `GET /api/sources/github/repositories`는 GitHub App 및 연결 계정이 읽을 수 있는 저장소의 이름·기본 브랜치·공개 여부를 반환한다. 네 경로 모두 `sources.manage` 권한을 검사한다. GitHub 토큰은 서버에 암호화해 보관한다.
 - `POST /api/sources/{source_id}/analyze`는 현재 참조를 commit SHA로 확인하고 `source_id/commit_sha/analysis_version` 당 하나의 분석을 예약한다. 커밋 확인 실패는 기준 프로젝트의 오류로 기록한다.
-- `GET /api/sources/{source_id}/snapshots/{snapshot_id}`는 상태·제외 사유·읽은 파일의 경로와 SHA-256을 반환한다. `POST .../retry`는 같은 커밋의 실패 분석만 재개한다. 준비된 분석은 DB에서 수정할 수 없다.
+- `GET /api/sources/{source_id}/snapshots/{snapshot_id}`는 상태·제외 사유·읽은 파일의 경로와 SHA-256을 반환한다. `POST .../retry`는 같은 커밋의 실패 분석만 재개한다. 준비된 분석은 DB에서 수정할 수 없다. 최신 분석의 지식 인덱스만 실패한 경우 재시도는 같은 커밋의 새 분석 스냅샷을 만든다.
 - `POST .../preview`는 `{idea}`로 모델에 전달할 발췌, 공급자·모델, 확인 fingerprint를 계산한다. 이 요청에서 모델을 호출하지 않는다.
+- 선택 기능을 켜면 스냅샷 분석 결과에 `knowledge_status` (`ready` 또는 `failed`)가 나타난다. 업무 소유자는 `POST /api/sources/{source_id}/snapshots/{snapshot_id}/knowledge/search`에 `{"idea":"검색할 질문"}`을 보내 코드 발췌 후보·커밋 메시지와 출처, 관련 경로를 조회할 수 있다. 인덱스 준비 전에는 409, 검색 서비스 장애에는 503을 반환한다.
 - `POST /api/projects`에 `source_id`와 `code_snapshot_id`를 함께 보내면 기존 프로젝트 기획이 된다. live에서는 동일 요청·스냅샷·모델의 `code_consent`가 필요하다. `forked_from`은 같은 기준 프로젝트의 다른 스냅샷에 새 작업을 연결한다. 두 참조를 생략하면 신규 서비스 기획으로 처리한다.
 - 소유권과 준비 상태를 서버에서 검사하고, 기준을 revision 0·생성 job과 한 트랜잭션으로 저장한다. `GET /api/projects?source_id=...`로 기준 프로젝트별 작업을 조회한다. 프로젝트의 기준 참조를 바꾸는 API는 제공하지 않는다.
 - 기존 프로젝트의 생성에는 `implementation` 단계가 추가된다. 질문·수정·보정·역할 검토는 같은 기준의 고정 발췌를 받는다. 수정안의 근거 원문, 줄 범위, 경로, 내용 해시를 확정본의 서버 발급 기준과 대조한다. 구현 작업의 기존 대상 및 요구사항·근거·수용 기준 ID를 연결 검사한다.

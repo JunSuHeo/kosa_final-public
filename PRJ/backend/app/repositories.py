@@ -14,12 +14,14 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 import httpx
+from psycopg import Error as DatabaseError
 
 from psycopg.types.json import Jsonb
 
 from .config import settings
 from .db import connect
 from .github_connection import connected_token
+from . import source_knowledge
 
 LOCAL_ANALYSIS_VERSION = "git-text.v1"
 GITHUB_ANALYSIS_VERSION = "git-text.v2"
@@ -65,7 +67,7 @@ def git(args, *, directory=None, deadline, limit=8192):
         "GIT_NO_REPLACE_OBJECTS": "1", "GIT_NO_LAZY_FETCH": "1",
         "GIT_ALLOW_PROTOCOL": "", "LC_ALL": "C",
     }
-    command = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+    command = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"]
     if directory:
         # A validated, read-only bind mount can have a different owner from the worker.
         # Trust only this checked path; never change Git's global safety configuration.
@@ -176,7 +178,10 @@ def resolve(source):
 
 
 def analysis_version(source):
-    return GITHUB_ANALYSIS_VERSION if source["kind"] == "github" else LOCAL_ANALYSIS_VERSION
+    version = GITHUB_ANALYSIS_VERSION if source["kind"] == "github" else LOCAL_ANALYSIS_VERSION
+    if settings().source_gortex_binary:
+        return version + ".knowledge-v1"
+    return version
 
 
 def schedule(c, source, sha, dirty):
@@ -188,8 +193,9 @@ def schedule(c, source, sha, dirty):
     )
     return c.execute(
         "SELECT id,commit_sha,analysis_version,dirty,status,error,created_at FROM studio_code_snapshots "
-        "WHERE source_id=%s AND commit_sha=%s AND analysis_version=%s",
-        (source["id"], sha, version),
+        "WHERE source_id=%s AND commit_sha=%s AND (analysis_version=%s OR analysis_version LIKE %s) "
+        "ORDER BY created_at DESC, id DESC LIMIT 1",
+        (source["id"], sha, version, version + ".retry-%"),
     ).fetchone()
 
 
@@ -370,6 +376,44 @@ def analyze(source, snapshot):
                             tree_truncated=tree.get("truncated", False))
 
 
+def source_history(source, sha, files):
+    deadline = time.monotonic() + 25
+    if source["kind"] == "local":
+        path = local_path(source["repository"])
+        local_gitdir(path, deadline)
+        commits = git(["log", "-n", "20", "--no-show-signature", "--format=%H", sha, "--"],
+                      directory=path, deadline=deadline).decode().splitlines()
+        items = []
+        for commit_sha in commits:
+            if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+                continue
+            message = git(["show", "-s", "--no-show-signature", "--format=%B", commit_sha, "--"], directory=path,
+                          deadline=deadline, limit=32_000).decode("utf-8", errors="replace")
+            changed = git(["diff-tree", "--root", "-m", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-commit-id", "--name-only",
+                           "-r", "-z", commit_sha, "--"], directory=path, deadline=deadline,
+                          limit=256_000).decode("utf-8", errors="replace").split("\0")
+            items.append((commit_sha, message, changed))
+        return history_documents(items, files)
+    with github_repository(source, f"commits?sha={quote(sha, safe='')}&per_page=10", deadline=deadline) as (client, commits):
+        items = []
+        for entry in commits:
+            commit_sha = entry["sha"]
+            if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+                continue
+            commit = github_get(client, f"commits/{commit_sha}?per_page=100", deadline=deadline, limit=1_000_000)
+            items.append((commit_sha, commit["commit"]["message"], [f["filename"] for f in commit["files"]]))
+        return history_documents(items, files)
+
+
+def history_documents(items, files):
+    history = []
+    for sha, message, paths in items:
+        scope = list(dict.fromkeys(path for path in paths if path in files))
+        if scope and re.fullmatch(r"[0-9a-f]{40}", sha) and message.strip() and not SECRET.search(message):
+            history.append({"sha": sha, "paths": scope, "message": message.replace("\0", "").strip()[:3000]})
+    return history
+
+
 def process_analysis(snapshot_id):
     with connect() as lease:
         lease.autocommit = True
@@ -384,22 +428,44 @@ def process_analysis(snapshot_id):
             return
         source = lease.execute("SELECT * FROM studio_sources WHERE id=%s", (snapshot["source_id"],)).fetchone()
         try:
-            if snapshot["analysis_version"] != analysis_version(source):
+            if snapshot["analysis_version"].split(".retry-", 1)[0] != analysis_version(source):
                 raise RepositoryError("분석 버전이 변경되었습니다. 새 스냅샷을 요청해 주세요.")
             result = analyze(source, snapshot)
         except (RepositoryError, OSError, KeyError, TypeError, ValueError) as error:
             lease.execute("UPDATE studio_code_snapshots SET status='failed',error=%s WHERE id=%s",
                           (str(error) if isinstance(error, RepositoryError) else "저장소를 읽을 수 없습니다.", snapshot_id))
         else:
+            if settings().source_gortex_binary:
+                stage = "graph"
+                try:
+                    graph = source_knowledge.build_graph(result["files"], settings().source_gortex_binary)
+                    try:
+                        history = source_history(source, snapshot["commit_sha"], result["files"])
+                    except (RepositoryError, OSError, KeyError, TypeError, ValueError):
+                        history = []
+                        result["knowledge_history"] = "unavailable"
+                    stage = "embedding_or_storage"
+                    with lease.transaction():
+                        source_knowledge.save(lease, snapshot_id, graph, result["files"], history)
+                        result["knowledge_status"] = "ready"
+                        result["knowledge_history_count"] = len(history)
+                        lease.execute("UPDATE studio_code_snapshots SET status='ready',analysis=%s WHERE id=%s",
+                                      (Jsonb(result), snapshot_id))
+                    return
+                except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, subprocess.SubprocessError,
+                        OSError, KeyError, TypeError, ValueError, source_knowledge.ElementTree.ParseError):
+                    result["knowledge_status"] = "failed"
+                    result["knowledge_failure_stage"] = stage
             lease.execute("UPDATE studio_code_snapshots SET status='ready',analysis=%s WHERE id=%s",
                           (Jsonb(result), snapshot_id))
 
 
-def planning_context(source, snapshot, request):
+def planning_context(source, snapshot, request, c=None):
     """Select bounded evidence deterministically; commit content never executes."""
     analysis = snapshot["analysis"]
     words = {word.casefold() for word in re.findall(r"[\w]+", request) if len(word) >= 2}
     ranked = []
+    seed_paths = {}
     for entry in analysis["manifest"]:
         path = entry["path"]
         lines = analysis["files"][path].split("\n")
@@ -410,9 +476,21 @@ def planning_context(source, snapshot, request):
             if not quote.strip() or len(quote.encode()) > 3000 or SECRET.search(quote):
                 continue
             score = path_score * 4 + sum(word in quote.casefold() for word in words)
+            if score:
+                seed_paths[path] = max(score, seed_paths.get(path, 0))
             if rule and offset == 0:
                 score += 100
             ranked.append((-score, offset, path, quote, entry["sha256"]))
+    if c is not None and analysis.get("knowledge_status") == "ready" and seed_paths:
+        with c.transaction():
+            available = c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()
+            index = c.execute("SELECT graph FROM studio_source_knowledge WHERE snapshot_id=%s",
+                              (snapshot["id"],)).fetchone() if available["present"] else None
+        if index:
+            seeds = sorted(seed_paths, key=lambda path: (-seed_paths[path], path))[:8]
+            neighbors = set(source_knowledge.related_paths(index["graph"], seeds)) - set(seeds)
+            ranked = [(score - (2 if path in neighbors else 0), offset, path, quote, digest)
+                      for score, offset, path, quote, digest in ranked]
     evidence, total = [], 0
     selected_paths = {}
     for _, offset, path, quote, digest in sorted(ranked):

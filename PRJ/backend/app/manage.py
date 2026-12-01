@@ -61,6 +61,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('migrate')
+    commands.add_parser('enable-source-knowledge')
     bootstrap = commands.add_parser('bootstrap-admin')
     bootstrap.add_argument('--password-file')
     runtime = commands.add_parser('runtime-role')
@@ -80,6 +81,11 @@ def main():
     if args.command == 'migrate':
         initialize(migration_url)
         print('Schema migrations applied.')
+    elif args.command == 'enable-source-knowledge':
+        script = Path(__file__).resolve().parents[1] / 'optional/source_knowledge.sql'
+        with psycopg.connect(migration_url, autocommit=True) as c:
+            c.execute(script.read_text())
+        print('Source knowledge schema enabled.')
     elif args.command == 'runtime-role':
         if not args.name.isascii() or not args.name.replace('_', '').isalnum() or args.name in {'postgres', 'studio_runtime', 'anon', 'authenticated'}:
             raise ValueError('전용 런타임 역할 이름을 지정해 주세요.')

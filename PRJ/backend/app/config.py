@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     supabase_jwt_audience: str = "authenticated"
     llm_timeout_seconds: int = 240
     local_repository_root: str = ""
+    source_gortex_binary: str = ""
+    source_embedding_url: str = ""
+    source_embedding_model: str = ""
     github_local_token: str = ""
     github_user_tokens: dict[str, str] = {}
     github_app_client_id: str = ""
@@ -42,6 +45,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def valid_modes(self):
+        knowledge = (self.source_gortex_binary, self.source_embedding_url, self.source_embedding_model)
+        if any(knowledge):
+            endpoint = urlsplit(self.source_embedding_url)
+            if (not all(knowledge) or not Path(self.source_gortex_binary).is_absolute()
+                    or endpoint.scheme not in {"http", "https"} or not endpoint.hostname
+                    or endpoint.username is not None or endpoint.password is not None
+                    or endpoint.path not in {"", "/"} or endpoint.query or endpoint.fragment):
+                raise ValueError("저장소 지식 인덱스에는 Gortex 절대 경로와 임베딩 서버·모델을 지정해 주세요.")
         if self.auth_mode not in {"mock", "supabase"} or self.ai_mode not in {
             "mock",
             "live",

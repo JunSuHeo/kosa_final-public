@@ -134,3 +134,19 @@ GitHub App 연결은 API·worker의 공통 환경변수 5개와 `008_github_conn
 ## API 경로 확인 의존성
 
 backend 이미지에는 Java 구문 분석용 `tree-sitter==0.27.0`과 `tree-sitter-java==0.23.5`가 포함된다. 버전은 `uv.lock`에 고정한다. 대상 프로젝트의 빌드 도구나 의존성은 설치하지 않는다.
+
+## 저장소 지식 인덱스 (선택 기능)
+
+- 표준 마이그레이션 이후 migration owner로 `PRJ/backend`에서 `uv run --frozen python -m app.manage enable-source-knowledge`를 실행한다. 관리 명령은 `backend/optional/source_knowledge.sql`을 적용한다. DB 서버에 pgvector가 설치돼 있어야 한다. 이 SQL은 표준 자동 마이그레이션과 별도로 적용하며, 서비스 DB에는 배포 절차에 따라 적용한다.
+- API·worker에 아래 세 값을 함께 설정한다. Gortex 공식 배포 바이너리 v0.64.12를 worker에 읽기 전용으로 제공한다. Compose worker라면 컨테이너의 OS·아키텍처에 맞는 바이너리를 해당 절대 경로에 마운트한다. macOS 바이너리는 호스트 실행에서만 사용한다.
+- 임베딩 URL은 서비스 관리자가 통제하는 전용 Ollama 호환 서버를 지정한다. 해당 서버는 코드·커밋 메시지·검색 질문을 처리한다. 로컬 모델을 미리 로드하고, 동일 모델 이름의 가중치를 바꾸지 않는다. 신뢰할 수 없는 저장소를 분석하는 worker의 파일·네트워크 권한은 운영 환경에서 제한한다.
+
+```dotenv
+SOURCE_GORTEX_BINARY=/opt/gortex/gortex
+SOURCE_EMBEDDING_URL=http://127.0.0.1:11434
+SOURCE_EMBEDDING_MODEL=embeddinggemma
+```
+
+예시 URL은 호스트에서 API·worker를 직접 실행할 때 사용한다. 컨테이너에서는 전용 네트워크에서 해석되는 임베딩 서비스 주소를 지정한다. 셋을 모두 비워 두면 기존 코드 분석으로 동작한다. Gortex는 스냅샷 작업마다 임시 디렉터리와 로컬 소켓을 사용한다. `gortex install`이나 `gortex init`은 필요하지 않다.
+
+옵션 통합 테스트는 표준 테스트와 같은 mock 인증·AI 설정 및 별도 `studio_test` DB를 전제로 한다. pgvector가 설치된 해당 DB를 지정하고, `PRJ/backend`에서 `STUDIO_TEST_GORTEX=/절대경로/gortex uv run --frozen pytest -q tests/test_source_knowledge.py`를 실행한다. 테스트는 임베딩 결과를 대체한다.
