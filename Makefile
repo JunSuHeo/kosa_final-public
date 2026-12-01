@@ -1,6 +1,6 @@
 DEV_PROJECT := kosa-dev-$(shell pwd | cksum | cut -d ' ' -f 1)
 COMPOSE := docker compose --env-file .env.example -f compose.yaml -f infra/test.compose.yaml
-DEV := STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml
+DEV := STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml $(if $(wildcard PRJ/infra/local.compose.yaml),-f infra/local.compose.yaml)
 
 .PHONY: help up ps logs down test e2e
 

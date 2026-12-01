@@ -1,10 +1,12 @@
-"""Optional commit-scoped Gortex and semantic search for Studio source snapshots."""
+"""Optional commit-scoped Graphify and semantic search for Studio source snapshots."""
 
 from collections import defaultdict
 from contextlib import contextmanager
+import json
 import math
 import os
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import tempfile
 import time
@@ -15,8 +17,7 @@ from psycopg.types.json import Jsonb
 
 from .config import settings
 
-GORTEX_VERSION = "v0.64.12"
-GRAPH_NS = "{http://graphml.graphdrawing.org/xmlns}"
+GRAPHIFY_VERSION = "graphify 0.9.124"
 MAX_GRAPH_BYTES = 16_000_000
 MAX_HITS = 8
 
@@ -25,90 +26,99 @@ class KnowledgeError(RuntimeError):
     pass
 
 
-def parse_graph(xml, files):
-    root = ElementTree.fromstring(xml)
+def parse_graph(data, files):
     nodes = {}
-    for node in root.iter(GRAPH_NS + "node"):
-        fields = {field.attrib["key"]: field.text or "" for field in node}
-        path = fields.get("file_path", "").removeprefix("snapshot/")
+    for node in data["nodes"]:
+        path = node.get("source_file")
         if path in files:
-            nodes[node.attrib["id"]] = {
-                "path": path, "name": fields.get("name", ""), "kind": fields.get("kind", ""),
-                "line": int(fields.get("start_line") or 0),
+            name = node["label"]
+            line = re.fullmatch(r"L(\d+)", node.get("source_location") or "")
+            nodes[node["id"]] = {
+                "path": path, "name": name,
+                "kind": "file" if name == PurePosixPath(path).name else node["file_type"],
+                "line": int(line[1]) if line else 0,
             }
     edges = [
-        [edge.attrib["source"], edge.attrib["target"], edge.findtext(f"{GRAPH_NS}data[@key='edge_kind']", "")]
-        for edge in root.iter(GRAPH_NS + "edge")
-        if edge.attrib["source"] in nodes and edge.attrib["target"] in nodes
+        [edge["source"], edge["target"], edge["relation"]]
+        for edge in data["edges"]
+        if edge["source"] in nodes and edge["target"] in nodes
     ]
     return {"nodes": nodes, "edges": edges}
+
+
+def add_mybatis_links(graph, files):
+    """Graphify skips XML, so link each mapper to the Java interface named by its namespace."""
+    interfaces = defaultdict(list)
+    for path, content in files.items():
+        if path.endswith(".java"):
+            package = re.search(r"^\s*package\s+([\w.]+)\s*;", content, re.MULTILINE)
+            interfaces[(package[1] + "." if package else "") + PurePosixPath(path).stem].append(path)
+    anchors = {}
+    for node_id, node in graph["nodes"].items():
+        anchors.setdefault(node["path"], node_id)
+    links = []
+    for path, content in files.items():
+        if not path.endswith(".xml") or "<!entity" in content.lower():
+            continue
+        try:
+            root = ElementTree.fromstring(content.lstrip("\ufeff"))
+        except (ElementTree.ParseError, ValueError):
+            continue
+        targets = interfaces.get(root.get("namespace"), []) if root.tag == "mapper" else []
+        if len(targets) != 1 or targets[0] not in anchors:
+            continue
+        node_id = "mybatis:" + path
+        graph["nodes"][node_id] = {"path": path, "name": PurePosixPath(path).name, "kind": "file", "line": 1}
+        links.append([anchors[targets[0]], node_id, "mybatis_mapper"])
+    # related_paths() caps its result in edge order. Keep mappers ahead of ordinary references.
+    graph["edges"] = links + graph["edges"]
 
 
 def build_graph(files, binary):
     executable = Path(binary)
     if not executable.is_absolute():
-        raise KnowledgeError("Gortex 실행 파일은 절대 경로여야 합니다.")
+        raise KnowledgeError("Graphify 실행 파일은 절대 경로여야 합니다.")
     with tempfile.TemporaryDirectory(prefix="studio-knowledge-") as work:
         root = Path(work).resolve()
         checkout = root / "snapshot"
         checkout.mkdir()
         for path, content in files.items():
             relative = PurePosixPath(path)
-            # Ignore repository-supplied Gortex settings and other dot files.
+            # Ignore repository-supplied Graphify settings and other dot files.
             if relative.is_absolute() or any(part.startswith(".") for part in relative.parts):
                 continue
             target = checkout.joinpath(*relative.parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content.encode("utf-8"))
+        # Do not inherit API keys. Graphify can pick an LLM backend from the environment.
         env = {
             "HOME": str(root), "TMPDIR": str(root), "PATH": os.defpath,
             "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"),
-            "XDG_CACHE_HOME": str(root / "cache"), "DO_NOT_TRACK": "1",
-            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ALLOW_PROTOCOL": "",
+            "XDG_CACHE_HOME": str(root / "cache"), "GRAPHIFY_BACKEND": "none",
         }
 
         def run(*args, **options):
             return subprocess.run(
-                [str(executable), *args], cwd=checkout, env=env, stdin=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, **options,
+                [str(executable), *args], cwd=root, env=env, stdin=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, check=True, **options,
             )
 
-        version = run("version", stdout=subprocess.PIPE, timeout=5, check=True).stdout.decode()
-        if version.partition("\n")[0].split("+", 1)[0] != f"gortex {GORTEX_VERSION}":
-            raise KnowledgeError("지원하는 Gortex 버전과 일치하지 않습니다.")
-        with subprocess.Popen(
-            [str(executable), "daemon", "start", "--tools", "readonly", "--embeddings=false",
-             "--backend-path", str(root / "graph.sqlite")],
-            cwd=checkout, env=env, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        ) as daemon:
-            try:
-                deadline = time.monotonic() + 10
-                while run("daemon", "status", stdout=subprocess.DEVNULL, timeout=2).returncode:
-                    if daemon.poll() is not None or time.monotonic() >= deadline:
-                        raise KnowledgeError("Gortex 데몬을 시작할 수 없습니다.")
-                    time.sleep(0.1)
-                run("track", str(checkout), "--name", "snapshot", "--wait", "--wait-timeout", "30s",
-                    stdout=subprocess.DEVNULL, timeout=35, check=True)
-                with (root / "export.graphml").open("w+b") as output:
-                    run("export", str(checkout), "--format", "graphml", "--no-synthetic",
-                        stdout=output, timeout=30, check=True)
-                    output.seek(0)
-                    xml = output.read(MAX_GRAPH_BYTES + 1)
-                if len(xml) > MAX_GRAPH_BYTES:
-                    raise KnowledgeError("Gortex 결과가 분석 상한을 초과했습니다.")
-                graph = parse_graph(xml, files)
-                if not graph["nodes"]:
-                    raise KnowledgeError("분석 가능한 Gortex 그래프 노드가 없습니다.")
-                return graph
-            finally:
-                if daemon.poll() is None:
-                    daemon.terminate()
-                    try:
-                        daemon.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        daemon.kill()
-                        daemon.wait()
+        version = run("--version", stdout=subprocess.PIPE, timeout=10).stdout.decode().strip()
+        if version != GRAPHIFY_VERSION:
+            raise KnowledgeError("지원하는 Graphify 버전과 일치하지 않습니다.")
+        # One worker keeps extraction in this process, so a timeout leaves no children behind.
+        run("extract", str(checkout), "--code-only", "--no-cluster", "--no-gitignore",
+            "--max-workers", "1", "--out", str(root / "result"),
+            stdout=subprocess.DEVNULL, timeout=60)
+        with (root / "result/graphify-out/graph.json").open("rb") as output:
+            data = output.read(MAX_GRAPH_BYTES + 1)
+        if len(data) > MAX_GRAPH_BYTES:
+            raise KnowledgeError("Graphify 결과가 분석 상한을 초과했습니다.")
+        graph = parse_graph(json.loads(data), files)
+        if not graph["nodes"]:
+            raise KnowledgeError("분석 가능한 Graphify 그래프 노드가 없습니다.")
+        add_mybatis_links(graph, files)
+        return graph
 
 
 def documents(files, graph, history):
@@ -166,7 +176,7 @@ def save(c, snapshot_id, graph, files, history):
     with vector_query(c), c.cursor() as cursor:
         c.execute(
             "INSERT INTO studio_source_knowledge VALUES (%s,%s,%s,%s)",
-            (snapshot_id, Jsonb(graph), GORTEX_VERSION, model),
+            (snapshot_id, Jsonb(graph), GRAPHIFY_VERSION, model),
         )
         cursor.executemany(
             "INSERT INTO studio_source_knowledge_documents VALUES (%s,%s,%s,%s,%s,%s,%s::vector)",

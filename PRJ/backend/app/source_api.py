@@ -364,7 +364,7 @@ def retry_analysis(source_id: UUID, snapshot_id: UUID, owner: User):
         snapshot = code_snapshot(c, source_id, snapshot_id)
         if (source["current_snapshot_id"] == snapshot_id and snapshot["status"] == "ready"
                 and (snapshot["analysis"] or {}).get("knowledge_status") == "failed"
-                and settings().source_gortex_binary):
+                and settings().source_graphify_binary):
             result = c.execute(
                 "INSERT INTO studio_code_snapshots(id,source_id,commit_sha,analysis_version,dirty,status) "
                 "VALUES (%s,%s,%s,%s,%s,'queued') RETURNING id,status",
