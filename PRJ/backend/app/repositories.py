@@ -179,8 +179,8 @@ def resolve(source):
 
 def analysis_version(source):
     version = GITHUB_ANALYSIS_VERSION if source["kind"] == "github" else LOCAL_ANALYSIS_VERSION
-    if settings().source_gortex_binary:
-        return version + ".knowledge-v1"
+    if settings().source_graphify_binary:
+        return version + ".knowledge-v3"
     return version
 
 
@@ -435,10 +435,10 @@ def process_analysis(snapshot_id):
             lease.execute("UPDATE studio_code_snapshots SET status='failed',error=%s WHERE id=%s",
                           (str(error) if isinstance(error, RepositoryError) else "저장소를 읽을 수 없습니다.", snapshot_id))
         else:
-            if settings().source_gortex_binary:
+            if settings().source_graphify_binary:
                 stage = "graph"
                 try:
-                    graph = source_knowledge.build_graph(result["files"], settings().source_gortex_binary)
+                    graph = source_knowledge.build_graph(result["files"], settings().source_graphify_binary)
                     try:
                         history = source_history(source, snapshot["commit_sha"], result["files"])
                     except (RepositoryError, OSError, KeyError, TypeError, ValueError):
@@ -453,7 +453,7 @@ def process_analysis(snapshot_id):
                                       (Jsonb(result), snapshot_id))
                     return
                 except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, subprocess.SubprocessError,
-                        OSError, KeyError, TypeError, ValueError, source_knowledge.ElementTree.ParseError):
+                        OSError, KeyError, TypeError, ValueError):
                     result["knowledge_status"] = "failed"
                     result["knowledge_failure_stage"] = stage
             lease.execute("UPDATE studio_code_snapshots SET status='ready',analysis=%s WHERE id=%s",

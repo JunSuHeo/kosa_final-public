@@ -138,15 +138,19 @@ backend 이미지에는 Java 구문 분석용 `tree-sitter==0.27.0`과 `tree-sit
 ## 저장소 지식 인덱스 (선택 기능)
 
 - 표준 마이그레이션 이후 migration owner로 `PRJ/backend`에서 `uv run --frozen python -m app.manage enable-source-knowledge`를 실행한다. 관리 명령은 `backend/optional/source_knowledge.sql`을 적용한다. DB 서버에 pgvector가 설치돼 있어야 한다. 이 SQL은 표준 자동 마이그레이션과 별도로 적용하며, 서비스 DB에는 배포 절차에 따라 적용한다.
-- API·worker에 아래 세 값을 함께 설정한다. Gortex 공식 배포 바이너리 v0.64.12를 worker에 읽기 전용으로 제공한다. Compose worker라면 컨테이너의 OS·아키텍처에 맞는 바이너리를 해당 절대 경로에 마운트한다. macOS 바이너리는 호스트 실행에서만 사용한다.
+- API·worker에 아래 세 값을 함께 설정한다. backend 이미지에는 Graphify 0.9.124가 `/opt/graphify/bin/graphify`에 들어 있다. 앱과 요구하는 `tree-sitter` 버전이 달라 별도 Python 환경을 사용하며, 의존성은 해시를 포함해 `backend/graphify-requirements.txt`에 고정한다. 버전을 올릴 때는 파일 첫 줄의 명령으로 다시 생성하고 `source_knowledge.py`의 `GRAPHIFY_VERSION`과 `repositories.py`의 분석 버전도 변경한다. 호스트에서 직접 실행한다면 같은 파일로 별도 환경을 만들고 그 실행 파일의 절대 경로를 지정한다.
 - 임베딩 URL은 서비스 관리자가 통제하는 전용 Ollama 호환 서버를 지정한다. 해당 서버는 코드·커밋 메시지·검색 질문을 처리한다. 로컬 모델을 미리 로드하고, 동일 모델 이름의 가중치를 바꾸지 않는다. 신뢰할 수 없는 저장소를 분석하는 worker의 파일·네트워크 권한은 운영 환경에서 제한한다.
 
 ```dotenv
-SOURCE_GORTEX_BINARY=/opt/gortex/gortex
+SOURCE_GRAPHIFY_BINARY=/opt/graphify/bin/graphify
 SOURCE_EMBEDDING_URL=http://127.0.0.1:11434
 SOURCE_EMBEDDING_MODEL=embeddinggemma
 ```
 
-예시 URL은 호스트에서 API·worker를 직접 실행할 때 사용한다. 컨테이너에서는 전용 네트워크에서 해석되는 임베딩 서비스 주소를 지정한다. 셋을 모두 비워 두면 기존 코드 분석으로 동작한다. Gortex는 스냅샷 작업마다 임시 디렉터리와 로컬 소켓을 사용한다. `gortex install`이나 `gortex init`은 필요하지 않다.
+`make up`으로 실행하는 장비에서는 위 세 값을 API·worker 환경변수로 Git 제외 파일 `infra/local.compose.yaml`에 둔다. 이 파일이 있으면 `make up`·`ps`·`logs`·`down`이 마지막 Compose 파일로 함께 읽고, 없으면 기존 구성만 사용한다. `docker compose`를 직접 실행할 때는 `-f infra/local.compose.yaml`을 마지막에 붙인다.
 
-옵션 통합 테스트는 표준 테스트와 같은 mock 인증·AI 설정 및 별도 `studio_test` DB를 전제로 한다. pgvector가 설치된 해당 DB를 지정하고, `PRJ/backend`에서 `STUDIO_TEST_GORTEX=/절대경로/gortex uv run --frozen pytest -q tests/test_source_knowledge.py`를 실행한다. 테스트는 임베딩 결과를 대체한다.
+예시 URL은 호스트에서, 예시 Graphify 경로는 backend 컨테이너에서 사용하는 값이다. 컨테이너에서는 전용 네트워크에서 해석되는 임베딩 서비스 주소를 지정한다. 셋을 모두 비워 두면 기존 코드 분석으로 동작한다. Graphify는 스냅샷 작업마다 임시 디렉터리에서 실행한다. API 키를 상속하지 않는 환경에서 `--code-only`와 `GRAPHIFY_BACKEND=none`으로 실행해 LLM을 호출하지 않는다. `graphify install`은 실행하지 않는다.
+
+기존 Gortex 인덱스를 사용한 DB에는 `enable-source-knowledge`를 다시 실행한다. `gortex_version` 컬럼의 이름을 `graph_version`으로 바꾸며 데이터는 보존한다. 분석 버전이 바뀌므로 저장소를 다시 분석하고, 새 스냅샷을 기획에 사용하려면 다시 게시한다. 같은 DB를 쓰는 모든 API·worker를 함께 갱신한다.
+
+옵션 통합 테스트는 표준 테스트와 같은 mock 인증·AI 설정 및 별도 `studio_test` DB를 전제로 한다. pgvector가 설치된 해당 DB를 지정하고, `PRJ/backend`에서 `STUDIO_TEST_GRAPHIFY=/절대경로/graphify uv run --frozen pytest -q tests/test_source_knowledge.py`를 실행한다. 테스트는 임베딩 결과를 대체한다.

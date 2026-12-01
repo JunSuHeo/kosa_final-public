@@ -4,6 +4,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev
+# Graphify needs an older tree-sitter than the app, so it gets its own environment.
+COPY backend/graphify-requirements.txt ./
+RUN uv venv /opt/graphify \
+    && uv pip install --python /opt/graphify/bin/python --no-cache --only-binary :all: --require-hashes -r graphify-requirements.txt
 COPY backend/ ./
 COPY prompts/ /prompts/
 ENV PATH="/app/.venv/bin:$PATH"

@@ -1,4 +1,5 @@
 /.agent-local.md
+/PRJ/infra/local.compose.yaml
 
 # Local configuration and credentials
 .env

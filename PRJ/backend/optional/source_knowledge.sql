@@ -6,9 +6,16 @@ SET LOCAL search_path = public, extensions;
 CREATE TABLE IF NOT EXISTS studio_source_knowledge (
     snapshot_id uuid PRIMARY KEY REFERENCES studio_code_snapshots(id) ON DELETE CASCADE,
     graph jsonb NOT NULL,
-    gortex_version text NOT NULL,
+    graph_version text NOT NULL,
     embedding_model text NOT NULL
 );
+
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'public'
+               AND table_name = 'studio_source_knowledge' AND column_name = 'gortex_version') THEN
+        ALTER TABLE studio_source_knowledge RENAME COLUMN gortex_version TO graph_version;
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS studio_source_knowledge_documents (
     snapshot_id uuid NOT NULL REFERENCES studio_source_knowledge(snapshot_id) ON DELETE CASCADE,

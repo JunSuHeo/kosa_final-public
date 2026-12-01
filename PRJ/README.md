@@ -269,4 +269,4 @@ python3 scripts/business_live_smoke.py --base-url http://localhost:8013 --output
 
 Compose API는 전용 nginx 네트워크만 신뢰하는 `app.proxy` 런처를 사용한다. Linux Docker의 네트워크 라우팅 정보를 전제로 한다. 운영/기존 서비스를 재시작하거나 실제 DB로 검증하지 않고 `make test`, `make e2e`의 일회성 환경으로 확인한다.
 
-저장소를 분석할 때 Gortex 코드 그래프와 커밋 이력의 벡터 검색을 함께 쓰려면 [저장소 지식 인덱스 설정](rules/infra.md#저장소-지식-인덱스-선택-기능)을 참고한다.
+저장소를 분석할 때 Graphify 코드 그래프와 커밋 이력의 벡터 검색을 함께 쓰려면 [저장소 지식 인덱스 설정](rules/infra.md#저장소-지식-인덱스-선택-기능)을 참고한다.
