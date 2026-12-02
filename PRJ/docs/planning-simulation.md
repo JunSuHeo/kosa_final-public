@@ -1,0 +1,64 @@
+# 초안 생성과 모의 테스트
+
+## 사용 흐름
+
+업무 대화를 마친 뒤 **기획 초안 만들기**를 누르면 대화 합의 정리, 정책·예외 확인, 기획·기능·흐름·시안 생성, 검수 사례·모의 동작 작성, 의미 검토를 수행한다. 대화에서 수정한 내용 반영과 시안 연결 보정에도 같은 기준을 적용한다.
+
+중요한 정책 충돌이 있으면 생성이 질문 대기로 바뀐다. 답변해야 이어지며, 빈 답변·미정 답변은 대기를 유지한다. 취소할 수 있고 기존 초안은 계속 조회할 수 있다. 코드의 기존 동작과 원하는 변경은 구분하며, 중요하지 않은 미정은 확인 필요로 남긴다.
+
+화면 시안의 **모의 테스트**에서 추천 시나리오를 선택하거나 자유롭게 입력한다. 입력·선택 제한, 가상 등록과 승인·반려·취소 등의 상태 변경, 화면 이동을 체험한다. **초기화**는 현재 시나리오의 시작 데이터로 복원하며, 자유 체험을 선택하면 기본 데이터로 복원한다. 가상 역할은 계정 권한을 바꾸지 않는다.
+
+시나리오의 전제·행동·기대 결과와 권장 조작 순서를 읽고 직접 조작한다. 결과는 ‘정의된 기대 결과와 일치’로 표시한다. 실제 시스템의 구현·성능·동시성·외부 연계를 검증한 결과가 아니다. 미정 정책은 확인 필요, 지원 범위 밖 동작은 모의 실행 미지원으로 표시한다.
+
+**이 동작 수정 요청**에 의견을 적으면 화면·시나리오·정책 ID와 관찰한 안내를 대화에 전달한다. 요청이 자동으로 기획을 승인하거나 수정하지 않는다. 대화 후 수정 내용 반영으로 새 초안을 생성한다. 모의 입력과 가상 데이터 변경은 서버나 브라우저 저장소에 저장하지 않으며 새로고침·계정/기획/초안/버전 전환 시 초기화한다.
+
+## 서버 계약
+
+- 새 업무 대화 생성/수정/보정 job은 `business.v3`와 `partial.pipeline_version=planning.v1`에 고정한다. 기존 job과 일반 생성 모드의 계약은 유지한다.
+- `partial.history_cutoff`까지의 메시지를 ID 순서로 구간 처리한다. 메시지 ID·정확한 짧은 원문을 검증하고, 과거 정책을 누락한 출력은 실패 처리한다. 확정 사용자 정책에는 사용자 메시지, 코드 동작에는 코드 근거가 필요하다.
+- 정책 상태는 confirmed/unresolved/excluded/superseded, 출처는 user/existing_code/inference다. 추론만으로 확정할 수 없다. 명시적 번복은 기존 ID를 보존한 채 대체한다.
+- 중요한 질문은 `partial.question_round`와 회차가 붙은 question key를 사용한다. 기존 answers API에 `question_round`를 전달한다. 답변 key·기준 버전·회차를 검증하며, 같은 회차/답변은 멱등이고 다른 답변은409다. 중요 질문의 가정 진행은 없다.
+- 완료한 구간·생성·검토·보정은 partial에 저장한다. 질문은 worker를 점유하지 않는다. 외부 호출은 저장 직전 중단되면 반복될 수 있다. 새 비용·시간 제한 없이 단계별 usage·소요 시간을 기록하며 비용은 공급자가 보고하는 범위에서만 확인할 수 있다.
+- 구조 오류와 의미 검토의 blocking을 모아 최대 한 번 보정하고 재검증한다. 미해결 중요 정책 충돌은 다시 질문한다. 남은 blocking은 승인 불가다. 의미 검토 결과는 candidate 해시에 묶고 승인 시 확인한다. 검토 실패는 mock으로 대체하지 않는다.
+- 수동 편집은 정책 자체를 바꾸지 못한다. 연결 오류는 승인 차단하며, 부모 수정안의 의미 검토 차단 항목도 유지한다. 변경은 대화 기반 재생성으로 검토한다.
+
+## Snapshot 확장과 모의 실행
+
+선택 필드 `planning`에 정책·추적 관계·gaps·BDD scenarios·simulation을 담는다. 정의가 없는 과거 snapshot은 기존 미리보기로 열린다. 규약은 [snapshot schema](spec/snapshot.schema.json), 실행 예시는 [합성 발주 시안](../frontend/tests/simulation-fixture.json)이다.
+
+simulation은 평면 scalar fields, 입력 블록 연결, 표와 초기 행, 버튼 동작으로 구성한다. 표 행 선택 시 해당 필드 값을 현재 상태에 복사한다. create는 현재 필드로 행을 추가하고, update는 지정한 key field로 선택한 행을 찾아 값을 바꾼다. assignments는 고정 값 대입이다. navigate/message와 실행 후 화면 이동도 지원한다.
+
+조건은 eq/ne/lt/lte/gt/gte/in/exists와 all/any 조합만 허용한다. 빈 all은 참, 빈 any는 거짓이다. 등록·수정 시 현재 화면의 연결된 입력에 필수값·숫자 범위를 검사하고 guards의 조건을 확인한다. 임의 수식·스크립트·외부 호출은 지원하지 않는다.
+
+서버는 정책/기능/화면/블록/필드/표 참조, 중복 ID, 값·열 형식과 시나리오 연결을 검사한다. 실행 가능한 동작에는 확정 정책 연결이 필요하다. 공유 조회에는 정책 원문 근거를 제거한 명세와 합성 데이터만 추가한다. 내부 job·대화·검토 결과는 공유하지 않는다. 승인 revision의 JSON export는 전체 정의, Markdown은 정책·확인 필요·검수 시나리오를 포함한다.
+
+## 검증
+
+- `make test`: 분리된 PostgreSQL의 서버 회귀 테스트.
+- `make e2e`: 분리된 인증·DB·API·worker·웹의 브라우저 회귀 테스트. 모의 테스트 시나리오 포함.
+- `(cd PRJ/frontend && npm ci && npm run build)`
+- `node --experimental-strip-types PRJ/frontend/tests/simulation.test.ts`: Node22 이상에서 모의 실행기 검사.
+- `(cd PRJ/backend && APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py)`
+
+mock은 합성 fixture다. live의 정책 추출·누락 탐지·시안 일치 품질은 별도 평가가 필요하며 위 명령으로 증명되지 않는다. 실제 운영 DB·설정·서비스를 변경하지 않고 격리된 환경에서 검증한다.
+
+### 실제 모델 평가
+
+`scripts/evaluate_planning_live.py`는 합성 저장소 `business-live-fixture`가 읽기 전용으로 연결된 별도 스택을 대상으로 한다. 현재 평가 계약은 mock API 인증·live OpenAI `gpt-6.1-sol`이며, 실행 전에 현재 서비스 API·worker와 공급자·모델 일치를 확인한다. 모델을 자동 변경하지 않는다. Docker CLI가 필요하며, `--isolated-api-container`의 `kosa-planning-live-` 접두어, 실제 loopback 포트 연결, 컨테이너 DB의 `db/studio_live_eval`을 검증한다. 기존 서비스 포트·DB를 지정하지 않는다.
+
+```sh
+python3 PRJ/scripts/evaluate_planning_live.py \
+  --base-url http://127.0.0.1:<격리-API-포트> \
+  --isolated-api-container kosa-planning-live-<실행명>-api-1 \
+  --output PRJ/.research/<실행명>/results
+python3 PRJ/scripts/summarize_planning_live.py PRJ/.research/<실행명>/results/report.json
+node --experimental-strip-types PRJ/scripts/check_live_scenarios.mjs PRJ/.research/<실행명>/results
+```
+
+발주·마감·충돌 사례를 각 2회 실행하고 긴 이력 사례를 추가한다. 긴 이력은 평가 전용 `studio_live_eval` DB에 합성 assistant 메시지 35개를 적재해 최근 이력 밖의 사용자 합의 보존을 확인한다. 원시 결과·정책·질문 회차·usage는 Git 제외 경로에 저장한다. 실패 후 자동 재시도나 승인은 하지 않으며, 추가 질문을 확정할 근거가 없으면 해당 사례를 대기/실패로 기록한다. 관찰용 polling은 job을 취소하지 않는다. 관찰 중단 뒤 `--resume`은 저장된 결과와 job을 재사용하며 실패 사례를 다시 호출하지 않는다. 기본은 순차 실행이고 `--concurrency 3`을 사용할 때는 격리 worker도 3개로 구성하고 보고서에 병렬 실행 조건을 명시한다. 비용은 완료/실패 호출을 합산하고 사례 시간은 DB의 최초 job 생성부터 마지막 갱신까지 계산한다.
+
+시나리오 실행기는 실제 UI와 같은 제한된 실행기로 조작 가능성과 모델이 정의한 기대 결과의 일치를 확인한다. 독립적인 업무 품질 검토와 실제 브라우저 조작을 대체하지 않는다. 브라우저 검증에는 별도 테스트 인증을 사용하며 생성 산출물을 fixture로 대체하지 않는다.
+
+비용 집계는 입력·출력·캐시 읽기·30분/12시간 캐시 쓰기를 구분한다. 공식 단가 기반 추정치와 공급자 청구액은 다르다. 단가 확인일과 원문 링크를 실행 보고에 남기고 단가 변경 시 집계식을 갱신한다. usage가 없는 실패는 0원이 아닌 미확인으로 기록한다.
+
+2026-12-02~03의 [실제 모델 평가 결과](planning-live-validation.md)는 mock 회귀와 별도다. `--resume`은 해당 격리 DB와 job이 남아 있을 때 사용한다. 격리 자원을 정리한 뒤에는 새 실행명·출력 경로로 시작한다.

@@ -1,0 +1,180 @@
+import copy
+import pytest
+from app import worker
+from app.db import connect
+from app.planning import validate_evidence, planning_issues
+from app.schema import validate_snapshot
+from app.main import markdown
+from app.shared_api import public_snapshot
+from test_source_planning import repos
+from test_business_planning import setup_business, job
+from test_studio import bundle, approve
+
+
+def ready(client, repos):
+    pid, _, _, _ = setup_business(client, repos)
+    worker.process(bundle(client, pid)["job"]["id"])
+    return pid
+
+
+def test_enhanced_snapshot_export_provenance_and_references(client, repos):
+    pid = ready(client, repos)
+    result = job(client, pid, "generate")
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    snap = result["proposal"]["candidate"]
+    assert snap["planning"]["policies"] and snap["planning"]["scenarios"]
+    assert not [i for i in validate_snapshot(snap) if i["severity"] == "blocking"]
+    assert all("elapsed_seconds" in u for u in result["job"]["usage"])
+    assert "검수 시나리오" in markdown(snap)
+    from app.role_reviews import evidence_items
+    items = evidence_items(snap)
+    assert snap["planning"]["policies"][0]["id"] in items
+    assert snap["planning"]["scenarios"][0]["id"] in items
+    shared = public_snapshot(snap, result["project"])
+    assert all(not p["evidence"] for p in shared["planning"]["policies"])
+    assert "history_cutoff" not in str(shared)
+    invalid = copy.deepcopy(snap)
+    invalid["screens"][0]["blocks"] = []
+    assert any(i["severity"] == "blocking" for i in planning_issues(invalid))
+    assert approve(client, pid, result["proposal"]).status_code == 200
+    exported = client.get(f"/api/projects/{pid}/revisions/1/export?format=json").json()
+    assert exported["snapshot"]["planning"] == snap["planning"]
+
+
+def test_long_history_includes_old_messages_and_resume_uses_checkpoints(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    with connect() as c:
+        old_id = c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user','오래된 정책은 보존해야 합니다') RETURNING id", (pid,)).fetchone()["id"]
+        for _ in range(35):
+            c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (pid, "대화 내용 " * 400))
+    original = worker.generate
+    calls = []
+    def fail_once(stage, context, job):
+        calls.append(stage)
+        if stage == "flow" and calls.count("flow") == 1:
+            raise RuntimeError("일시적인 테스트 중단")
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", fail_once)
+    result = job(client, pid, "generate")
+    assert result["job"]["status"] == "failed"
+    jid = result["job"]["id"]
+    count = calls.count("policy_extract")
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (jid,))
+    worker.process(jid)
+    result = bundle(client, pid)
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert calls.count("policy_extract") == count
+    assert calls.count("prd") == 1
+    assert any(e["id"] == str(old_id) for p in result["proposal"]["candidate"]["planning"]["policies"] for e in p["evidence"])
+
+
+def test_critical_conflicts_wait_answer_round_and_idempotence(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    def conflicting(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "policy_check" and not context.get("decisions"):
+            result["conflicts"] = [{"key": "limit", "title": "수량 제한을 선택해 주세요", "options": ["10개", "20개", "아직 정하지 않았어요"], "policy_ids": [result["policies"][0]["id"]], "reason": "동일 조건의 제한 수량이 다릅니다."}]
+        return result, usage
+    monkeypatch.setattr(worker, "generate", conflicting)
+    result = job(client, pid, "generate")
+    j = result["job"]
+    assert j["status"] == "awaiting_answers" and result["proposal"] is None
+    url = f"/api/projects/{pid}/jobs/{j['id']}/answers"
+    q = j["questions"][0]["key"]
+    body = {"base_version": 0, "question_round": j["partial"]["question_round"], "answers": {q: ""}}
+    assert client.post(url, json={**body, "question_round": "old"}).status_code == 409
+    assert client.post(url, json=body).json()["status"] == "awaiting_answers"
+    assert client.post(url, json={**body, "answers": {q: "아직 정하지 않았어요"}}).json()["status"] == "awaiting_answers"
+    body["answers"][q] = "10개"
+    assert client.post(url, json=body).json()["status"] == "queued"
+    assert client.post(url, json=body).status_code == 200
+    assert client.post(url, json={**body, "answers": {q: "20개"}}).status_code == 409
+    worker.process(j["id"])
+    assert bundle(client, pid)["job"]["status"] == "waiting_review"
+    assert client.post(url, json=body).status_code == 200
+
+
+def test_semantic_blocker_repair_once_and_approval_cannot_bypass(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    calls = []
+    def blocked(stage, context, job):
+        calls.append(stage)
+        if stage == "semantic_review":
+            return {"issues": [{"severity": "blocking", "target": "planning", "message": "합의된 정책이 누락되었습니다."}], "conflicts": []}, {"mode": "mock", "stage": stage}
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", blocked)
+    result = job(client, pid, "generate")
+    proposal = result["proposal"]
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert calls.count("repair") == 1 and calls.count("semantic_review") == 2
+    assert approve(client, pid, proposal).status_code == 409
+    candidate = copy.deepcopy(proposal["candidate"])
+    candidate["prd"]["title"] += "수동 수정"
+    manual = client.post(f"/api/projects/{pid}/proposals", json={"base_version": 0, "base_proposal_id": proposal["id"], "snapshot": candidate})
+    assert manual.status_code == 201, manual.text
+    assert approve(client, pid, manual.json()).status_code == 409
+    assert bundle(client, pid)["project"]["current_version"] == 0
+
+
+def test_provenance_rejects_assistant_claim_and_removed_policy():
+    policy = {"id": "p", "statement": "승인", "status": "confirmed", "origin": "user", "evidence": [{"kind": "message", "id": "1", "quote": "승인"}], "replaces": []}
+    with pytest.raises(RuntimeError):
+        validate_evidence([policy], [{"id": 1, "role": "assistant", "content": "승인"}], None)
+    validate_evidence([policy], [{"id": 1, "role": "user", "content": "승인"}], None)
+
+
+def test_semantic_conflict_reopens_questions_and_old_round_cannot_resume(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    def conflict(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "semantic_review" and len(job["partial"].get("decisions", [])) < 2:
+            result["conflicts"] = [{"key": "exception", "title": "관리자 예외를 허용하나요?", "options": ["허용", "제한"], "policy_ids": [context["planning_policies"][0]["id"]], "reason": "새 정책 결정이 필요합니다."}]
+        return result, usage
+    monkeypatch.setattr(worker, "generate", conflict)
+    result = job(client, pid, "generate")
+    first = result["job"]
+    assert first["status"] == "awaiting_answers" and not result["proposal"]
+    url = f"/api/projects/{pid}/jobs/{first['id']}/answers"
+    body = {"base_version": 0, "question_round": first["partial"]["question_round"], "answers": {first["questions"][0]["key"]: "허용"}}
+    assert client.post(url, json=body).status_code == 200
+    worker.process(first["id"])
+    second = bundle(client, pid)["job"]
+    assert second["status"] == "awaiting_answers"
+    assert second["partial"]["question_round"] != body["question_round"]
+    # A delayed retry returns the current wait, never queues the new question.
+    assert client.post(url, json=body).json()["status"] == "awaiting_answers"
+    body = {"base_version": 0, "question_round": second["partial"]["question_round"], "answers": {second["questions"][0]["key"]: "제한"}}
+    client.post(url, json=body)
+    worker.process(first["id"])
+    assert bundle(client, pid)["job"]["status"] == "waiting_review"
+
+
+def test_unresolved_scenarios_stay_documentary_and_invalid_bindings_block(client, repos):
+    pid = ready(client, repos)
+    snap = job(client, pid, "generate")["proposal"]["candidate"]
+    p = snap["planning"]
+    for policy in p["policies"]:
+        policy["status"] = "unresolved"
+    for action in p["simulation"]["actions"]:
+        action.update(status="needs_confirmation", reason="담당자 확인 필요")
+    for case in p["scenarios"]:
+        case.update(status="needs_confirmation", reason="정책 확인 필요", initial=[], tables=[], steps=[])
+    assert not [i for i in planning_issues(snap) if i["severity"] == "blocking"]
+    p["simulation"]["inputs"][0]["field_id"] = "missing-field"
+    assert any(i["severity"] == "blocking" for i in planning_issues(snap))
+
+
+def test_direct_edit_breaking_simulation_cannot_be_approved(client, repos):
+    pid = ready(client, repos)
+    proposal = job(client, pid, "generate")["proposal"]
+    candidate = copy.deepcopy(proposal["candidate"])
+    candidate["planning"]["simulation"]["inputs"][0]["block_id"] = "missing-block"
+    edited = client.post(f"/api/projects/{pid}/proposals", json={"base_version": 0, "base_proposal_id": proposal["id"], "snapshot": candidate})
+    assert edited.status_code == 201, edited.text
+    assert any(i["severity"] == "blocking" for i in edited.json()["issues"])
+    assert approve(client, pid, edited.json()).status_code == 409
+    assert bundle(client, pid)["revision"]["version"] == 0

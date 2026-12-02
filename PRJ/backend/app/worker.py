@@ -1,3 +1,4 @@
+import copy
 import logging
 import time
 import uuid
@@ -7,6 +8,8 @@ from .db import connect, initialize
 from .api_specs import process_api_spec
 from .generation import generate
 from .review import review
+from . import planning_pipeline as pipeline
+from .planning import digest
 from .repositories import process_analysis
 
 log = logging.getLogger(__name__)
@@ -120,6 +123,9 @@ def _process(job_id):
         context["snapshot"] = {k: v for k, v in revision.items() if k not in {"source_context", "design_profile"}}
         context["source_context"] = basis
     partial, usage = job["partial"], job["usage"]
+    enhanced = partial.get("pipeline_version") == "planning.v1"
+    if enhanced and not pipeline.prepare(job, context, persist, generate):
+        return
     if job["kind"] == "discuss":
         result, tokens = generate("discuss", context, job)
         with connect() as c:
@@ -159,10 +165,14 @@ def _process(job_id):
     if job["kind"] in {"revise", "repair"}:
         if job["kind"] == "repair":
             context["issues"] = review(revision, revision)[0]
-        candidate, tokens = generate(job["kind"], context, job)
-        usage += [tokens]
+        if enhanced:
+            candidate = pipeline.call(job["kind"], context, job, partial, usage, persist, generate)
+            candidate = copy.deepcopy(candidate)
+        else:
+            candidate, tokens = generate(job["kind"], context, job)
+            usage += [tokens]
     else:
-        for stage in STAGES[STAGES.index(job["stage"]) :]:
+        for stage in (STAGES if enhanced else STAGES[STAGES.index(job["stage"]) :]):
             if stage == "validation" or (stage == "implementation" and not basis):
                 break
             with connect() as c:
@@ -171,9 +181,12 @@ def _process(job_id):
                 ).fetchone()
             if state["status"] == "cancelled":
                 return
-            result, tokens = generate(stage, {**context, "generated": partial}, job)
-            partial[stage] = result
-            usage += [tokens]
+            if enhanced:
+                result = pipeline.call(stage, {**context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, generate)
+            else:
+                result, tokens = generate(stage, {**context, "generated": partial}, job)
+                partial[stage] = result
+                usage += [tokens]
             if not persist(
                 job_id,
                 stage=STAGES[STAGES.index(stage) + 1],
@@ -193,12 +206,24 @@ def _process(job_id):
         candidate["source_context"] = basis
     if revision.get("design_profile"):
         candidate["design_profile"] = revision["design_profile"]
+    if enhanced:
+        candidate = pipeline.enrich(candidate, context, job, persist, generate)
     issues, diff = review(revision, candidate)
+    semantic = {"issues": [], "conflicts": []}
+    if enhanced:
+        semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_initial")
+        if semantic["conflicts"]:
+            pipeline.wait(job, partial, usage, semantic["conflicts"])
+            return
+        issues += semantic["issues"]
     if any(i["severity"] == "blocking" for i in issues):
-        repaired, tokens = generate(
-            "repair", {**context, "snapshot": {k: v for k, v in candidate.items() if k not in {"source_context", "design_profile"}}, "issues": issues}, job
-        )
-        usage += [tokens]
+        repair_context = {**context, "snapshot": {k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, "issues": issues}
+        if enhanced:
+            repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, generate, "repair_result")
+            repaired = copy.deepcopy(repaired)
+        else:
+            repaired, tokens = generate("repair", repair_context, job)
+            usage += [tokens]
         if basis:
             repaired["source_context"] = basis
         if revision.get("design_profile"):
@@ -207,7 +232,19 @@ def _process(job_id):
             artifact_parts(candidate), artifact_parts(repaired)
         )):
             candidate = repaired
+            if enhanced:
+                candidate = pipeline.enrich(candidate, {**context, "issues": issues}, job, persist, generate, "experience_repaired")
             issues, diff = review(revision, candidate)
+            if enhanced:
+                semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
+                if semantic["conflicts"]:
+                    pipeline.wait(job, partial, usage, semantic["conflicts"])
+                    return
+                issues += semantic["issues"]
+    if enhanced:
+        partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
+        if not persist(job_id, partial=partial, usage=usage):
+            return
     blocked = any(issue["severity"] == "blocking" for issue in issues)
     summary = "기획 초안 작성" if job["kind"] == "generate" else "기획 연결 오류 정리" if job["kind"] == "repair" else job["request"][:160]
     with connect() as c:
@@ -229,6 +266,8 @@ def _process(job_id):
         confirmed = c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         # Approval always compares against the confirmed revision, even when editing a draft.
         issues, diff = review(confirmed, candidate)
+        if enhanced:
+            issues += semantic["issues"]
         c.execute("UPDATE studio_proposals SET status='superseded' WHERE project_id=%s AND status='pending'", (p["id"],))
         c.execute(
             "INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff) "

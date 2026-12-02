@@ -44,7 +44,8 @@ def test_shared_responses_never_include_conversation(client, repos):
     assert [set(r) for r in detail["revisions"]] == [{"version", "created_at"}]
     assert set(revision) == {"version", "created_at", "snapshot"}
     for snapshot in (detail["draft"], detail["confirmed"], revision["snapshot"]):
-        assert set(snapshot) == {"prd", "requirements", "features", "flow", "screens", "design_profile"}
+        assert set(snapshot) == {"prd", "requirements", "features", "flow", "screens", "design_profile", "planning"}
+        assert all(not policy["evidence"] for policy in snapshot["planning"]["policies"])
         assert snapshot["design_profile"]["evidence"] == []
     assert client.get(f"/api/shared/projects/{pid}/revisions/0", headers=viewer).status_code == 404
     author = bundle(client, pid)

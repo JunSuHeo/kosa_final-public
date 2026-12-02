@@ -84,6 +84,7 @@ class JobInput(Input):
 
 
 class AnswerInput(Input):
+    question_round: str | None = None
     base_version: int = Field(ge=0)
     answers: dict[str, str] = Field(max_length=3)
 
@@ -188,7 +189,7 @@ def add_job(c, p, inp):
             Jsonb(partial),
             p["code_snapshot_id"],
             inp.base_proposal_id,
-            "business.v2" if p["start_mode"] == "conversation" or inp.kind in {"discuss", "repair"} else "studio.v1",
+            "business.v3" if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation" else "business.v2" if p["start_mode"] == "conversation" or inp.kind in {"discuss", "repair"} else "studio.v1",
         ),
     ).fetchone()
     latest_user_message = next((message["content"] for message in history if message["role"] == "user"), None)
@@ -202,6 +203,10 @@ def add_job(c, p, inp):
             "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s)",
             (p["id"], inp.request),
         )
+    if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation":
+        cutoff = c.execute("SELECT COALESCE(max(id),0) AS id FROM studio_messages WHERE project_id=%s", (p["id"],)).fetchone()["id"]
+        partial.update({"pipeline_version": "planning.v1", "history_cutoff": cutoff})
+        job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
     return job
 
 
@@ -519,6 +524,15 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
         check_version(p, inp.base_version)
         if job["base_version"] != inp.base_version:
             raise HTTPException(409, "질문의 기준 버전이 다릅니다.")
+        partial = job["partial"]
+        if partial.get("critical_questions"):
+            for previous in partial.get("decisions", []):
+                if previous["round"] == inp.question_round:
+                    if previous["answers"] != inp.answers:
+                        raise HTTPException(409, "같은 질문 회차에 다른 답변이 제출되었습니다.")
+                    return job
+            if inp.question_round != partial.get("question_round"):
+                raise HTTPException(409, "질문이 변경되었습니다. 현재 질문에 답해 주세요.")
         keys = {q["key"] for q in job["questions"]}
         if set(inp.answers) != keys or any(len(v) > 2000 for v in inp.answers.values()):
             raise HTTPException(
@@ -534,6 +548,17 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
                 return job
             raise HTTPException(409, "답변을 기다리는 실행이 아닙니다.")
         require_project_source(c, p)
+        if partial.get("critical_questions"):
+            undecided = {"", "미정", "미정이에요", "아직미정이에요", "아직정하지않았어요", "아직정하지못했어요", "아직결정하지못했어요", "결정하지못했어요", "모르겠어요", "아직모르겠어요"}
+            if any("".join(value.split()).rstrip(".!?") in undecided for value in inp.answers.values()):
+                return job
+            text = "\n".join("답변: " + inp.answers[q["key"]] for q in job["questions"])
+            message = c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s) RETURNING id", (project_id, text)).fetchone()
+            partial.setdefault("decisions", []).append({"round": inp.question_round, "answers": inp.answers, "questions": job["questions"], "content": text, "message_id": str(message["id"])})
+            for key in list(partial):
+                if key in {"prd", "features", "flow", "wireframes", "implementation", "revise", "repair", "repair_result", "experience", "experience_repaired", "semantic_initial", "semantic_final", "semantic_validation"}:
+                    partial.pop(key)
+            return c.execute("UPDATE studio_jobs SET answers=%s,partial=%s,status='queued',stage='policy_check',updated_at=now() WHERE id=%s RETURNING *", (Jsonb(inp.answers), Jsonb(partial), job_id)).fetchone()
         result = c.execute(
             "UPDATE studio_jobs SET answers=%s,status='queued',updated_at=now() WHERE id=%s RETURNING *",
             (Jsonb(inp.answers), job_id),
@@ -575,7 +600,7 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
     with connect() as c:
         p = project(c, project_id, owner, True)
         check_version(p, inp.base_version)
-        pending = c.execute("SELECT id FROM studio_proposals WHERE project_id=%s AND status='pending'", (project_id,)).fetchone()
+        pending = c.execute("SELECT * FROM studio_proposals WHERE project_id=%s AND status='pending'", (project_id,)).fetchone()
         if (inp.base_proposal_id or p["start_mode"] == "conversation") and (pending["id"] if pending else None) != inp.base_proposal_id:
             raise HTTPException(409, "초안이 변경되었습니다. 현재 초안을 불러온 후 편집해 주세요.")
         if c.execute(
@@ -588,6 +613,18 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
             (project_id, inp.base_version),
         ).fetchone()["snapshot"]
         issues, diff = review(before, candidate)
+        basis = pending["candidate"] if pending else before
+        if candidate.get("planning") and not basis.get("planning"):
+            raise HTTPException(422, "정책·모의 실행 정의는 초안 생성으로 준비해 주세요.")
+        if basis.get("planning"):
+            if candidate.get("planning") and basis["planning"]["policies"] != candidate["planning"]["policies"]:
+                raise HTTPException(422, "업무 정책은 대화로 변경한 뒤 시안을 재생성해 주세요.")
+            if not candidate.get("planning"):
+                issues.append({"severity": "blocking", "target": "planning-semantic", "message": "업무 정책이 제거되었습니다. 시안을 재생성해 주세요."})
+            if pending:
+                from .planning_pipeline import saved_semantic_issues
+                carried = saved_semantic_issues(c, pending) if pending.get("job_id") else [i for i in pending["issues"] if i["target"] == "planning-semantic"]
+                issues += [{**i, "target": "planning-semantic"} for i in carried]
         if before.get("source_context") != candidate.get("source_context"):
             raise HTTPException(422, "기획에 고정된 코드 기준과 근거를 변경할 수 없습니다.")
         if before.get("design_profile") != candidate.get("design_profile"):
@@ -649,6 +686,10 @@ def decide(
                 (project_id, p["current_version"]),
             ).fetchone()["snapshot"]
             issues, _ = review(before, proposal["candidate"])
+            from .planning_pipeline import saved_semantic_issues
+            issues += saved_semantic_issues(c, proposal)
+            if not proposal.get("job_id"):
+                issues += [i for i in proposal["issues"] if i["target"] == "planning-semantic"]
             if any(i["severity"] == "blocking" for i in issues):
                 raise HTTPException(409, "차단 오류를 먼저 해결해 주세요.")
             if issues and not inp.acknowledge_warnings:
@@ -749,6 +790,16 @@ def markdown(s):
                 lines += ["| " + " | ".join(map(cell, b["columns"])) + " |",
                           "| " + " | ".join("---" for _ in b["columns"]) + " |"]
                 lines += ["| " + " | ".join(map(cell, row)) + " |" for row in b["rows"]]
+    if s.get("planning"):
+        lines += ["", "# 업무 정책"]
+        for policy in s["planning"]["policies"]:
+            lines += [f"- [{policy['status']}] {policy['id']}: {policy['statement']}"]
+        lines += ["", "# 확인 필요"] + ["- " + gap for gap in s["planning"]["gaps"]]
+        lines += ["", "# 검수 시나리오 (모의 검토용)"]
+        for case in s["planning"]["scenarios"]:
+            lines += ["## " + case["title"]]
+            for key, label in [("given", "전제"), ("when", "행동"), ("then", "기대 결과")]:
+                lines += ["### " + label] + ["- " + item for item in case[key]]
     return "\n".join(lines + source_markdown(s))
 
 

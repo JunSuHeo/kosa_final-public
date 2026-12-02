@@ -1,9 +1,12 @@
 import copy
 import json
+import time
 from pathlib import Path
 import httpx
 from .config import settings
 from .schema import Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, ImplementationPlan, Discussion, DiscussionV1
+
+from .planning_schema import PolicyAnalysis, Experience, SemanticReview
 
 class ModelError(RuntimeError):
     """Sanitized message safe to show in the UI."""
@@ -15,6 +18,10 @@ class ModelError(RuntimeError):
 
 PROMPT_VERSION = "studio.v1"
 STAGE_MODELS = {
+    "policy_extract": PolicyAnalysis,
+    "policy_check": PolicyAnalysis,
+    "experience": Experience,
+    "semantic_review": SemanticReview,
     "discuss": Discussion,
     "questions": Questions,
     "prd": Prd,
@@ -57,7 +64,7 @@ def generate(stage: str, context: dict, job: dict):
         if stage == "discuss" and version != "business.v2":
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
-    if version not in {"studio.v1", "business.v1", "business.v2"}:
+    if version not in {"studio.v1", "business.v1", "business.v2", "business.v3"}:
         raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
     prompt_file = Path(__file__).resolve().parents[2] / f"prompts/{version}.md"
     if not prompt_file.exists():
@@ -88,6 +95,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
         "Authorization": "Bearer " + s.api_key,
         "Content-Type": "application/json",
     }
+    started = time.monotonic()
     with httpx.Client(timeout=s.llm_timeout_seconds) as client:
         if s.llm_provider == "openrouter":
             response = client.post(
@@ -141,7 +149,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
     usage = {
         "stage": stage, "provider": job["provider"], "model": job["model"],
         "prompt_version": prompt_version, "response_id": data.get("id"),
-        "tokens": data.get("usage", {}),
+        "tokens": data.get("usage", {}), "elapsed_seconds": round(time.monotonic() - started, 3),
     }
     if s.llm_provider == "openrouter":
         choice = data["choices"][0]
@@ -167,6 +175,9 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
 
 def mock_result(stage, ctx):
     """Explicit local UI fixture. Never used as a fallback for live generation."""
+    if stage in {"policy_extract", "policy_check", "experience", "semantic_review"}:
+        from .planning_mock import result
+        return result(stage, ctx)
     idea = ctx.get("idea", "새로운 제품")
     answers = ctx.get("answers", {})
     title = idea.split("\n")[0][:55]
@@ -544,6 +555,7 @@ def mock_result(stage, ctx):
     if stage in {"revise", "repair"}:
         result = copy.deepcopy(ctx["snapshot"])
         result.pop("design_profile", None)
+        result.pop("planning", None)
         if stage == "revise":
             request = ctx.get("request", "수정")
             target = ctx.get("target_id")

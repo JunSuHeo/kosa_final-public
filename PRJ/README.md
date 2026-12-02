@@ -270,3 +270,9 @@ python3 scripts/business_live_smoke.py --base-url http://localhost:8013 --output
 Compose API는 전용 nginx 네트워크만 신뢰하는 `app.proxy` 런처를 사용한다. Linux Docker의 네트워크 라우팅 정보를 전제로 한다. 운영/기존 서비스를 재시작하거나 실제 DB로 검증하지 않고 `make test`, `make e2e`의 일회성 환경으로 확인한다.
 
 저장소를 분석할 때 Graphify 코드 그래프와 커밋 이력의 벡터 검색을 함께 쓰려면 [저장소 지식 인덱스 설정](rules/infra.md#저장소-지식-인덱스-선택-기능)을 참고한다.
+
+### 정책 기반 초안과 모의 테스트
+
+새 업무 대화에서 초안/수정안 생성 시 합의사항·중요 충돌·검수 시나리오·시안 동작·의미 검토를 연결한다. 화면 시안의 **모의 테스트**에서 가상 입력과 등록·상태 변경을 체험한다. 사용법과 제한·검증 명령은 [생성·모의 테스트](docs/planning-simulation.md)를 참고한다.
+
+현재 모델의 실제 호출 품질·시간·비용과 남은 보완점은 [실제 모델 평가](docs/planning-live-validation.md)에 기록했다. 생성 완료와 체험 품질 통과를 구분하며, 운영 준비 완료로 판정한 결과는 아니다.

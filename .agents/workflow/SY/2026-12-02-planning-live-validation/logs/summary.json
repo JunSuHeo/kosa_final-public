@@ -1,0 +1,246 @@
+{
+  "runs": [
+    {
+      "case": "order-1",
+      "status": "completed",
+      "seconds": 1381.481,
+      "checks": {
+        "planning_present": true,
+        "revision_produced": true,
+        "version_unchanged": true
+      },
+      "error": null,
+      "calls": 23,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 1.940412
+    },
+    {
+      "case": "order-2",
+      "status": "completed",
+      "seconds": 1138.499,
+      "checks": {
+        "planning_present": true,
+        "revision_produced": true,
+        "version_unchanged": true
+      },
+      "error": null,
+      "calls": 21,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 1.594729
+    },
+    {
+      "case": "closing-1",
+      "status": "failed",
+      "seconds": 64.901,
+      "checks": {},
+      "error": "Draft not produced; downstream not executed",
+      "calls": 3,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 0.043848
+    },
+    {
+      "case": "closing-2",
+      "status": "completed",
+      "seconds": 790.215,
+      "checks": {
+        "planning_present": true,
+        "revision_produced": true,
+        "version_unchanged": true
+      },
+      "error": null,
+      "calls": 20,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 1.054975
+    },
+    {
+      "case": "conflict-1",
+      "status": "completed",
+      "seconds": 975.462,
+      "checks": {
+        "conflict_waited": true,
+        "undecided_stays_waiting": true,
+        "conflict_resolved": true,
+        "planning_present": true,
+        "revision_produced": true,
+        "version_unchanged": true
+      },
+      "error": null,
+      "calls": 21,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 1.270034
+    },
+    {
+      "case": "conflict-2",
+      "status": "completed",
+      "seconds": 969.102,
+      "checks": {
+        "conflict_waited": true,
+        "undecided_stays_waiting": true,
+        "conflict_resolved": true,
+        "planning_present": true,
+        "revision_produced": true,
+        "version_unchanged": true
+      },
+      "error": null,
+      "calls": 21,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 1.272301
+    },
+    {
+      "case": "long-1",
+      "status": "completed",
+      "seconds": 1101.921,
+      "checks": {
+        "planning_present": true,
+        "revision_produced": true,
+        "version_unchanged": true
+      },
+      "error": null,
+      "calls": 24,
+      "unknown_usage_calls": 0,
+      "estimated_usd_known_usage": 1.995313
+    }
+  ],
+  "stages": {
+    "discuss": {
+      "calls": 20,
+      "failed": 0,
+      "seconds": 300.017,
+      "input_tokens": 173307,
+      "output_tokens": 17345,
+      "cached_input_tokens": 31293,
+      "cache_write_tokens": 141954,
+      "estimated_usd_known_usage": 0.531584,
+      "unknown_usage_calls": 0
+    },
+    "policy_extract": {
+      "calls": 17,
+      "failed": 0,
+      "seconds": 595.708,
+      "input_tokens": 118579,
+      "output_tokens": 37871,
+      "cached_input_tokens": 36480,
+      "cache_write_tokens": 82048,
+      "estimated_usd_known_usage": 0.58758,
+      "unknown_usage_calls": 0
+    },
+    "policy_check": {
+      "calls": 14,
+      "failed": 0,
+      "seconds": 598.266,
+      "input_tokens": 214787,
+      "output_tokens": 37364,
+      "cached_input_tokens": 29640,
+      "cache_write_tokens": 185105,
+      "estimated_usd_known_usage": 0.839451,
+      "unknown_usage_calls": 0
+    },
+    "prd": {
+      "calls": 6,
+      "failed": 0,
+      "seconds": 154.295,
+      "input_tokens": 47129,
+      "output_tokens": 9615,
+      "cached_input_tokens": 10485,
+      "cache_write_tokens": 36626,
+      "estimated_usd_known_usage": 0.1888,
+      "unknown_usage_calls": 0
+    },
+    "features": {
+      "calls": 6,
+      "failed": 0,
+      "seconds": 237.068,
+      "input_tokens": 57014,
+      "output_tokens": 15019,
+      "cached_input_tokens": 11120,
+      "cache_write_tokens": 45876,
+      "estimated_usd_known_usage": 0.266028,
+      "unknown_usage_calls": 0
+    },
+    "flow": {
+      "calls": 6,
+      "failed": 0,
+      "seconds": 136.032,
+      "input_tokens": 70245,
+      "output_tokens": 8403,
+      "cached_input_tokens": 10800,
+      "cache_write_tokens": 59427,
+      "estimated_usd_known_usage": 0.233714,
+      "unknown_usage_calls": 0
+    },
+    "wireframes": {
+      "calls": 6,
+      "failed": 0,
+      "seconds": 131.58,
+      "input_tokens": 80493,
+      "output_tokens": 8114,
+      "cached_input_tokens": 11250,
+      "cache_write_tokens": 69225,
+      "estimated_usd_known_usage": 0.255364,
+      "unknown_usage_calls": 0
+    },
+    "implementation": {
+      "calls": 6,
+      "failed": 0,
+      "seconds": 263.328,
+      "input_tokens": 88877,
+      "output_tokens": 16744,
+      "cached_input_tokens": 12100,
+      "cache_write_tokens": 76759,
+      "estimated_usd_known_usage": 0.360584,
+      "unknown_usage_calls": 0
+    },
+    "experience": {
+      "calls": 19,
+      "failed": 0,
+      "seconds": 1650.648,
+      "input_tokens": 523341,
+      "output_tokens": 106959,
+      "cached_input_tokens": 63234,
+      "cache_write_tokens": 460050,
+      "estimated_usd_known_usage": 2.226152,
+      "unknown_usage_calls": 0
+    },
+    "semantic_review": {
+      "calls": 19,
+      "failed": 0,
+      "seconds": 146.311,
+      "input_tokens": 651484,
+      "output_tokens": 4794,
+      "cached_input_tokens": 38394,
+      "cache_write_tokens": 613033,
+      "estimated_usd_known_usage": 1.584476,
+      "unknown_usage_calls": 0
+    },
+    "repair": {
+      "calls": 8,
+      "failed": 0,
+      "seconds": 1151.024,
+      "input_tokens": 154583,
+      "output_tokens": 75764,
+      "cached_input_tokens": 24150,
+      "cache_write_tokens": 130409,
+      "estimated_usd_known_usage": 1.086126,
+      "unknown_usage_calls": 0
+    },
+    "revise": {
+      "calls": 6,
+      "failed": 0,
+      "seconds": 980.774,
+      "input_tokens": 162994,
+      "output_tokens": 64568,
+      "cached_input_tokens": 17250,
+      "cache_write_tokens": 145726,
+      "estimated_usd_known_usage": 1.011756,
+      "unknown_usage_calls": 0
+    }
+  },
+  "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+  "evaluation_concurrency": 3,
+  "estimate_note": "Standard list-price estimate includes reported 30m/12h cache writes; not an invoice. Unknown calls excluded, not zero.",
+  "estimated_usd_known_usage": 9.171612,
+  "calls": 133,
+  "unknown_usage_calls": 0,
+  "provider_reported_cost_usd": null,
+  "provider_cost_reported_calls": 0
+}

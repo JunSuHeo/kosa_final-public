@@ -1,3 +1,4 @@
+import type { Planning } from "./simulation";
 export type Section = {
   id: string;
   group: string;
@@ -89,6 +90,7 @@ export type ConversationBrief = {
 };
 export type PlanningIntent = "new_feature" | "improve" | "process";
 export type Snapshot = {
+  planning?: Planning | null;
   prd: {
     title: string;
     sections: Section[];

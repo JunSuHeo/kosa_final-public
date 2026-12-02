@@ -1,0 +1,127 @@
+"""Checkpointed preparation and semantic validation for business draft jobs."""
+import copy
+import time
+import uuid
+from psycopg.types.json import Jsonb
+from .db import connect
+from .planning import digest, validate_evidence
+
+
+def messages_for(job):
+    with connect() as c:
+        return c.execute(
+            "SELECT id,role,content FROM studio_messages WHERE project_id=%s AND id<=%s ORDER BY id",
+            (job["project_id"], job["partial"]["history_cutoff"]),
+        ).fetchall()
+
+
+def call(stage, context, job, partial, usage, persist, generate, key=None):
+    key = key or stage
+    if key in partial:
+        return partial[key]
+    if not persist(job["id"], stage=stage):
+        raise RuntimeError("생성이 취소되었습니다.")
+    started = time.monotonic()
+    try:
+        result, tokens = generate(stage, context, job)
+    except Exception as exc:
+        usage.append({"stage": stage, "provider": job["provider"], "model": job["model"], "mode": job["ai_mode"],
+                      "prompt_version": job["prompt_version"], "elapsed_seconds": round(time.monotonic() - started, 3),
+                      "failed": True, "tokens": (getattr(exc, "usage", None) or {}).get("tokens", {})})
+        persist(job["id"], usage=usage, partial=partial)
+        raise
+    tokens["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    partial[key] = result
+    usage.append(tokens)
+    if not persist(job["id"], partial=partial, usage=usage):
+        raise RuntimeError("생성이 취소되었습니다.")
+    return result
+
+
+def wait(job, partial, usage, conflicts):
+    if len({c["key"] for c in conflicts}) != len(conflicts):
+        raise RuntimeError("충돌 질문 key가 중복되었습니다.")
+    round_id = str(uuid.uuid4())
+    questions = [{"key": round_id + ":" + c["key"], "title": c["title"] + "\n" + c["reason"], "options": c["options"]} for c in conflicts]
+    partial["question_round"] = round_id
+    partial["critical_questions"] = True
+    partial["conflicts"] = conflicts
+    with connect() as c:
+        c.execute("SELECT id FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],))
+        current = c.execute("SELECT status FROM studio_jobs WHERE id=%s FOR UPDATE", (job["id"],)).fetchone()
+        if current["status"] != "running":
+            return
+        c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage='policy_check',questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
+                  (Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))
+        text = "초안 생성 전에 중요한 정책을 확인해 주세요.\n" + "\n\n".join(q["title"] + "\n" + " / ".join(q["options"]) for q in questions)
+        c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (job["project_id"], text))
+
+
+def prepare(job, context, persist, generate):
+    partial, usage = job["partial"], job["usage"]
+    messages = messages_for(job)
+    source = context.get("source_context")
+    policies = (context["snapshot"].get("planning") or {}).get("policies", [])
+    # Split large messages as well as long histories; preserve original message IDs.
+    chunks, current, size = [], [], 0
+    for message in messages:
+        for offset in range(0, len(message["content"]), 12000):
+            fragment = {**message, "id": str(message["id"]), "content": message["content"][offset:offset + 12000]}
+            if size + len(fragment["content"]) > 18000 and current:
+                chunks.append(current)
+                current, size = [], 0
+            current.append(fragment)
+            size += len(fragment["content"])
+    if current:
+        chunks.append(current)
+    for index, chunk in enumerate(chunks):
+        result = call("policy_extract", {"policies": policies, "messages": chunk, "source_context": source}, job,
+                      partial, usage, persist, generate, f"policy_chunk_{index}")
+        if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
+            raise RuntimeError("이전 업무 정책이 누락되었습니다.")
+        policies = result["policies"]
+        validate_evidence(policies, messages, source)
+    decisions = partial.get("decisions", [])
+    # Each answer round has a separate checkpoint so restart never repeats completed work.
+    result = call("policy_check", {**context, "policies": policies, "decisions": decisions}, job,
+                  partial, usage, persist, generate, f"policy_check_{len(decisions)}")
+    if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
+        raise RuntimeError("이전 업무 정책이 누락되었습니다.")
+    answer_messages = [{"id": x["message_id"], "content": x["content"]} for x in decisions]
+    validate_evidence(result["policies"], messages + answer_messages, source)
+    ids = {p["id"] for p in result["policies"]}
+    if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
+        raise RuntimeError("충돌 질문의 정책 연결을 확인할 수 없습니다.")
+    if result["conflicts"]:
+        wait(job, partial, usage, result["conflicts"])
+        return False
+    context["planning_policies"] = result["policies"]
+    partial["policy_basis"] = result
+    # Legacy model stages resume at prd/revise; checkpoints below prevent repeated work.
+    return True
+
+
+def enrich(candidate, context, job, persist, generate, key="experience"):
+    partial, usage = job["partial"], job["usage"]
+    experience = call("experience", {**context, "candidate": candidate}, job, partial, usage, persist, generate, key)
+    candidate["planning"] = {"version": "planning.v1", "policies": copy.deepcopy(context["planning_policies"]),
+                             "gaps": partial["policy_basis"]["gaps"], **experience}
+    return candidate
+
+
+def evaluate(candidate, context, job, persist, generate, key):
+    result = call("semantic_review", {**context, "candidate": candidate}, job, job["partial"], job["usage"], persist, generate, key)
+    ids = {p["id"] for p in context["planning_policies"]}
+    if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
+        raise RuntimeError("의미 검토의 정책 연결을 확인할 수 없습니다.")
+    return result
+
+
+def saved_semantic_issues(c, proposal):
+    if not proposal.get("job_id") or not proposal["candidate"].get("planning"):
+        return []
+    row = c.execute("SELECT partial FROM studio_jobs WHERE id=%s", (proposal["job_id"],)).fetchone()
+    validation = (row or {}).get("partial", {}).get("semantic_validation")
+    if not validation or validation["candidate_hash"] != digest(proposal["candidate"]):
+        return [{"severity": "blocking", "target": "planning", "message": "초안의 의미 검토를 다시 수행해 주세요."}]
+    return validation["issues"]

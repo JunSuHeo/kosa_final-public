@@ -466,6 +466,12 @@ export function FeaturesView({
                       </ul>
                     </div>
                   </div>
+                  {snapshot.planning?.scenarios.filter(c => c.feature_ids.includes(feature.id)).map(c => (
+                    <details className="simulation-case" key={c.id}>
+                      <summary>검수 시나리오 · {c.title}</summary>
+                      {([["given", "전제"], ["when", "행동"], ["then", "기대 결과"]] as const).map(([key, label]) => <div key={key}><strong>{label}</strong><ul>{c[key].map((text, i) => <li key={i}>{text}</li>)}</ul></div>)}
+                    </details>
+                  ))}
                 </article>
               ))}
           </section>

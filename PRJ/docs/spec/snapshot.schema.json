@@ -21,6 +21,155 @@
       "title": "AcceptanceCase",
       "type": "object"
     },
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "block_id": {
+          "title": "Block Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "create",
+            "update",
+            "navigate",
+            "message"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "policy_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Policy Ids",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "needs_confirmation",
+            "unsupported"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "guards": {
+          "items": {
+            "$ref": "#/$defs/Guard"
+          },
+          "maxItems": 20,
+          "title": "Guards",
+          "type": "array"
+        },
+        "enabled_when": {
+          "$ref": "#/$defs/Conditions"
+        },
+        "table_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Table Id"
+        },
+        "key_field_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Key Field Id"
+        },
+        "assignments": {
+          "items": {
+            "$ref": "#/$defs/Assignment"
+          },
+          "maxItems": 30,
+          "title": "Assignments",
+          "type": "array"
+        },
+        "target_screen_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Screen Id"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "block_id",
+        "kind",
+        "policy_ids",
+        "status",
+        "reason",
+        "guards",
+        "enabled_when",
+        "table_id",
+        "key_field_id",
+        "assignments",
+        "target_screen_id",
+        "message"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "Assignment": {
+      "additionalProperties": false,
+      "properties": {
+        "field_id": {
+          "title": "Field Id",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field_id",
+        "value"
+      ],
+      "title": "Assignment",
+      "type": "object"
+    },
     "Block": {
       "additionalProperties": false,
       "properties": {
@@ -221,6 +370,114 @@
       "title": "CodeEvidence",
       "type": "object"
     },
+    "Condition": {
+      "additionalProperties": false,
+      "properties": {
+        "field_id": {
+          "title": "Field Id",
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "eq",
+            "ne",
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "in",
+            "exists"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        },
+        "other_field_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Other Field Id"
+        },
+        "choices": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxItems": 30,
+          "title": "Choices",
+          "type": "array"
+        }
+      },
+      "required": [
+        "field_id",
+        "op",
+        "value",
+        "other_field_id",
+        "choices"
+      ],
+      "title": "Condition",
+      "type": "object"
+    },
+    "Conditions": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "conditions": {
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "maxItems": 20,
+          "title": "Conditions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "conditions"
+      ],
+      "title": "Conditions",
+      "type": "object"
+    },
     "DesignProfile": {
       "additionalProperties": false,
       "properties": {
@@ -327,6 +584,36 @@
       "title": "Edge",
       "type": "object"
     },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "message",
+            "code"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "quote"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
     "Feature": {
       "additionalProperties": false,
       "properties": {
@@ -429,6 +716,24 @@
       "title": "Flow",
       "type": "object"
     },
+    "Guard": {
+      "additionalProperties": false,
+      "properties": {
+        "when": {
+          "$ref": "#/$defs/Conditions"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "when",
+        "message"
+      ],
+      "title": "Guard",
+      "type": "object"
+    },
     "ImplementationPlan": {
       "additionalProperties": false,
       "properties": {
@@ -527,6 +832,25 @@
       "title": "ImplementationPlan",
       "type": "object"
     },
+    "InputBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "block_id": {
+          "title": "Block Id",
+          "type": "string"
+        },
+        "field_id": {
+          "title": "Field Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "block_id",
+        "field_id"
+      ],
+      "title": "InputBinding",
+      "type": "object"
+    },
     "Node": {
       "additionalProperties": false,
       "properties": {
@@ -588,6 +912,121 @@
         "y"
       ],
       "title": "Node",
+      "type": "object"
+    },
+    "Planning": {
+      "additionalProperties": false,
+      "properties": {
+        "traces": {
+          "items": {
+            "$ref": "#/$defs/Trace"
+          },
+          "maxItems": 300,
+          "title": "Traces",
+          "type": "array"
+        },
+        "scenarios": {
+          "items": {
+            "$ref": "#/$defs/Scenario"
+          },
+          "maxItems": 100,
+          "title": "Scenarios",
+          "type": "array"
+        },
+        "simulation": {
+          "$ref": "#/$defs/Simulation"
+        },
+        "version": {
+          "const": "planning.v1",
+          "default": "planning.v1",
+          "title": "Version",
+          "type": "string"
+        },
+        "policies": {
+          "items": {
+            "$ref": "#/$defs/Policy"
+          },
+          "maxItems": 300,
+          "title": "Policies",
+          "type": "array"
+        },
+        "gaps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Gaps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "traces",
+        "scenarios",
+        "simulation",
+        "policies",
+        "gaps"
+      ],
+      "title": "Planning",
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 3000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "confirmed",
+            "unresolved",
+            "excluded",
+            "superseded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "user",
+            "existing_code",
+            "inference"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "maxItems": 20,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "replaces": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Replaces",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "statement",
+        "status",
+        "origin",
+        "evidence",
+        "replaces"
+      ],
+      "title": "Policy",
       "type": "object"
     },
     "Prd": {
@@ -688,6 +1127,207 @@
         "acceptance"
       ],
       "title": "Requirement",
+      "type": "object"
+    },
+    "Scenario": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "default": "ready",
+          "enum": [
+            "ready",
+            "needs_confirmation",
+            "unsupported"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "policy_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Policy Ids",
+          "type": "array"
+        },
+        "feature_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "minItems": 1,
+          "title": "Feature Ids",
+          "type": "array"
+        },
+        "given": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Given",
+          "type": "array"
+        },
+        "when": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "When",
+          "type": "array"
+        },
+        "then": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Then",
+          "type": "array"
+        },
+        "start_screen_id": {
+          "title": "Start Screen Id",
+          "type": "string"
+        },
+        "initial": {
+          "items": {
+            "$ref": "#/$defs/Assignment"
+          },
+          "maxItems": 80,
+          "title": "Initial",
+          "type": "array"
+        },
+        "tables": {
+          "items": {
+            "$ref": "#/$defs/TableSeed"
+          },
+          "maxItems": 20,
+          "title": "Tables",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ScenarioStep"
+          },
+          "maxItems": 30,
+          "title": "Steps",
+          "type": "array"
+        },
+        "expected_tables": {
+          "items": {
+            "$ref": "#/$defs/TableSeed"
+          },
+          "maxItems": 20,
+          "title": "Expected Tables",
+          "type": "array"
+        },
+        "expected": {
+          "$ref": "#/$defs/Conditions"
+        },
+        "expected_screen_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Screen Id"
+        },
+        "expected_message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Message"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "policy_ids",
+        "feature_ids",
+        "given",
+        "when",
+        "then",
+        "start_screen_id",
+        "initial",
+        "tables",
+        "steps",
+        "expected",
+        "expected_screen_id",
+        "expected_message"
+      ],
+      "title": "Scenario",
+      "type": "object"
+    },
+    "ScenarioStep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "set",
+            "click",
+            "select"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "target_id": {
+          "title": "Target Id",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        },
+        "row_index": {
+          "maximum": 99,
+          "minimum": 0,
+          "title": "Row Index",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "target_id",
+        "value",
+        "row_index"
+      ],
+      "title": "ScenarioStep",
       "type": "object"
     },
     "ScopeItem": {
@@ -825,6 +1465,210 @@
       "title": "Section",
       "type": "object"
     },
+    "SimField": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "number",
+            "select",
+            "boolean",
+            "role"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "initial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Initial"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Options",
+          "type": "array"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Minimum"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Maximum"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "type",
+        "initial",
+        "options",
+        "required",
+        "minimum",
+        "maximum"
+      ],
+      "title": "SimField",
+      "type": "object"
+    },
+    "SimTable": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "block_id": {
+          "title": "Block Id",
+          "type": "string"
+        },
+        "field_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Field Ids",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "maxItems": 100,
+          "title": "Rows",
+          "type": "array"
+        },
+        "select_when": {
+          "$ref": "#/$defs/Conditions"
+        },
+        "selection_message": {
+          "title": "Selection Message",
+          "type": "string"
+        },
+        "policy_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Policy Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "block_id",
+        "field_ids",
+        "rows",
+        "select_when",
+        "selection_message",
+        "policy_ids"
+      ],
+      "title": "SimTable",
+      "type": "object"
+    },
+    "Simulation": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/SimField"
+          },
+          "maxItems": 80,
+          "title": "Fields",
+          "type": "array"
+        },
+        "inputs": {
+          "items": {
+            "$ref": "#/$defs/InputBinding"
+          },
+          "maxItems": 80,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "tables": {
+          "items": {
+            "$ref": "#/$defs/SimTable"
+          },
+          "maxItems": 20,
+          "title": "Tables",
+          "type": "array"
+        },
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "maxItems": 80,
+          "title": "Actions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "fields",
+        "inputs",
+        "tables",
+        "actions"
+      ],
+      "title": "Simulation",
+      "type": "object"
+    },
     "SourceContext": {
       "additionalProperties": false,
       "properties": {
@@ -898,6 +1742,86 @@
       ],
       "title": "SourceContext",
       "type": "object"
+    },
+    "TableSeed": {
+      "additionalProperties": false,
+      "properties": {
+        "table_id": {
+          "title": "Table Id",
+          "type": "string"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "maxItems": 100,
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "required": [
+        "table_id",
+        "rows"
+      ],
+      "title": "TableSeed",
+      "type": "object"
+    },
+    "Trace": {
+      "additionalProperties": false,
+      "properties": {
+        "policy_id": {
+          "title": "Policy Id",
+          "type": "string"
+        },
+        "requirement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Requirement Ids",
+          "type": "array"
+        },
+        "feature_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Feature Ids",
+          "type": "array"
+        },
+        "screen_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Screen Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "policy_id",
+        "requirement_ids",
+        "feature_ids",
+        "screen_ids"
+      ],
+      "title": "Trace",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -931,6 +1855,17 @@
       "maxItems": 16,
       "title": "Screens",
       "type": "array"
+    },
+    "planning": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Planning"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "source_context": {
       "anyOf": [

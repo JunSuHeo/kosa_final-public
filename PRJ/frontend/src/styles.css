@@ -3431,3 +3431,20 @@ a {
   bottom: auto;
   margin: 0 0 12px;
 }
+
+/* Local policy simulation: ordinary controls, no remote side effects. */
+.simulation-view { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px; overflow: auto; }
+.simulation-toolbar, .simulation-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.simulation-controls label, .simulation-field, .simulation-feedback label { display: flex; flex-direction: column; gap: 8px; }
+.simulation-controls select, .simulation-field input, .simulation-field select, .simulation-feedback textarea { padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: white; color: #172033; }
+.simulation-notice, .simulation-case { background: #f1f5f9; border-radius: 8px; padding: 12px; margin: 16px 0; }
+.simulation-page { background: white; color: #172033; border: 1px solid #cbd5e1; border-radius: 12px; padding: 24px; display: grid; gap: 18px; }
+.simulation-field { max-width: 560px; }
+.simulation-action { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.simulation-page table { border-collapse: collapse; width: 100%; }
+.simulation-page td, .simulation-page th { border-bottom: 1px solid #cbd5e1; padding: 10px; text-align: left; }
+.simulation-page small { display: block; }
+.simulation-result { min-height: 40px; padding: 12px; border-left: 3px solid #2563eb; }
+.simulation-feedback { display: grid; gap: 10px; margin-top: 20px; }
+.simulation-feedback textarea { min-height: 80px; width: 100%; }
+@media (max-width: 700px) { .simulation-view { padding: 12px; } .simulation-page { padding: 12px; } .simulation-controls label { width: 100%; } }
