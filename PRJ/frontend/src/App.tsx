@@ -911,9 +911,7 @@ export default function App() {
             onOpen={(id, confirmed) => navigate(id, undefined, confirmed)}
             onOpenShared={openShared}
             onStart={(source, intent) => openPage("intake", source, intent)}
-            onSettings={() =>
-              openPage(allowed("sources.manage") ? "settings" : "assignments")
-            }
+            onAssignments={() => openPage("assignments")}
             onError={handleError}
           />
         )

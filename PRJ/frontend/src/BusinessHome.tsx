@@ -57,7 +57,7 @@ export default function BusinessHome({
   onOpen,
   onOpenShared,
   onStart,
-  onSettings,
+  onAssignments,
   onError,
 }: {
   identity: Identity;
@@ -72,7 +72,7 @@ export default function BusinessHome({
   onOpen: (id: string, confirmed: boolean) => void;
   onOpenShared: (id: string) => void;
   onStart: (source: Source, intent: PlanningIntent) => void;
-  onSettings: () => void;
+  onAssignments: () => void;
   onError: (e: unknown) => void;
 }) {
   const [sources, setSources] = useState<Source[]>([]);
@@ -137,10 +137,9 @@ export default function BusinessHome({
           <Brand />
         </div>
         <div className="business-header-actions">
-          {!navigation && (canManage || canAssign) && (
-            <button className="secondary" onClick={onSettings}>
-              <Settings2 size={16} />{" "}
-              {canManage ? "업무 연결 설정" : "업무 배정"}
+          {!navigation && !canManage && canAssign && (
+            <button className="secondary" onClick={onAssignments}>
+              <Settings2 size={16} /> 업무 배정
             </button>
           )}
           {accountMenu}
