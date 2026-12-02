@@ -84,7 +84,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 ## H-PlanIT 업무 대화 계약 (2026-11-16)
 
-기존 API와 불변 revision 계약을 유지하며 다음 흐름을 추가한다. 계정/권한 관리와 IT 최종 승인 분리는 후속 범위다. 화면의 ‘현업 확인본 저장’은 기존 approve에 해당하며 IT 승인 상태를 만들지 않는다.
+기존 API와 불변 revision 계약을 유지하며 다음 흐름을 추가한다. 이 문단은 2026-11-16 당시 범위의 기록이다. 계정/권한 관리는 이후 구현되어 [DB 계정·로그인·권한 (2026-11-20)](#db-계정로그인권한-2026-11-20)에 계약이 있으며, IT 최종 승인 분리는 현재도 후속 범위다. 화면의 ‘현업 확인본 저장’은 기존 approve에 해당하며 IT 승인 상태를 만들지 않는다.
 
 - 홈은 게시된 업무를 선택한다. 첫 업무 설명을 전송할 때 `POST /api/projects`에 `start_mode=conversation`, `planning_intent=new_feature|improve|process`, `source_publication_id`와 대응하는 source/snapshot을 보낸다. 프로젝트·revision 0·첫 메시지·discuss job을 원자 저장한다. 기존 generate 모드와 source 없는 과거 기획은 호환한다.
 - `POST /api/projects/{id}/jobs`의 kind는 generate/revise/discuss/repair다. discuss는 업무 대화와 `project.conversation_brief`만 저장한다. generate/revise는 사용자의 명시적인 작성 요청에서 실행한다. 실행에는 prompt_version, 대화 요약과 최근 대화(최대 24,000자), 대상 항목을 고정한다.
@@ -120,7 +120,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ### DB 계정·로그인·권한 (2026-11-20)
 
-브라우저 앱은 서버 AccountService만 사용한다. 계정·역할·활성 상태는 `studio_accounts`, 역할별 권한은 `studio_role_permissions`, 등록/변경 작업은 `studio_account_operations`, 세션은 `studio_auth_sessions`, 이력은 `studio_audit`, 로그인 제한은 `studio_login_attempts`에 저장한다. 비밀번호 검증은 Supabase Auth가 수행하며 앱 테이블·브라우저에는 비밀번호와 검증값을 저장하지 않는다. sessionStorage에는 서버가 발급한 세션 토큰·만료 시각과 요청 재시도용 작업 ID만 보관한다. 이전 목업 계정/세션은 초기화 시 제거하며 `local:` 토큰이나 브라우저 권한 변조로 로그인할 수 없다.
+브라우저 앱은 서버 AccountService만 사용한다. 계정·역할·활성 상태는 `studio_accounts`, 역할별 권한은 `studio_role_permissions`, 등록/변경 작업은 `studio_account_operations`, 세션은 `studio_auth_sessions`, 이력은 `studio_audit`, 로그인 제한은 `studio_login_attempts`에 저장한다. 비밀번호 검증은 Supabase Auth가 수행하며 앱 테이블(DB)에는 비밀번호와 검증값을 저장하지 않는다. sessionStorage(탭 수명)에는 서버가 발급한 세션 토큰·만료 시각, 요청 재시도용 작업 ID와 작업 키(생성은 로그인 ID·이름·역할, 재설정은 대상 계정 ID), 업무 임시 입력(`drafts.ts`), GitHub 연결 폼 입력(`githubConnection.ts`)을 보관한다. 재시도 동일성 비교용 비밀번호 원문은 페이지 메모리에만 남는다. 요청 성공, 작업 대체(`account_operation_superseded`) 거절, 명시적 로그아웃, 새로고침 때 사라지며 그 밖의 실패 뒤와 인증 만료만으로는 지워지지 않는다. 다만 성공·작업 대체 정리(`forget`)는 sessionStorage 작업 ID 갱신이 먼저이고 이 쓰기가 실패하면 메모리 삭제 전에 예외가 나 원문이 남을 수 있으며, 로그아웃도 세션·작업 ID의 저장소 정리를 먼저 하므로 저장소 작업이 실패하면 메모리 정리에 이르지 못할 수 있다. localStorage·sessionStorage 등 브라우저 영속 저장소에는 비밀번호와 검증값을 저장하지 않는다. 이전 목업 계정/세션은 초기화 시 제거하며 `local:` 토큰이나 브라우저 권한 변조로 로그인할 수 없다.
 
 - `POST /api/auth/login`: ID·비밀번호로 로그인한다. 응답은 access/refresh token, expires_in, identity(account/policy)다.
 - `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`: 갱신·세션 해제·현재 DB 계정/정책 조회다. 서버는 JWT와 등록된 세션 버전·계정 활성 상태를 확인한다.

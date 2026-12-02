@@ -53,7 +53,7 @@ import { ImplementationDocument } from "./Sources";
 import BusinessHome, { Brand, Intake } from "./BusinessHome";
 import SharedProject from "./SharedProject";
 import SourceSettings from "./SourceSettings";
-import { clearTabDrafts, readTabDraft, removeTabDraft, tabDraftKey, writeTabDraft } from "./drafts";
+import { clearTabDrafts, DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, tabDraftSaveFailed, writeTabDraft } from "./drafts";
 import "./journey.css";
 
 type EditorDraft = {
@@ -148,6 +148,13 @@ export default function App() {
   const enteredProject = useRef<string | null>(null);
   const [staleEdit, setStaleEdit] = useState(false);
   const [hasUnsent, setHasUnsent] = useState(false);
+  const [unsentSaveFailed, setUnsentSaveFailed] = useState(false);
+  const onUnsentChange = useCallback((pending: boolean, failed: boolean) => {
+    setHasUnsent(pending);
+    setUnsentSaveFailed(failed);
+  }, []);
+  // Set by the edit draft writers; read after the edit state update re-renders.
+  const editSaveFailed = useRef(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -236,8 +243,10 @@ export default function App() {
     setCandidate(!projectRoute().confirmed);
     restoredProject.current = null;
     enteredProject.current = null;
+    editSaveFailed.current = false;
     setStaleEdit(false);
     setHasUnsent(false);
+    setUnsentSaveFailed(false);
     proposalRef.current = null;
     historyRequest.current++;
     if (projectId && authed && allowed("plans.read"))
@@ -256,6 +265,7 @@ export default function App() {
       return;
     }
     editBasis.current = saved;
+    editSaveFailed.current = tabDraftSaveFailed(editorKey);
     setCandidate(saved.candidate);
     setEdit(saved.snapshot);
   }, [bundle, editorKey, projectId]);
@@ -423,7 +433,7 @@ export default function App() {
       const next = structuredClone(previous);
       fn(next);
       if (editorKey && editBasis.current)
-        writeTabDraft(editorKey, { ...editBasis.current, snapshot: next });
+        editSaveFailed.current = !writeTabDraft(editorKey, { ...editBasis.current, snapshot: next });
       return next;
     });
   const setArtifactRoute = (next: Tab | null, review: boolean, confirmed = false, replace = false) => {
@@ -474,13 +484,14 @@ export default function App() {
       candidate: viewIsCandidate,
     };
     const draft = structuredClone(snapshot);
-    writeTabDraft(editorKey, { ...editBasis.current, snapshot: draft });
+    editSaveFailed.current = !writeTabDraft(editorKey, { ...editBasis.current, snapshot: draft });
     setStaleEdit(false);
     setEdit(draft);
   };
   const discardEdit = () => {
     if (editorKey) removeTabDraft(editorKey);
     editBasis.current = null;
+    editSaveFailed.current = false;
     setEdit(null);
     setStaleEdit(false);
   };
@@ -586,7 +597,7 @@ export default function App() {
         await refresh().catch(handleError);
       }
     }));
-  const send = async (request: string) =>
+  const send = async (request: string, onAccepted?: () => void) =>
     !!(await run(async () => {
       if (!bundle || !projectId || !identity) return;
       const owner = identity.account.id;
@@ -605,6 +616,7 @@ export default function App() {
       writeTabDraft(key, operation);
       const accepted = await api<Job>(`/api/projects/${id}/jobs`, { id: operation.id, ...operation.payload });
       removeTabDraft(key);
+      onAccepted?.();
       if (accountRef.current === owner && idRef.current === id) {
         setBundle((previous) => previous && previous.project.id === id ? { ...previous, job: accepted } : previous);
         await refresh().catch(handleError);
@@ -1061,7 +1073,7 @@ export default function App() {
                   onRetry={() => void retryJob()}
                   working={working}
                   draftScope={`${identity!.account.id}:${bundle.project.id}`}
-                  onUnsentChange={setHasUnsent}
+                  onUnsentChange={onUnsentChange}
                 />
               ) : panel === "review" ? (
                 <Review
@@ -1247,7 +1259,8 @@ export default function App() {
               />
               <div className="header-status">
                 <span className="status-dot" />
-                {edit ? "직접 편집 미저장" : hasUnsent ? "미전송 입력 임시 보관" :
+                {edit ? (editSaveFailed.current ? `직접 편집 미저장 · ${DRAFT_SAVE_FAILED}` : "직접 편집 미저장")
+                  : hasUnsent ? (unsentSaveFailed ? `미전송 입력 · ${DRAFT_SAVE_FAILED}` : "미전송 입력 임시 보관") :
                   bundle.job?.status === "awaiting_answers" ? "답변 대기" :
                   busy ? "기획 정리 중" : working ? "저장 중…" : "전송한 대화 저장됨"}
               </div>
@@ -1265,6 +1278,11 @@ export default function App() {
               <div className="draft-conflict" role="alert">
                 <p>다른 기준 버전에서 작성한 임시 편집이 있습니다. 현재 문서에는 자동 적용하지 않았습니다.</p>
                 <button className="secondary" onClick={discardEdit}>임시 편집 버리기</button>
+              </div>
+            )}
+            {edit && editSaveFailed.current && (
+              <div className="draft-conflict" role="alert">
+                <p>직접 편집 미저장 · {DRAFT_SAVE_FAILED}</p>
               </div>
             )}
             <div className="journey-stage" role="status">

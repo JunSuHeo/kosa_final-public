@@ -1,0 +1,154 @@
+"""Mock-only tests for compare_baseline.py. No network; run from PRJ/backend (no DB needed)."""
+import copy
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import compare_baseline as cb  # noqa: E402
+
+
+def snapshot():
+    return {
+        "prd": {"title": "t", "sections": [{"id": "prd-1", "group": "개요", "title": "개요", "content": "내용"}],
+                "roles": ["사용자"], "platforms": ["mobile"], "assumptions": []},
+        "requirements": [{"id": "req-1", "title": "r", "description": "d", "priority": "P0", "acceptance": ["a"]}],
+        "features": [{"id": "feat-1", "requirement_id": "req-1", "title": "f", "description": "d", "actor": "사용자",
+                      "preconditions": [], "steps": ["s"], "exceptions": ["e"], "acceptance": ["a"]}],
+        "flow": {"nodes": [{"id": "node-1", "type": "start", "title": "s", "section": "x", "feature_ids": [], "x": 0, "y": 0},
+                           {"id": "node-2", "type": "screen", "title": "화면", "section": "x", "feature_ids": ["feat-1"], "x": 320, "y": 0},
+                           {"id": "node-3", "type": "end", "title": "e", "section": "x", "feature_ids": [], "x": 640, "y": 0}],
+                 "edges": [{"id": "edge-1", "source": "node-1", "target": "node-2", "label": ""},
+                           {"id": "edge-2", "source": "node-2", "target": "node-3", "label": ""}]},
+        "screens": [{"id": "screen-1", "node_id": "node-2", "title": "화면", "device": "mobile", "layout": "form",
+                     "blocks": [{"id": "block-1", "type": "button", "label": "저장", "content": "", "target_screen_id": None}]}],
+    }
+
+
+def fake_post(outputs, cost=0.01, status=200):
+    calls = []
+
+    def post(body, key, timeout):
+        calls.append(body)
+        if status >= 400:
+            return status, {}
+        text = outputs.pop(0)
+        return 200, {"choices": [{"finish_reason": "stop", "message": {"content": text}}], "usage": {"cost": cost, "total_tokens": 100}}
+
+    post.calls = calls
+    return post
+
+
+def edited(snap):
+    s = copy.deepcopy(snap)
+    s["screens"][0]["blocks"][0]["label"] = "저장 · 확인"
+    return s
+
+
+def test_validate_counts_schema_and_reference_errors():
+    assert cb.validate(snapshot())[:2] == (0, 0)
+    bad = snapshot()
+    bad["features"][0]["requirement_id"] = "req-x"
+    assert cb.validate(bad)[1] == 1
+    bad = snapshot()
+    bad["extra"] = 1
+    assert cb.validate(bad)[0] >= 1
+    assert cb.validate("x")[0] == 1
+
+
+def test_scope_violation_ignores_exclusion_statements():
+    s = snapshot()
+    s["prd"]["sections"][0]["content"] = "결제는 제외한다"
+    assert cb.scope_violations("reading-1", s) == []
+    s["features"][0]["title"] = "결제 기능"
+    assert [h["keyword"] for h in cb.scope_violations("rooms", s)] == ["결제"]
+
+
+def test_edit_check_detects_exact_and_extra_changes():
+    before = snapshot()
+    edit = {"target": "block-1", "label": "저장 · 확인"}
+    assert cb.edit_check(before, edited(before), edit) == (True, [])
+    extra = edited(before)
+    extra["features"][0]["title"] = "바뀜"
+    exact, diff = cb.edit_check(before, extra, edit)
+    assert exact is False and diff == ["feature:feat-1"]
+    assert cb.edit_check(before, None, edit) == (False, [])
+    assert cb.edit_check(before, None, None) == (None, [])
+
+
+def test_baseline_run_counts_failures_and_never_retries(tmp_path):
+    good = json.dumps(snapshot())
+    post = fake_post([good, "```json\n" + json.dumps(edited(snapshot())) + "\n```"])
+    cb.run_baseline(tmp_path, "m1", "vendor/x", {"reading": "idea"}, 1, 5, "k", post)
+    assert len(post.calls) == 2 and post.calls[0]["model"] == "vendor/x"
+    record = json.loads((tmp_path / "baseline-m1" / "reading-1.json").read_text())
+    result = cb.score_baseline_record(record)
+    assert result["structural_pass"] and result["calls"] == 2 and result["cost_usd"] == 0.02
+
+    failing = fake_post([], status=500)
+    cb.run_baseline(tmp_path, "m2", "vendor/y", {"reading": "idea"}, 1, 5, "k", failing)
+    assert len(failing.calls) == 1  # failed generation: no edit call, no retry
+    cb.run_baseline(tmp_path, "m2", "vendor/y", {"reading": "idea"}, 1, 5, "k", failing)
+    assert len(failing.calls) == 1  # finished failure is not redone
+    bad = cb.score_baseline_record(json.loads((tmp_path / "baseline-m2" / "reading-1.json").read_text()))
+    assert not bad["generated"] and not bad["structural_pass"] and bad["unreported_cost_calls"] == 1
+
+
+def test_non_json_output_is_failure(tmp_path):
+    post = fake_post(["not json"])
+    cb.run_baseline(tmp_path, "m", "v/x", {"rooms": "i"}, 1, 5, "k", post)
+    record = json.loads((tmp_path / "baseline-m" / "rooms-1.json").read_text())
+    assert record["generation"]["ok"] is False and record["finished"]
+
+
+def test_budget_guard_stops_before_next_call(tmp_path):
+    post = fake_post([json.dumps(snapshot()), json.dumps(edited(snapshot()))] * 3, cost=0.6)
+    try:
+        cb.run_baseline(tmp_path, "m", "v/x", {"reading": "i", "rooms": "i"}, 1, 1.0, "k", post)
+    except cb.BudgetReached:
+        pass
+    else:
+        raise AssertionError("budget guard did not fire")
+    assert len(post.calls) == 2  # 0.6 -> 1.2 >= cap before third call
+
+
+def test_unknown_cost_reserved_in_budget(tmp_path):
+    folder = tmp_path / "baseline-m"
+    folder.mkdir()
+    (folder / "a.json").write_text(json.dumps({"calls": [{"usage": {}}, {"usage": {"cost": 0.1}}]}))
+    assert cb.spent(tmp_path) == 0.1 + cb.UNKNOWN_COST_RESERVE_USD
+
+
+def test_studio_scoring_and_summary_include_missing_runs(tmp_path):
+    before = snapshot()
+    record = {"case": "reading-1", "edit": {"target": "block-1", "label": "저장 · 확인"}, "elapsed_seconds": 5,
+              "generation": {"proposal": {"candidate": before}, "job": {"usage": [{"tokens": {"cost": 0.02, "total_tokens": 10}}]}},
+              "revision": {"proposal": {"candidate": edited(before)}, "job": {"usage": []}}}
+    studio = tmp_path / "studio"
+    studio.mkdir()
+    (studio / "reading-1.json").write_text(json.dumps(record))
+    summary = cb.build_summary(tmp_path / "out", studio)
+    g = summary["groups"][0]
+    assert g["structural_pass"] == 1 and g["expected_runs"] == 6 and g["missing_or_unfinished_runs"] == 5
+    assert "studio" in cb.report_markdown(summary)
+
+
+def test_blind_sheet_hides_sources_and_maps_separately(tmp_path):
+    before = snapshot()
+    studio = tmp_path / "studio"
+    studio.mkdir()
+    (studio / "reading-1.json").write_text(json.dumps({"case": "reading-1", "edit": {"target": "block-1", "label": "저장 · 확인"},
+        "generation": {"proposal": {"candidate": before}}, "revision": {"proposal": {"candidate": edited(before)}}}))
+    out = tmp_path / "out"
+    cb.run_baseline(out, "m1", "vendor/secret-model", {"reading": "i"}, 1, 5, "k", fake_post([json.dumps(before), json.dumps(edited(before))]))
+    mapping, sheet, review = cb.blind_sheet(out, studio, seed=1)
+    assert set(mapping["reading-1"]) == {"A", "B"} and set(mapping["reading-1"].values()) == {"studio", "baseline-m1"}
+    assert "secret-model" not in sheet and "studio" not in sheet.lower() and "baseline" not in sheet
+    assert "reading-1" in review
+    assert cb.blind_sheet(out, studio, seed=1)[0] == mapping  # seeded and reproducible
+
+
+def test_plan_estimate_and_model_parsing():
+    assert cb.estimate(3, 2, 5)["max_calls_total"] == 3 * 3 * 2 * 2
+    assert cb.parse_models(["a-b=x/y"], None) == {"a-b": "x/y"}
+    assert cb.parse_models(None, "a=x/y,b=z/w") == {"a": "x/y", "b": "z/w"}

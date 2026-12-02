@@ -64,6 +64,33 @@ const statuses: Record<string, string> = {
   failed: "실패",
 };
 
+// 상태 조회 1회의 제한 시간(최초 조회·폴링 공통, 인증 갱신 대기 포함). 평소 응답은 짧은 GET이라
+// 10초면 충분하고, 최대 백오프(12.8초)와 비슷한 규모여서 멈춘 요청 하나로 화면이 오래 정지하지 않는다.
+const POLL_TIMEOUT_MS = 10000;
+const TIMEOUT_MESSAGE = "검토 상태 확인이 지연되고 있어요.";
+class PollTimeout extends Error {}
+// 인증 갱신 대기를 포함한 전체 시간을 Promise.race로 제한한다. 시간이 지나면 요청을 abort하고
+// PollTimeout으로 거절한다(api()의 갱신 대기도 이 signal로 함께 끝난다). 바깥 signal이 abort되면 요청도 중단한다.
+function getReport(url: string, outer: AbortSignal) {
+  const request = new AbortController();
+  const abortRequest = () => request.abort();
+  outer.addEventListener("abort", abortRequest);
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    limit = setTimeout(() => {
+      request.abort();
+      reject(new PollTimeout());
+    }, POLL_TIMEOUT_MS);
+  });
+  return Promise.race([
+    api<RoleReport | null>(url, undefined, undefined, request.signal),
+    timeout,
+  ]).finally(() => {
+    clearTimeout(limit);
+    outer.removeEventListener("abort", abortRequest);
+  });
+}
+
 export type RoleReviewProps = {
   projectId: string;
   proposalId: string | null;
@@ -89,6 +116,8 @@ export default function RoleReview({
   const target = proposalId ? { proposal_id: proposalId } : { version };
   const query = proposalId ? `proposal_id=${proposalId}` : `version=${version}`;
   const available = !!proposalId || version > 0;
+  const currentKey = useRef(`${path}?${query}`);
+  currentKey.current = `${path}?${query}`;
   useEffect(() => {
     alive.current = true;
     const controller = new AbortController();
@@ -98,23 +127,33 @@ export default function RoleReview({
         alive.current = false;
       };
     }
-    api<RoleReport | null>(
-      `${path}?${query}`,
-      undefined,
-      undefined,
-      controller.signal,
-    )
-      .then((r) => {
-        if (alive.current) setReport(r);
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted && alive.current) setError(e.message);
-      })
-      .finally(() => {
-        if (alive.current) setLoading(false);
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const load = () => {
+      getReport(`${path}?${query}`, controller.signal)
+        .then((r) => {
+          if (controller.signal.aborted) return;
+          setError("");
+          setReport(r);
+          setLoading(false);
+        })
+        .catch((e) => {
+          if (controller.signal.aborted) return;
+          if (e instanceof PollTimeout) {
+            // 응답이 없으면 안내하고 백오프 뒤 다시 조회한다(조회 중 상태 유지).
+            setError(TIMEOUT_MESSAGE);
+            timer = setTimeout(load, Math.min(1600 * 2 ** failures, 12800));
+            failures += 1;
+            return;
+          }
+          setError(e.message);
+          setLoading(false);
+        });
+    };
+    load();
     return () => {
       alive.current = false;
+      clearTimeout(timer);
       controller.abort();
     };
   }, [path, query, available]);
@@ -122,30 +161,38 @@ export default function RoleReview({
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
-    const timer = setInterval(() => {
-      api<RoleReport | null>(
-        `${path}?${query}`,
-        undefined,
-        undefined,
-        controller.signal,
-      )
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const poll = () => {
+      getReport(`${path}?${query}`, controller.signal)
         .then((r) => {
-          if (!controller.signal.aborted) {
-            setReport(r);
-            setError("");
-          }
+          if (controller.signal.aborted) return;
+          failures = 0;
+          setReport(r);
+          setError("");
         })
         .catch((e) => {
-          if (!controller.signal.aborted) setError(e.message);
+          if (controller.signal.aborted) return;
+          failures += 1;
+          setError(e instanceof PollTimeout ? TIMEOUT_MESSAGE : e.message);
+        })
+        .finally(() => {
+          if (controller.signal.aborted) return;
+          timer = setTimeout(
+            poll,
+            Math.min(1600 * 2 ** failures, 12800),
+          );
         });
-    }, 1600);
+    };
+    timer = setTimeout(poll, 1600);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       controller.abort();
     };
   }, [active, path, query]);
   const submit = async (retryRole?: ReviewRole) => {
     if (working) return;
+    const key = currentKey.current;
     setWorking(true);
     setError("");
     try {
@@ -153,9 +200,9 @@ export default function RoleReview({
         retryRole ? `${path}/${report!.id}/retry` : path,
         retryRole ? { role: retryRole } : target,
       );
-      if (alive.current) setReport(r);
+      if (alive.current && currentKey.current === key) setReport(r);
     } catch (e) {
-      if (alive.current)
+      if (alive.current && currentKey.current === key)
         setError(
           e instanceof Error ? e.message : "검토를 시작하지 못했습니다.",
         );

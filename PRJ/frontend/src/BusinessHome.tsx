@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { accountService, type Identity } from "./accounts";
-import { tabDraftKey, useTabDraft } from "./drafts";
+import { DRAFT_SAVE_FAILED, tabDraftKey, useTabDraft } from "./drafts";
 import SharedProjects from "./SharedProjects";
 import type {
   Health,
@@ -343,7 +343,7 @@ export function Intake({
       ? params.get("intent")
       : "improve"
   ) as PlanningIntent;
-  const [draft, setDraft, clearDraft] = useTabDraft(
+  const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
     tabDraftKey(draftOwner, "intake", sourceId || "none"),
     { text: "", intent: initialIntent },
   );
@@ -414,7 +414,9 @@ export function Intake({
               disabled={working}
             />
             <div className="intake-actions">
-              <span>입력한 내용은 이 탭에서 임시 저장됩니다.</span>
+              {saveFailed
+                ? <span role="alert">{DRAFT_SAVE_FAILED}</span>
+                : <span>입력한 내용은 이 탭에서 임시 저장됩니다.</span>}
               <button
                 className="primary"
                 disabled={working || !source || text.trim().length < 3}

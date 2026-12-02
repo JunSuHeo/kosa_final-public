@@ -1,7 +1,17 @@
 # Keep defaults isolated per checkout; local .env.supabase may select an existing stack.
 name: ${STUDIO_COMPOSE_PROJECT:-${STUDIO_DEFAULT_PROJECT:?Set STUDIO_DEFAULT_PROJECT}}
+x-knowledge: &knowledge
+  # Docker Desktop provides this name already. Docker Engine on Linux or WSL needs the mapping.
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  environment:
+    SOURCE_GRAPHIFY_BINARY: /opt/graphify/bin/graphify
+    SOURCE_EMBEDDING_URL: ${SOURCE_EMBEDDING_URL:-http://host.docker.internal:11434}
+    SOURCE_EMBEDDING_MODEL: embeddinggemma:latest
 services:
   api:
+    <<: *knowledge
     ports: !override ["127.0.0.1:${STUDIO_API_PORT:-}:8000"]
+  worker:
+    <<: *knowledge
   web:
     ports: !override ["127.0.0.1:${STUDIO_WEB_PORT:-}:80"]

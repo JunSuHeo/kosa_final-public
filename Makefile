@@ -1,6 +1,6 @@
 DEV_PROJECT := kosa-dev-$(shell pwd | cksum | cut -d ' ' -f 1)
 COMPOSE := docker compose --env-file .env.example -f compose.yaml -f infra/test.compose.yaml
-DEV := STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml $(if $(wildcard PRJ/infra/local.compose.yaml),-f infra/local.compose.yaml)
+DEV := STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml
 
 .PHONY: help up ps logs down test e2e
 
@@ -13,6 +13,7 @@ help:
 		'make e2e   Run browser tests with an isolated Studio'
 
 up:
+	cd PRJ && $(DEV) run --build --rm --no-deps -T worker python -m app.prepare_embedding
 	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web
 	@cd PRJ && web=$$($(DEV) port web 80) && api=$$($(DEV) port api 8000) && \
 		printf 'Web: http://%s/\nAPI: http://%s/docs\n' "$$web" "$$api"

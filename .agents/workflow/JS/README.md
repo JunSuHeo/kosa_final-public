@@ -9,6 +9,12 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 ## 작업 목록
 
 - [저장소 지식 인덱스](2026-12-01-source-knowledge/README.md)
+- [make up에 임베딩 준비 추가](2026-12-01-make-up-embedding/README.md)
+- [Studio vs 단독 LLM 비교 평가 하네스](2026-12-02-studio-vs-llm-comparison/README.md)
+- [역할 검토 상태 폴링 백오프](2026-12-02-polling-backoff/README.md)
+- [API 명세 정적 경로 확인 문구 보정](2026-12-02-api-route-wording/README.md)
+- [임시 저장 실패 표시와 요청 ID 유지](2026-12-02-draft-save-failure/README.md)
+- [문서 동기화(폴링·API 문구·임시 저장·불일치 교정)](2026-12-02-docs-sync/README.md)
 
 - [병합 후 로컬 main 갱신 규칙](2026-12-01-post-merge-main/README.md)
 - [공용 Superpowers 스킬 제거](2026-12-01-remove-superpowers/README.md)
