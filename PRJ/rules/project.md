@@ -44,7 +44,7 @@ kosa_final-public/
 
 | 사용 예시 | UI 진입점 | 서버 처리·조건 |
 | --- | --- | --- |
-| 홈에서 “작은 팀의 일정 관리 서비스” 입력 | `App.tsx`의 `Home`, `create` | `main.py:create_project`: 프로젝트·revision 0·생성 job을 같은 트랜잭션으로 생성 |
+| 홈에서 “작은 팀의 일정 관리 서비스” 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`: 프로젝트·revision 0·discuss job(`start_mode=conversation`, 대화만 저장)을 같은 트랜잭션으로 생성. generate job은 `start_mode`가 conversation이 아닐 때만 만든다 |
 | 질문에 답하거나 AI 가정으로 진행 | `Chat.tsx`, `App.tsx:submitAnswers` | `main.py:answer`: 전체 질문 key·기준 버전 검증, `worker.py`: 단계별 생성 |
 | PRD·기능명세·흐름·화면 확인 | `Documents.tsx`, `Wireframes.tsx` | `schema.py`로 구조·연결을 검증한 JSON 표시 |
 | 직접 편집 또는 AI 수정 요청 | `App.tsx`, `Review.tsx`, `Chat.tsx` | `main.py:manual_edit` 또는 job → proposal. 승인 전 current_version 유지 |

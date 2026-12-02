@@ -35,20 +35,25 @@ test("확인본을 저장하면 개발자에게 명세가 표시된다", async (
 });
 
 test("확인 상태를 구분하고 명세의 HTML을 실행하지 않는다", async ({ page, browser }) => {
-  const endpoints = [item("api-a", "reuse", '<img src=x onerror="window.specXss=1">'), item("api-b", "modify", "변경"), item("api-c", "create", "신규")];
+  const endpoints = [item("api-a", "reuse", '<img src=x onerror="window.specXss=1">'), item("api-b", "modify", "변경"), item("api-c", "create", "신규"), item("api-d", "modify", "경로 변경")];
   const reader = await open(page, browser, completed("changes", endpoints, {
     "api-a": route("confirmed", { any_method: true, config_prefix_excluded: true, declarations: [{ path: "Api.java", start_line: 3, end_line: 5 }] }),
     "api-b": route("unconfirmed", { reason: "not_found" }),
+    "api-d": route("confirmed", { declarations: [{ path: "Old.java", start_line: 7, end_line: 9 }] }),
   }));
-  for (const text of ["코드에서 확인됨", "기존 API로 추정 · 경로 미확인", "새로 제안됨", "API 변경 2개", "메서드 제한 없음", "설정 파일에서 붙는 경로는 제외", "Api.java:3-5", "확인할 가정", "미결정 질문"])
+  for (const text of ["분석된 코드의 정적 선언과 경로 일치", "기존 API로 추정 · 경로 미확인", "새로 제안됨", "API 변경 3개", "메서드 제한 없음", "설정 파일에서 붙는 경로는 제외", "Api.java:3-5", "확인할 가정", "미결정 질문"])
     await expect(reader.getByText(text, { exact: true })).toBeVisible();
-  await expect(reader.getByText("GET /old", { exact: true })).toBeVisible();
+  await expect(reader.getByText("GET /old", { exact: true })).toHaveCount(2);
+  const modified = reader.locator("details", { hasText: "경로 변경" });
+  await expect(modified.locator("summary").getByText("현재 경로만 분석된 코드의 정적 선언과 일치", { exact: true })).toBeVisible();
+  await expect(modified.getByText(/현재 경로\(변경 전\)에서 메서드와 경로가 일치하는지만.*변경 후 경로는 확인하지 않았습니다/)).toBeVisible();
+  await expect(modified.getByText("Old.java:7-9", { exact: true })).toBeVisible();
   await expect(reader.getByText('<img src=x onerror="window.specXss=1">', { exact: true })).toBeVisible();
   expect(await reader.evaluate(() => (window as unknown as { specXss?: number }).specXss)).toBeUndefined();
   await expect(reader.getByRole("button", { name: /Try it out|실행/ })).toHaveCount(0);
 });
 
-for (const [decision, label] of [["none", "API 변경 없음"], ["undetermined", "API 변경 여부를 판단할 수 없음"]])
+for (const [decision, label] of [["none", "분석된 코드 기준 API 변경 없음"], ["undetermined", "API 변경 여부를 판단할 수 없음"]])
   test(label, async ({ page, browser }) => {
     const reader = await open(page, browser, completed(decision));
     await expect(reader.getByText(label, { exact: true })).toBeVisible();
@@ -70,7 +75,7 @@ test("실패한 명세를 다시 생성하고 자동으로 갱신한다", async 
   await expect(reader.getByText("생성 실패", { exact: true })).toBeVisible();
   await reader.getByRole("button", { name: "다시 생성" }).click();
   await expect(reader.getByText("API 명세를 만드는 중이에요.")).toBeVisible();
-  await expect(reader.getByText("API 변경 없음", { exact: true })).toBeVisible();
+  await expect(reader.getByText("분석된 코드 기준 API 변경 없음", { exact: true })).toBeVisible();
   expect(posts).toBe(1);
 });
 
@@ -82,7 +87,7 @@ test("상태 응답이 조회 주기보다 느려도 완료로 바뀐다", async
     await new Promise((resolve) => setTimeout(resolve, 2200));
     await r.fulfill({ json: completed("none") }).catch(() => {});
   });
-  await expect(reader.getByText("API 변경 없음", { exact: true })).toBeVisible({ timeout: 8500 });
+  await expect(reader.getByText("분석된 코드 기준 API 변경 없음", { exact: true })).toBeVisible({ timeout: 8500 });
 });
 
 test("30초보다 느린 상태 응답도 취소하지 않고 창 활성화 때는 새로 조회한다", async ({ page, browser }) => {
@@ -107,7 +112,7 @@ test("30초보다 느린 상태 응답도 취소하지 않고 창 활성화 때�
   await reader.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => reads).toBe(3);
   release();
-  await expect(reader.getByText("API 변경 없음", { exact: true })).toBeVisible();
+  await expect(reader.getByText("분석된 코드 기준 API 변경 없음", { exact: true })).toBeVisible();
 });
 
 test("버전을 바꾼 뒤 늦게 온 명세는 표시하지 않는다", async ({ page, browser }) => {

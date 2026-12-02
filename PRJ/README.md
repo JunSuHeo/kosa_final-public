@@ -8,7 +8,7 @@ REA로 매니패스트의 공개 JavaScript를 분석하고 로그인된 편집�
 
 팀 개발용 Supabase 환경과 공용 명령은 [루트 팀 개발 가이드](../README.md)를 참고한다. 아래 명령은 `PRJ/`에서 실행한다.
 
-Docker Desktop이 필요하다. 처음 설치할 때 예제에서 로컬 환경 파일을 만든다.
+Docker Desktop과 [Ollama](rules/infra.md#ollama-준비)가 필요하다. 처음 설치할 때 예제에서 로컬 환경 파일을 만든다.
 
 ```sh
 test -f .env || (umask 077; cp .env.example .env)
@@ -84,7 +84,7 @@ cd .. && make up
 
 현업 확인본을 저장하면 worker가 버전별 API 명세를 만든다. 배정된 DEVELOPER만 확인본의 **API 명세** 탭에서 볼 수 있다. 명세가 없거나 생성에 실패하면 직접 생성할 수 있지만, 코드 전송에 동의한 모델과 현재 모델이 다르면 생성할 수 없다. 업무에 연결된 기획의 확인본을 저장할 때마다 AI 비용이 든다(mock 모드 제외).
 
-"코드에서 확인됨"은 저장된 분석 파일에서 HTTP 메서드와 앱 코드의 전체 경로를 확인했다는 뜻이다. 요청·응답과 실제 동작은 확인하지 않는다. XML로 설정한 Spring MVC, Spring Boot, FastAPI를 지원하며 세부 조건은 [백엔드 안내](rules/backend.md#api-경로-확인)에 있다. 큰 저장소는 **분석 우선 경로**에 컨트롤러와 웹 설정 폴더를 입력한다.
+"분석된 코드의 정적 선언과 경로 일치"는 저장된 분석 파일의 정적 선언에서 HTTP 메서드와 전체 경로가 맞는다는 뜻이다. 동적 등록(mount 접두사 등)·분석에서 빠진 파일·설정 접두사는 확인하지 않으며 요청·응답과 실제 동작도 확인하지 않는다. 변경 제안(modify)은 서버가 현재(변경 전) 경로만 검사하며 변경 후 경로는 확인하지 않으므로 "현재 경로만 분석된 코드의 정적 선언과 일치"로 표시한다. XML로 설정한 Spring MVC, Spring Boot, FastAPI를 지원하며 세부 조건은 [백엔드 안내](rules/backend.md#api-경로-확인)에 있다. 큰 저장소는 **분석 우선 경로**에 컨트롤러와 웹 설정 폴더를 입력한다.
 
 **배포 안내:** 이 기능을 배포하면 이미 업무에 배정된 USER도 같은 업무에 있는 동료의 기존 기획과 작성 중인 초안을 볼 수 있다. 배포 전에 업무별 배정을 확인한다.
 
@@ -114,7 +114,7 @@ docker compose --env-file .env --env-file .env.supabase \
 
 관리자의 왼쪽 위 메뉴에서 **계정 관리 / 역할·권한 설정 / 변경 이력**을 연다. 계정 등록·이름/역할/상태 변경·비밀번호 재설정·게시 업무 배정을 지원하며 마지막 활성 관리자는 보호한다. 업무는 연결 소유자가 게시한 뒤 배정하고, 사용자는 배정된 업무로 본인 기획을 만든다. 배정을 해제해도 기존 문서와 확인본 내보내기는 유지되지만 새 AI 요청은 차단된다.
 
-`frontend/src/accounts/types.ts`의 비동기 `AccountService`는 서버 구현만 사용한다. `studio_accounts`는 계정·역할·활성 상태를, `studio_role_permissions`는 역할별 권한을, `studio_auth_sessions`는 세션 버전과 해제 상태를, `studio_audit`는 변경 이력을 저장한다. 비밀번호 검증은 Supabase Auth가 담당하며 브라우저와 앱 테이블에 비밀번호·검증값을 저장하지 않는다. 브라우저의 sessionStorage에는 서버 세션 토큰과 만료 시각만 보관한다. 과거 브라우저 목업 계정·세션은 초기화 시 제거한다. 역할·사용 상태·비밀번호 변경은 서버 세션을 해제하며 권한 정책은 서버 요청마다 검증한다.
+`frontend/src/accounts/types.ts`의 비동기 `AccountService`는 서버 구현만 사용한다. `studio_accounts`는 계정·역할·활성 상태를, `studio_role_permissions`는 역할별 권한을, `studio_auth_sessions`는 세션 버전과 해제 상태를, `studio_audit`는 변경 이력을 저장한다. 비밀번호 검증은 Supabase Auth가 담당하며 앱 테이블(DB)에는 비밀번호·검증값을 저장하지 않는다. 브라우저의 sessionStorage(탭 수명)에는 서버 세션 토큰·만료 시각, 계정 요청 재시도용 작업 ID와 그 작업 키(생성은 로그인 ID·이름·역할, 재설정은 대상 계정 ID), 같은 탭의 업무 임시 입력(`drafts.ts`), GitHub 연결 폼 입력(`githubConnection.ts`, 승인 복귀 때 삭제)을 보관한다. 계정 생성·재설정을 재시도할 때 입력한 비밀번호 원문은 같은 입력인지 비교하려고 페이지 메모리(모듈 변수)에만 남는다. 요청이 성공하거나 서버가 작업 대체(`account_operation_superseded`)로 거절하거나 명시적 로그아웃·페이지 새로고침(닫기)을 하면 사라지며, 그 밖의 실패 뒤와 인증 만료만으로는 지워지지 않는다. 다만 성공·작업 대체 정리(`forget`)는 sessionStorage 작업 ID 갱신이 먼저이고 이 쓰기가 실패하면 메모리 삭제 전에 예외가 나 원문이 남을 수 있으며, 로그아웃도 세션·작업 ID의 저장소 정리를 먼저 하므로 저장소 작업이 실패하면 메모리 정리에 이르지 못할 수 있다. localStorage·sessionStorage 등 브라우저 영속 저장소에는 비밀번호와 검증값을 저장하지 않는다. 과거 브라우저 목업 계정·세션은 초기화 시 제거한다. 역할·사용 상태·비밀번호 변경은 서버 세션을 해제하며 권한 정책은 서버 요청마다 검증한다.
 
 업무 배정 API는 `GET /api/sources/{id}/assignments`, `PUT/DELETE /api/sources/{id}/assignments/{account_id}`다. actor는 인증 토큰에서만 가져오며 대상 account_id만 경로로 전달한다. `005_source_assignments.sql`은 배정 관계를 추가하고 프로젝트의 source-owner 복합 FK를 source FK로 바꾼다. 스냅샷·게시 기준·revision 불변성과 snapshot/source 복합 FK는 유지된다. 브라우저 사이트 데이터를 삭제해도 서버의 계정·정책·이력과 기획 데이터는 유지된다.
 

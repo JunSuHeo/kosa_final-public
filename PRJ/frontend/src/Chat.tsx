@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { Bundle, Health, Job } from "./types";
-import { readTabDraft, removeTabDraft, tabDraftKey, useTabDraft } from "./drafts";
+import { DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, useTabDraft } from "./drafts";
 
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
 const stages = [
@@ -71,17 +71,24 @@ function Questions({
   onAnswer,
   working,
   draftScope,
+  onSaveFailed,
 }: {
   draftScope: string;
+  onSaveFailed: (failed: boolean) => void;
   job: Job;
   onAnswer: (answers: Record<string, string>) => Promise<boolean>;
   working: boolean;
 }) {
-  const [draft, setDraft, clearDraft] = useTabDraft(
+  const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
     tabDraftKey(draftScope, "questions", job.id),
     { step: 0, answers: {} as Record<string, string> },
   );
   const { step, answers } = draft;
+  // The composer shows the single alert; this card only reports its state.
+  useEffect(() => {
+    onSaveFailed(saveFailed);
+    return () => onSaveFailed(false);
+  }, [saveFailed, onSaveFailed]);
   const setStep = (step: number) => setDraft({ ...draft, step });
   const setAnswers = (answers: Record<string, string>) => setDraft({ ...draft, answers });
   const submit = async (answers: Record<string, string>) => {
@@ -130,6 +137,7 @@ function Questions({
             ? "선택한 답변으로 진행"
             : "모르면 건너뛰어도 괜찮아요"}
         </span>
+        {saveFailed && <span>{DRAFT_SAVE_FAILED}</span>}
         <button
           className="primary small"
           disabled={working}
@@ -172,20 +180,21 @@ function DialogueQuestionCard({
   onDraftChange,
 }: {
   draftKey: string;
-  onDraftChange: (key: string, pending: boolean) => void;
+  onDraftChange: (key: string, pending: boolean, failed: boolean) => void;
   question: DialogueQuestion;
   onSend: (text: string) => Promise<boolean>;
   working: boolean;
 }) {
-  const [draft, setDraft, clearDraft] = useTabDraft(
+  const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
     draftKey, { choice: null as string | null, custom: "", sent: false },
   );
   const { choice, custom, sent } = draft;
   const setChoice = (choice: string) => setDraft({ ...draft, choice });
   const setCustom = (custom: string) => setDraft({ ...draft, custom });
   useEffect(() => {
-    onDraftChange(draftKey, !sent && !!(choice || custom.trim()));
-  }, [draftKey, choice, custom, sent, onDraftChange]);
+    const pending = !sent && !!(choice || custom.trim());
+    onDraftChange(draftKey, pending, pending && saveFailed);
+  }, [draftKey, choice, custom, sent, saveFailed, onDraftChange]);
   const [sending, setSending] = useState(false);
   const answer = choice === "custom" ? custom.trim() : choice;
   if (sent) return null;
@@ -237,6 +246,7 @@ function DialogueQuestionCard({
         />
       )}
       <div className="question-footer">
+        {saveFailed && <span>{DRAFT_SAVE_FAILED}</span>}
         <span>자유롭게 대화를 이어가도 좋아요</span>
         <button
           className="primary small"
@@ -254,7 +264,7 @@ function DialogueQuestionCard({
               if (await onSend(`${question.title}\n답변: ${value}`)) {
                 clearDraft();
                 setDraft({ choice: null, custom: "", sent: true });
-                onDraftChange(draftKey, false);
+                onDraftChange(draftKey, false, false);
               }
             } finally {
               setSending(false);
@@ -285,12 +295,12 @@ export default function Chat({
   onUnsentChange,
 }: {
   draftScope: string;
-  onUnsentChange?: (pending: boolean) => void;
+  onUnsentChange?: (pending: boolean, saveFailed: boolean) => void;
   bundle: Bundle;
   health: Health;
   selected: { id: string; title: string } | null;
   onClear: () => void;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string, onAccepted?: () => void) => Promise<boolean>;
   onAnswer: (a: Record<string, string>) => Promise<boolean>;
   onCancel: () => void;
   onReview: () => void;
@@ -299,12 +309,14 @@ export default function Chat({
   disabled?: boolean;
   working: boolean;
 }) {
-  const [text, setText] = useTabDraft(tabDraftKey(draftScope, "chat", "input"), "");
-  const [pendingQuestions, setPendingQuestions] = useState<Record<string, boolean>>({});
+  const [text, setText, , textSaveFailed] = useTabDraft(tabDraftKey(draftScope, "chat", "input"), "");
+  const [pendingQuestions, setPendingQuestions] = useState<Record<string, { pending: boolean; failed: boolean }>>({});
   const composing = useRef(false);
-  const questionDraftChanged = useRef((key: string, pending: boolean) => {
-    setPendingQuestions((current) => current[key] === pending ? current : { ...current, [key]: pending });
+  const questionDraftChanged = useRef((key: string, pending: boolean, failed: boolean) => {
+    setPendingQuestions((current) => current[key]?.pending === pending && current[key]?.failed === failed
+      ? current : { ...current, [key]: { pending, failed } });
   }).current;
+  const [stepsSaveFailed, setStepsSaveFailed] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const job = bundle.job;
   const busy = !!job && busyStatuses.includes(job.status);
@@ -315,10 +327,11 @@ export default function Chat({
     | undefined;
   const currentQuestions = !locked && job?.kind === "discuss" && job.status === "completed"
     ? discussion?.questions || [] : [];
-  const unsent = !!text.trim() || currentQuestions.some((question) =>
-    pendingQuestions[tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`)],
-  );
-  useEffect(() => { onUnsentChange?.(unsent); }, [unsent, onUnsentChange]);
+  const questionState = (question: DialogueQuestion) =>
+    pendingQuestions[tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`)];
+  const unsent = !!text.trim() || currentQuestions.some((question) => questionState(question)?.pending);
+  const unsentSaveFailed = (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
+  useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
   const questionSuffix = currentQuestions.map((question) =>
     `\n\n${question.title}\n${question.options.join(" / ")}`,
   ).join("");
@@ -330,7 +343,10 @@ export default function Chat({
     if (text.trim() && !working && !locked) {
       const sent = text;
       const sentKey = tabDraftKey(draftScope, "chat", "input");
-      if (await onSend(sent.trim())) {
+      // This send starts a new job, which replaces the questions shown now.
+      const replacedKeys = currentQuestions.map((question) => tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`));
+      // Clear them once the server accepts the send, even if the following refresh stalls.
+      if (await onSend(sent.trim(), () => replacedKeys.forEach(removeTabDraft))) {
         const saved = readTabDraft<string | null>(sentKey, null);
         if (saved === sent) removeTabDraft(sentKey);
         if (saved === sent || saved === null)
@@ -377,6 +393,7 @@ export default function Chat({
             draftScope={draftScope}
             job={job}
             onAnswer={onAnswer}
+            onSaveFailed={setStepsSaveFailed}
             working={working}
           />
         )}{" "}
@@ -541,6 +558,7 @@ export default function Chat({
             ? "수정안 만들기"
             : "기획 초안 만들기"}
         </button>
+        {(unsentSaveFailed || stepsSaveFailed) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
         {unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}
         <div className="composer-hint">
           {health.ai_mode === "mock"

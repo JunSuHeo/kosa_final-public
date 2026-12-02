@@ -147,7 +147,26 @@ SOURCE_EMBEDDING_URL=http://127.0.0.1:11434
 SOURCE_EMBEDDING_MODEL=embeddinggemma
 ```
 
-`make up`으로 실행하는 장비에서는 위 세 값을 API·worker 환경변수로 Git 제외 파일 `infra/local.compose.yaml`에 둔다. 이 파일이 있으면 `make up`·`ps`·`logs`·`down`이 마지막 Compose 파일로 함께 읽고, 없으면 기존 구성만 사용한다. `docker compose`를 직접 실행할 때는 `-f infra/local.compose.yaml`을 마지막에 붙인다.
+`make up`은 `infra/dev.compose.yaml`로 위 세 값을 API와 worker에 설정한다. 임베딩 주소의 기본값은 `http://host.docker.internal:11434`다. 다른 주소를 쓰는 장비에서만 `PRJ/.env`에 컨테이너에서 접속할 수 있는 `SOURCE_EMBEDDING_URL`을 설정한다. 컨테이너에서 `localhost`는 컨테이너 자신을 가리킨다.
+
+서비스를 시작하기 전에 worker와 같은 설정의 컨테이너에서 `app.prepare_embedding`을 실행한다. Ollama 연결을 확인하고, 모델이 없으면 내려받는다(약 622MB). 모델의 digest와 실제 임베딩 응답도 확인한다. 하나라도 실패하면 안내를 출력하고 멈추며, 실행 중인 서비스는 바꾸지 않는다. 모델을 바꾸려면 `MODEL_DIGEST`와 분석 버전을 함께 변경하고 저장소를 다시 분석한다.
+
+### Ollama 준비
+
+- macOS: Ollama를 설치하고 실행한다.
+- Windows WSL과 Docker Desktop(권장): Docker Desktop의 **Settings → Resources → WSL integration**에서 사용하는 배포판을 켠다. Ollama는 **Windows에** 설치해 실행한다. 기본 주소를 사용하므로 `SOURCE_EMBEDDING_URL`은 비워 둔다. WSL에 Ollama를 또 설치하면 포트가 겹칠 수 있으므로 한 곳에만 설치한다.
+- WSL 안에 Docker Engine을 설치한 경우: Ollama도 같은 WSL 배포판에 설치한다. Ollama는 기본적으로 `127.0.0.1`에서만 연결을 받아 컨테이너가 접속할 수 없다. systemd를 사용하는 배포판에서 `sudo systemctl edit ollama`로 아래 내용을 추가하고 `sudo systemctl restart ollama`를 실행한다. `172.17.0.1`은 Docker의 기본 브리지 주소이며 `ip -4 addr show docker0`에서 확인한다. 외부에 노출될 수 있으므로 `0.0.0.0`은 사용하지 않는다.
+
+```ini
+[Unit]
+After=docker.service
+
+[Service]
+Environment="OLLAMA_HOST=172.17.0.1:11434"
+```
+
+- 저장소는 `/mnt/c`가 아닌 WSL 홈 디렉토리(예: `~/projects`)에서 `git clone`한다. Windows Git으로 받으면 줄바꿈이 CRLF로 바뀌어 Makefile과 셸 스크립트가 실패할 수 있다. WSL에 `make`가 없으면 Ubuntu에서는 `sudo apt install make`로 설치한다.
+- 올바른 비밀번호로도 로그인이 401이면 시계를 확인한다. 절전 후 WSL의 시계가 느려질 수 있다. PowerShell에서 `wsl --shutdown`을 실행한 뒤 Docker Desktop과 WSL을 다시 시작한다. 이 명령은 실행 중인 모든 WSL 배포판을 종료한다.
 
 예시 URL은 호스트에서, 예시 Graphify 경로는 backend 컨테이너에서 사용하는 값이다. 컨테이너에서는 전용 네트워크에서 해석되는 임베딩 서비스 주소를 지정한다. 셋을 모두 비워 두면 기존 코드 분석으로 동작한다. Graphify는 스냅샷 작업마다 임시 디렉터리에서 실행한다. API 키를 상속하지 않는 환경에서 `--code-only`와 `GRAPHIFY_BACKEND=none`으로 실행해 LLM을 호출하지 않는다. `graphify install`은 실행하지 않는다.
 

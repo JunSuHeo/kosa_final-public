@@ -33,7 +33,9 @@ function Endpoint({ item, check, features }: { item: ApiEndpoint; check?: RouteC
     item.action === "create"
       ? "새로 제안됨"
       : confirmed
-        ? "코드에서 확인됨"
+        ? item.action === "modify"
+          ? "현재 경로만 분석된 코드의 정적 선언과 일치"
+          : "분석된 코드의 정적 선언과 경로 일치"
         : "기존 API로 추정 · 경로 미확인";
   const places = [...new Set([...(confirmed ? check.declarations : []), ...item.evidence].map(place))];
   return (
@@ -53,7 +55,7 @@ function Endpoint({ item, check, features }: { item: ApiEndpoint; check?: RouteC
       ) : confirmed ? (
         <>
           <p className="access-notice">
-            앱 코드의 메서드와 경로만 확인했습니다. 실제 동작과 요청·응답은 확인하지 않았습니다.
+            {item.action === "modify" ? "현재 경로(변경 전)" : "분석된 코드의 정적 선언"}에서 메서드와 경로가 일치하는지만 확인했습니다.{item.action === "modify" && " 변경 후 경로는 확인하지 않았습니다."} 실제 동작과 요청·응답은 확인하지 않았습니다. 동적 등록(mount 접두사 등)·분석에서 빠진 파일·설정 접두사는 별도로 확인하세요.
           </p>
           {check.any_method && <p>메서드 제한 없음</p>}
           {check.config_prefix_excluded && <p>설정 파일에서 붙는 경로는 제외</p>}
@@ -107,7 +109,7 @@ function Result({ result: { spec, verification }, features }: { result: ApiSpecR
     <>
       <h2>
         {verification.decision === "none"
-          ? "API 변경 없음"
+          ? "분석된 코드 기준 API 변경 없음"
           : verification.decision === "undetermined"
             ? "API 변경 여부를 판단할 수 없음"
             : `API 변경 ${changes}개`}

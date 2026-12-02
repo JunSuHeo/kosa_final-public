@@ -16,7 +16,7 @@ async function setup(page: Page, options: { pending?: boolean; empty?: boolean; 
   const all: Record<string, ReturnType<typeof data>> = { [A]: data(A, options.empty), [B]: data(B) };
   if (options.pending) all[A].proposal = { id: "pending", base_version: all[A].project.current_version, candidate: snapshot("작성 중인 개선안"), issues: [{ severity: "blocking", target: "prd", message: "연결 확인 필요" }], diff: [], summary: "개선안" };
   if (options.questions) all[A].job = { id: "discussion", kind: "discuss", status: "completed", stage: "done", partial: { discussion: { reply: "정리했어요", questions: [question] } }, questions: [], base_version: all[A].project.current_version };
-  const state = { all, creates: [] as any[], jobs: [] as any[], answers: [] as any[], saves: [] as any[], failList: false, failDetail: false, abortCreate: false, abortJob: false, holdSave: null as null | Promise<void>, holdJob: null as null | Promise<void>, holdDecision: null as null | Promise<void>, decisionStarted: false, saveStarted: false };
+  const state = { all, creates: [] as any[], jobs: [] as any[], answers: [] as any[], saves: [] as any[], failList: false, failDetail: false, abortCreate: false, abortJob: false, holdSave: null as null | Promise<void>, holdJob: null as null | Promise<void>, holdDecision: null as null | Promise<void>, holdDetail: null as null | Promise<void>, decisionStarted: false, saveStarted: false };
   const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export"];
   const identity = { account: { id: owner, loginId: "worker", name: "담당자", role: "USER1", active: true }, policy: { USER1: Object.fromEntries(permissions.map(p => [p, true])) } };
   await page.route("**/health", route => route.fulfill({ json: { auth_mode: "supabase", ai_mode: "mock", status: "ok" } }));
@@ -54,6 +54,7 @@ async function setup(page: Page, options: { pending?: boolean; empty?: boolean; 
         if (state.holdSave) await state.holdSave;
         return route.fulfill({ json: { id: "saved" } });
       }
+      if (!tail && state.holdDetail) await state.holdDetail;
       if (!tail) return state.failDetail ? route.fulfill({ status: 503, json: { detail: "기획 조회를 다시 시도해 주세요" } }) : route.fulfill({ json: all[id] });
       if (tail.includes("/reviews")) return route.fulfill({ json: null });
     }
@@ -308,4 +309,228 @@ test("재시도 진입점은 Chat 상태에 없는 저장된 질문 초안도 �
   await page.getByRole("button", { name: "다시 시도", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("입력한 내용을 먼저 보내 주세요.");
   expect(state.jobs).toHaveLength(0);
+});
+
+const SAVE_FAILED = "임시 저장 실패, 현재 화면에만 남습니다";
+// Only tab-draft writes fail; the auth session keeps using sessionStorage.
+const failDraftWrites = (page: Page) => page.evaluate(() => {
+  const original = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key: string, value: string) {
+    if (key.startsWith("hplan-tab-draft.v1:")) throw new DOMException("quota", "QuotaExceededError");
+    return original.call(this, key, value);
+  };
+});
+
+test("임시 저장이 실패하면 첫 설명에 경고하고 응답 유실 후 재제출은 같은 ID를 사용한다", async ({ page }) => {
+  const state = await setup(page);
+  await page.getByRole("button", { name: "프로젝트 목록", exact: true }).click();
+  await page.locator(".business-card").click();
+  await expect(page.getByText("입력한 내용은 이 탭에서 임시 저장됩니다.")).toBeVisible();
+  await failDraftWrites(page);
+  await page.getByLabel("업무 설명", { exact: true }).fill("발주 승인을 개선해 주세요.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+  await expect(page.getByText("입력한 내용은 이 탭에서 임시 저장됩니다.")).toHaveCount(0);
+  state.abortCreate = true;
+  await page.getByRole("button", { name: "업무 대화 시작", exact: true }).click();
+  await expect.poll(() => state.creates.length).toBe(1);
+  await page.getByRole("button", { name: "업무 대화 시작", exact: true }).click();
+  await expect.poll(() => state.creates.length).toBe(2);
+  expect(state.creates[1].id).toBe(state.creates[0].id);
+  expect(state.creates[1]).toEqual(state.creates[0]);
+});
+
+test("임시 저장이 실패하면 대화·질문 입력에 경고한다", async ({ page }) => {
+  const state = await setup(page, { questions: true });
+  await failDraftWrites(page);
+  await page.getByLabel("업무 대화 입력").fill("보내지 않은 설명입니다.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+  await expect(page.locator(".header-status")).toContainText(SAVE_FAILED);
+  await page.getByLabel("업무 대화 입력").fill("");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(0);
+  await page.getByRole("button", { name: "직접 입력", exact: true }).click();
+  await page.getByLabel("질문 직접 답변").fill("담당자에게 확인 중");
+  await expect(page.locator(".dialogue-question")).toContainText(SAVE_FAILED);
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(1);
+  await expect(page.locator(".header-status")).toContainText(SAVE_FAILED);
+  await page.getByRole("button", { name: "직접 입력", exact: true }).click();
+  await page.getByLabel("질문 직접 답변").fill("");
+  await page.locator(".dialogue-question").getByRole("button", { name: "아직 미정이에요" }).click();
+  await page.locator(".dialogue-question").getByRole("button", { name: "답변 보내기" }).click();
+  await expect.poll(() => state.jobs.length).toBe(1);
+});
+
+test("임시 저장이 실패한 직접 편집에도 경고하고 초안 생성 재시도는 같은 ID를 사용한다", async ({ page }) => {
+  const state = await setup(page);
+  await failDraftWrites(page);
+  state.abortJob = true;
+  await page.locator(".draft-action").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.locator(".draft-action").click();
+  await expect.poll(() => state.jobs.length).toBe(2);
+  expect(state.jobs[1]).toEqual(state.jobs[0]);
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
+  await page.getByLabel("제품 목표 편집").fill("저장 실패 중 작성한 목표");
+  await expect(page.locator(".header-status")).toContainText(SAVE_FAILED);
+});
+
+const reenterProject = async (page: Page) => {
+  await page.getByRole("button", { name: "프로젝트 목록", exact: true }).click();
+  await page.locator(".project-card").filter({ hasText: "발주 업무" }).click();
+};
+
+test("저장 실패한 대화 입력은 프로젝트 재진입 때 메모리에서 복원되며 경고도 유지한다", async ({ page }) => {
+  await setup(page);
+  await failDraftWrites(page);
+  await page.getByLabel("업무 대화 입력").fill("저장 실패 중인 설명입니다.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+  await reenterProject(page);
+  await expect(page.getByLabel("업무 대화 입력")).toHaveValue("저장 실패 중인 설명입니다.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(1);
+  await expect(page.locator(".header-status")).toContainText(SAVE_FAILED);
+});
+
+test("저장 실패한 직접 편집은 재진입 때 복원되며 경고를 유지하고 다른 프로젝트에는 새지 않는다", async ({ page }) => {
+  await setup(page);
+  await failDraftWrites(page);
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
+  await page.getByLabel("제품 목표 편집").fill("저장 실패 중 작성한 목표");
+  await reenterProject(page);
+  await expect(page.getByLabel("제품 목표 편집")).toHaveValue("저장 실패 중 작성한 목표");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+  await page.getByRole("button", { name: "프로젝트 목록", exact: true }).click();
+  await page.locator(".project-card").filter({ hasText: "다른 업무" }).click();
+  // The target project must be loaded before "no editor, no warning" means anything.
+  await expect(page.getByRole("button", { name: "직접 편집", exact: true })).toBeVisible();
+  await expect(page.getByLabel("업무 대화 입력")).toBeVisible();
+  await expect(page.getByLabel("제품 목표 편집")).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(0);
+});
+
+test("기준 버전이 바뀐 메모리 직접 편집은 자동 적용하지 않고 실패 경고도 띄우지 않는다", async ({ page }) => {
+  const state = await setup(page);
+  await failDraftWrites(page);
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
+  await page.getByLabel("제품 목표 편집").fill("옛 기준에서 작성한 목표");
+  state.all[A].project.current_version = 2;
+  state.all[A].revision.version = 2;
+  await reenterProject(page);
+  await expect(page.getByText("다른 기준 버전에서 작성한 임시 편집이 있습니다.")).toBeVisible();
+  await expect(page.getByLabel("제품 목표 편집")).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(0);
+});
+
+test("650px 이하에서도 직접 편집의 저장 실패 경고가 보인다", async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await failDraftWrites(page);
+  await page.getByRole("button", { name: "산출물", exact: true }).click();
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
+  await page.getByLabel("제품 목표 편집").fill("모바일에서 작성한 목표");
+  await expect(page.locator(".header-status")).toBeHidden();
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+});
+
+test("로그아웃 뒤 다른 계정으로 들어가도 저장 실패한 이전 계정의 입력은 보이지 않는다", async ({ page }) => {
+  await setup(page);
+  // A draft that was stored successfully must be removed by logout (clearTabDrafts).
+  await page.evaluate(({ owner, B }) => sessionStorage.setItem(`hplan-tab-draft.v1:${encodeURIComponent(owner + ":" + B)}:chat:input`, JSON.stringify("저장 성공한 이전 입력")), { owner, B });
+  await failDraftWrites(page);
+  await page.getByLabel("업무 대화 입력").fill("이전 계정의 보내지 않은 설명입니다.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+  await page.getByLabel("계정 메뉴", { exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(page.getByRole("form", { name: "로그인", exact: true })).toBeVisible();
+  const other = { account: { id: "other-owner", loginId: "other", name: "다른 담당자", role: "USER1", active: true }, policy: { USER1: Object.fromEntries(["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export"].map(p => [p, true])) } };
+  await page.route("**/api/auth/login", route => route.fulfill({ json: { access_token: "other", refresh_token: "refresh", expires_in: 3600, identity: other } }));
+  await page.route("**/api/auth/me", route => route.fulfill({ json: other }));
+  await page.getByLabel("아이디", { exact: true }).fill("other");
+  await page.getByLabel("비밀번호", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await page.locator(".project-card").filter({ hasText: "발주 업무" }).click();
+  await expect(page.getByLabel("업무 대화 입력")).toBeVisible();
+  await expect(page.getByLabel("업무 대화 입력")).toHaveValue("");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("hplan-tab-draft.v1:")))).toEqual([]);
+});
+
+test("대화 입력과 단계형 질문 답변이 모두 저장 실패해도 경고 alert는 하나다", async ({ page }) => {
+  const state = await setup(page);
+  state.all[A].job = { id: "waiting", kind: "generate", status: "awaiting_answers", stage: "prd", partial: {}, questions: [question], base_version: 1 };
+  await page.reload();
+  await expect(page.locator(".question-card")).toBeVisible();
+  await failDraftWrites(page);
+  await page.getByLabel("업무 대화 입력").fill("보내지 않은 설명입니다.");
+  await page.locator(".question-card").getByRole("button", { name: "팀장", exact: true }).click();
+  await expect(page.locator(".question-card")).toContainText(SAVE_FAILED);
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(1);
+  await page.getByLabel("업무 대화 입력").fill("");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(1);
+});
+
+test("정상 저장된 초안을 복원할 때는 저장 점검이 실패해도 경고하지 않고 이후 쓰기 실패 때 경고한다", async ({ page }) => {
+  await setup(page);
+  await page.evaluate(({ owner, A }) => sessionStorage.setItem(`hplan-tab-draft.v1:${encodeURIComponent(owner + ":" + A)}:chat:input`, JSON.stringify("저장된 설명입니다.")), { owner, A });
+  await failDraftWrites(page);
+  await reenterProject(page);
+  await expect(page.getByLabel("업무 대화 입력")).toHaveValue("저장된 설명입니다.");
+  await expect(page.getByText(SAVE_FAILED)).toHaveCount(0);
+  await page.getByLabel("업무 대화 입력").fill("저장된 설명입니다. 추가합니다.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toHaveCount(1);
+});
+
+test("저장 실패한 질문 답변은 같은 작업으로 돌아오면 복원되고, 새 작업으로 대체되면 정리된다", async ({ page }) => {
+  const state = await setup(page, { questions: true });
+  const original = state.all[A].job;
+  await failDraftWrites(page);
+  await page.getByRole("button", { name: "직접 입력", exact: true }).click();
+  await page.getByLabel("질문 직접 답변").fill("담당자에게 확인 중");
+  await reenterProject(page);
+  await expect(page.getByLabel("질문 직접 답변")).toHaveValue("담당자에게 확인 중");
+  await page.getByLabel("업무 대화 입력").fill("다른 이야기를 먼저 보냅니다.");
+  let release!: () => void;
+  state.holdJob = new Promise<void>(resolve => { release = resolve; });
+  await page.getByRole("button", { name: "업무 대화 보내기", exact: true }).click();
+  await expect.poll(() => state.jobs.length).toBe(1);
+  state.all[A].job = { id: "next", kind: "discuss", status: "completed", stage: "done", partial: { discussion: { reply: "정리했어요", questions: [] } }, questions: [], base_version: 1 };
+  release();
+  await expect(page.locator(".dialogue-question")).toHaveCount(0);
+  // Back on the replaced job (old question key) nothing from the failed answer may return.
+  state.all[A].job = original;
+  await reenterProject(page);
+  await expect(page.locator(".dialogue-question")).toBeVisible();
+  await expect(page.getByLabel("질문 직접 답변")).toHaveCount(0);
+});
+
+test("대화 전송이 수락되면 후속 조회가 멈춰 있어도 대체된 질문 초안을 바로 정리한다", async ({ page }) => {
+  const state = await setup(page, { questions: true });
+  const answerKey = `hplan-tab-draft.v1:${encodeURIComponent(owner + ":" + A)}:dialogue:discussion:decision`;
+  await page.getByRole("button", { name: "직접 입력", exact: true }).click();
+  await page.getByLabel("질문 직접 답변").fill("담당자에게 확인 중");
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), answerKey)).not.toBeNull();
+  await page.getByLabel("업무 대화 입력").fill("다른 이야기를 먼저 보냅니다.");
+  let release!: () => void;
+  state.holdDetail = new Promise<void>(resolve => { release = resolve; });
+  await page.getByRole("button", { name: "업무 대화 보내기", exact: true }).click();
+  await expect.poll(() => state.jobs.length).toBe(1);
+  // The POST was accepted; the detail refresh is still pending.
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), answerKey)).toBeNull();
+  release();
+});
+
+test("로그아웃 API가 실패해 재로드되지 않아도 같은 페이지에서 저장 실패한 입력의 메모리 보관분은 지워진다", async ({ page }) => {
+  await setup(page);
+  await page.route("**/api/auth/logout", route => route.fulfill({ status: 500, json: { detail: "로그아웃 실패" } }));
+  await failDraftWrites(page);
+  await page.getByLabel("업무 대화 입력").fill("메모리에만 남은 입력입니다.");
+  await expect(page.getByRole("alert").filter({ hasText: SAVE_FAILED })).toBeVisible();
+  await page.getByLabel("계정 메뉴", { exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  // No reload happens, so only clearTabDrafts can empty the module memory.
+  await expect(page.getByRole("form", { name: "로그인", exact: true })).toBeVisible();
+  await page.getByLabel("아이디", { exact: true }).fill("worker");
+  await page.getByLabel("비밀번호", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  // The URL still names the project, so login returns straight to it.
+  await expect(page.getByLabel("업무 대화 입력")).toBeVisible();
+  await expect(page.getByLabel("업무 대화 입력")).toHaveValue("");
 });

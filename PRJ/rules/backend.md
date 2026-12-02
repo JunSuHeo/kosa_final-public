@@ -167,3 +167,10 @@ FastAPI의 `mount`는 앱별로 판단한다.
 `source_knowledge.py`는 그래프와 검색 자료를 스냅샷별로 저장한다. 자료와 질문을 같은 임베딩 모델로 변환하고, pgvector가 해당 스냅샷 안에서 유사도가 높은 자료를 찾는다. 관련 경로는 그래프 간선을 한 단계 따라 넓힌다. 업무 소유자의 지식 검색 API는 코드와 커밋을 벡터로 검색한다. 일반 기획과 미리보기는 키워드 검색 후보를 그래프로 넓히며, 임베딩 서버를 호출하지 않는다. 발췌와 해시는 기존 스냅샷 파일에서 가져온다. 그래프 관계는 정적 분석 결과다.
 
 지식 인덱스는 코드 분석에 추가되는 결과다. 인덱스 생성에 실패해도 기존 분석과 키워드 기획을 사용할 수 있다. 이력 수집이 실패하면 코드 자료만 색인하며 분석 상세가 이력 누락을 표시한다. 같은 분석 버전의 최근 스냅샷을 재사용한다. 지식 인덱스만 실패한 최신 스냅샷을 재시도하면 같은 커밋에 새 분석 스냅샷을 만든다. 이 인덱스는 DB 데이터 이전 프로그램의 전송 대상에 포함되지 않는다.
+
+## Studio vs 단독 LLM 비교 평가 하네스
+
+- `scripts/compare_baseline.py`: `plan`(호출·예약비 추정, 네트워크 없음), `baseline`(OpenRouter 단독 LLM 기준선, 실제 호출·비용 발생), `score`(Studio 저장 결과와 기준선을 `app/schema.py`의 `validate_snapshot`/`changes`로 동일 채점), `blind-sheet`(A/B/C 섞은 사람 평가 시트와 별도 매핑). 모델 ID는 `--model label=id`로만 받고 `--max-cost-usd`, `--confirm-live`, `OPENROUTER_API_KEY`가 없으면 호출하지 않는다.
+- 조건·지표·합격 기준·한계는 [comparison-evaluation-plan.md](../docs/comparison-evaluation-plan.md). 산출물은 `docs/comparison-evaluation/`(Git 제외).
+- 테스트는 mock만 사용하며 DB가 필요 없다. `PRJ/backend/`에서 `uv run pytest ../scripts/tests -q`. 실제 호출 결과로 이 하네스를 검증했다고 쓰지 않는다.
+
