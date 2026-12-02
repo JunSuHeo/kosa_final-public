@@ -97,7 +97,8 @@ def test_discussion_explicit_generation_and_draft_targeted_revision(client, repo
     candidate = result["proposal"]["candidate"]
     expected = copy.deepcopy(proposal["candidate"])
     next(b for s in expected["screens"] for b in s["blocks"] if b["id"] == target)["label"] = "발주 승인 요청"
-    assert candidate == expected
+    assert {k: v for k, v in candidate.items() if k != "planning"} == {k: v for k, v in expected.items() if k != "planning"}
+    assert {p["id"] for p in expected["planning"]["policies"]} <= {p["id"] for p in candidate["planning"]["policies"]}
     assert result["changed_block_ids"] == [target]
     assert client.post(f"/api/projects/{pid}/jobs", json={"kind": "revise", "request": "오래된 초안 수정", "base_version": 0, "base_proposal_id": proposal["id"]}).status_code == 409
     assert approve(client, pid, result["proposal"]).status_code == 200

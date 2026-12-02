@@ -112,6 +112,9 @@ def evidence_items(snapshot):
         *snapshot["screens"],
         *(b for s in snapshot["screens"] for b in s["blocks"]),
     ]
+    if snapshot.get("planning"):
+        items.extend({k: v for k, v in p.items() if k != "evidence"} for p in snapshot["planning"]["policies"])
+        items.extend(snapshot["planning"]["scenarios"])
     # Screen evidence includes its own properties; blocks have their own targets.
     plan = snapshot.get("implementation")
     if plan:

@@ -591,13 +591,14 @@ export default function App() {
       const accepted = await api<Job>(`/api/projects/${projectId}/jobs/${bundle.job.id}/answers`, {
         base_version: bundle.job.base_version,
         answers,
+        question_round: bundle.job.partial.question_round || null,
       });
       if (accountRef.current === owner && idRef.current === id) {
         setBundle((previous) => previous && previous.project.id === id ? { ...previous, job: accepted } : previous);
         await refresh().catch(handleError);
       }
     }));
-  const send = async (request: string, onAccepted?: () => void) =>
+  const send = async (request: string, onAccepted?: () => void, targetId = selectedItem?.id || null) =>
     !!(await run(async () => {
       if (!bundle || !projectId || !identity) return;
       const owner = identity.account.id;
@@ -607,7 +608,7 @@ export default function App() {
         base_version: bundle.project.current_version,
         kind: "discuss",
         request,
-        target_id: selectedItem?.id || null,
+        target_id: targetId,
         base_proposal_id: bundle.proposal?.id || null,
       };
       const previous = readTabDraft<{ id: string; payload: typeof payload } | null>(key, null);
@@ -1615,8 +1616,13 @@ export default function App() {
                     </div>
                   ) : (
                     <Wireframes
-                      key={bundle.project.id}
+                      key={`${identity?.account.id}:${bundle.project.id}:${viewIsCandidate ? bundle.proposal?.id : "revision"}:${visibleVersion}`}
                       snapshot={snapshot}
+                      onSimulationRequest={async (text, screenId) => {
+                        const sent = await send(text, undefined, screenId);
+                        if (sent) { select(screenId); setPanel("chat"); setSideOpen(true); }
+                        return sent;
+                      }}
                       screenPreviews={bundle.screen_previews}
                       editing={!!edit}
                       update={update}

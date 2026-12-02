@@ -1,5 +1,6 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .planning_schema import Planning
 
 
 class StrictModel(BaseModel):
@@ -186,6 +187,7 @@ class SourceDraft(DraftSnapshot):
 
 
 class Snapshot(DraftSnapshot):
+    planning: Planning | None = None
     source_context: SourceContext | None = None
     implementation: ImplementationPlan | None = None
     design_profile: DesignProfile | None = None
@@ -325,6 +327,8 @@ def validate_snapshot(snapshot: dict) -> list[dict]:
         issue("snapshot", "PRD·요구사항·기능·흐름·와이어프레임을 모두 작성해 주세요.")
     if s.prd.assumptions:
         issue("prd", "확인이 필요한 가정이 포함되어 있습니다.", "warning")
+    from .planning import planning_issues
+    issues.extend(planning_issues(snapshot))
     return issues
 
 
@@ -346,6 +350,8 @@ def changes(before: dict, after: dict) -> list[dict]:
         ]:
             for item in items:
                 out[prefix + ":" + item["id"]] = item
+        if s.get("planning"):
+            out["planning"] = s["planning"]
         if s.get("implementation"):
             out["implementation"] = s["implementation"]
         if s.get("design_profile"):

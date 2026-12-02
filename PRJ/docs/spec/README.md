@@ -176,3 +176,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 ### API 경로 확인 결과
 
 `verification`은 확인기 버전, 최종 판단과 이유, 기존 API별 확인 결과를 저장한다. 상태는 `confirmed/unconfirmed`다. 미확인 이유는 `not_found/uncited_file/ambiguous_app/verifier_error` 중 하나다. 확인된 항목에는 선언 파일과 줄 번호, 메서드 제한이 없는지, 설정 접두사를 비교에서 제외했는지가 포함된다. 지원 범위는 [백엔드 안내](../../rules/backend.md#api-경로-확인)를 따른다.
+
+## 정책·모의 실행 확장
+
+Snapshot.planning은 선택 필드이며 과거 revision은 그대로 읽는다. 정책·추적 관계·BDD·제한된 JSON 모의 동작을 포함한다. 중요한 질문은 기존 answers API에 question_round를 전달하며, 가정 진행을 허용하지 않는다. [상세 계약](../planning-simulation.md), [합성 예시](../../frontend/tests/simulation-fixture.json).

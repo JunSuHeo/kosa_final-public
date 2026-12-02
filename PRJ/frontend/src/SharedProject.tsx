@@ -265,6 +265,7 @@ function SharedContent({
               />
             ) : (
               <Wireframes
+                key={`${projectId}:${version}:${JSON.stringify(snapshot.planning)}`}
                 snapshot={snapshot}
                 editing={false}
                 update={noop}

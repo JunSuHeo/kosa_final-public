@@ -1,0 +1,491 @@
+{
+  "prd": {
+    "title": "발주 모의 테스트 예시",
+    "sections": [
+      {
+        "id": "prd-order",
+        "group": "변경할 업무",
+        "title": "상품 발주",
+        "content": "단종 상품 선택 불가, 발주 수량은 1~10개, 등록한 발주는 승인할 수 있다."
+      }
+    ],
+    "roles": [
+      "발주 담당자"
+    ],
+    "platforms": [
+      "웹"
+    ],
+    "assumptions": []
+  },
+  "requirements": [
+    {
+      "id": "req-order",
+      "title": "발주 제한과 승인",
+      "description": "단종 상품 선택 불가, 발주 수량은 1~10개, 등록한 발주는 승인할 수 있다.",
+      "priority": "P0",
+      "acceptance": [
+        "단종 상품 선택 불가",
+        "1~10개 등록",
+        "승인 상태 확인"
+      ]
+    }
+  ],
+  "features": [
+    {
+      "id": "feat-order",
+      "requirement_id": "req-order",
+      "title": "발주 등록과 승인",
+      "description": "단종 상품 선택 불가, 발주 수량은 1~10개, 등록한 발주는 승인할 수 있다.",
+      "actor": "발주 담당자",
+      "preconditions": [
+        "정상 상품 선택"
+      ],
+      "steps": [
+        "수량 입력",
+        "발주 등록",
+        "발주 승인"
+      ],
+      "exceptions": [
+        "수량 초과 안내"
+      ],
+      "acceptance": [
+        "등록과 승인 결과를 표에서 확인"
+      ]
+    }
+  ],
+  "flow": {
+    "nodes": [
+      {
+        "id": "node-start",
+        "type": "start",
+        "title": "시작",
+        "section": "발주",
+        "feature_ids": [],
+        "x": 0,
+        "y": 0
+      },
+      {
+        "id": "node-order",
+        "type": "screen",
+        "title": "발주",
+        "section": "발주",
+        "feature_ids": [
+          "feat-order"
+        ],
+        "x": 320,
+        "y": 0
+      },
+      {
+        "id": "node-end",
+        "type": "end",
+        "title": "완료",
+        "section": "발주",
+        "feature_ids": [],
+        "x": 640,
+        "y": 0
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-1",
+        "source": "node-start",
+        "target": "node-order",
+        "label": ""
+      },
+      {
+        "id": "edge-2",
+        "source": "node-order",
+        "target": "node-end",
+        "label": "완료"
+      }
+    ]
+  },
+  "screens": [
+    {
+      "id": "screen-order",
+      "node_id": "node-order",
+      "title": "상품 발주",
+      "device": "desktop",
+      "blocks": [
+        {
+          "id": "block-goods",
+          "type": "table",
+          "label": "상품 목록",
+          "content": "",
+          "target_screen_id": null,
+          "columns": [
+            "상품",
+            "상태",
+            "수량"
+          ],
+          "rows": [
+            [
+              "A",
+              "정상",
+              "1"
+            ],
+            [
+              "B",
+              "단종",
+              "1"
+            ]
+          ]
+        },
+        {
+          "id": "block-qty",
+          "type": "input",
+          "label": "수량",
+          "content": "",
+          "target_screen_id": null
+        },
+        {
+          "id": "block-register",
+          "type": "button",
+          "label": "발주 등록",
+          "content": "",
+          "target_screen_id": null
+        },
+        {
+          "id": "block-orders",
+          "type": "table",
+          "label": "발주 목록",
+          "content": "",
+          "target_screen_id": null,
+          "columns": [
+            "상품",
+            "수량",
+            "처리 상태"
+          ],
+          "rows": []
+        },
+        {
+          "id": "block-approve",
+          "type": "button",
+          "label": "발주 승인",
+          "content": "",
+          "target_screen_id": null
+        }
+      ]
+    }
+  ],
+  "planning": {
+    "version": "planning.v1",
+    "policies": [
+      {
+        "id": "policy-order",
+        "statement": "단종 상품 선택 불가, 발주 수량은 1~10개, 등록한 발주는 승인할 수 있다.",
+        "status": "confirmed",
+        "origin": "user",
+        "evidence": [
+          {
+            "kind": "message",
+            "id": "1",
+            "quote": "단종 상품은 선택할 수 없고 수량은 1~10개로 제한합니다. 등록한 발주는 승인합니다."
+          }
+        ],
+        "replaces": []
+      }
+    ],
+    "gaps": [],
+    "traces": [
+      {
+        "policy_id": "policy-order",
+        "requirement_ids": [
+          "req-order"
+        ],
+        "feature_ids": [
+          "feat-order"
+        ],
+        "screen_ids": [
+          "screen-order"
+        ]
+      }
+    ],
+    "scenarios": [
+      {
+        "id": "case-normal",
+        "title": "정상 발주 등록",
+        "policy_ids": [
+          "policy-order"
+        ],
+        "feature_ids": [
+          "feat-order"
+        ],
+        "given": [
+          "정상 상품 A와 단종 상품 B가 준비되어 있습니다."
+        ],
+        "when": [
+          "정상 발주 등록"
+        ],
+        "then": [
+          "발주 등록 완료"
+        ],
+        "start_screen_id": "screen-order",
+        "initial": [],
+        "tables": [],
+        "steps": [
+          {
+            "kind": "set",
+            "target_id": "qty",
+            "value": 3,
+            "row_index": 0
+          },
+          {
+            "kind": "click",
+            "target_id": "action-register",
+            "value": null,
+            "row_index": 0
+          }
+        ],
+        "expected": {
+          "mode": "all",
+          "conditions": [
+            {
+              "field_id": "order_status",
+              "op": "eq",
+              "value": "요청",
+              "other_field_id": null,
+              "choices": []
+            }
+          ]
+        },
+        "expected_screen_id": null,
+        "expected_message": "발주 등록 완료",
+        "expected_tables": [
+          {
+            "table_id": "orders",
+            "rows": [
+              [
+                "A",
+                3,
+                "요청"
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "case-limit",
+        "title": "수량 초과 확인",
+        "policy_ids": [
+          "policy-order"
+        ],
+        "feature_ids": [
+          "feat-order"
+        ],
+        "given": [
+          "정상 상품 A와 단종 상품 B가 준비되어 있습니다."
+        ],
+        "when": [
+          "수량 초과 확인"
+        ],
+        "then": [
+          "수량의 허용 범위를 확인해 주세요."
+        ],
+        "start_screen_id": "screen-order",
+        "initial": [
+          {
+            "field_id": "qty",
+            "value": 11
+          }
+        ],
+        "tables": [],
+        "steps": [
+          {
+            "kind": "click",
+            "target_id": "action-register",
+            "value": null,
+            "row_index": 0
+          }
+        ],
+        "expected": {
+          "mode": "all",
+          "conditions": []
+        },
+        "expected_screen_id": null,
+        "expected_message": "수량의 허용 범위를 확인해 주세요.",
+        "expected_tables": [
+          {
+            "table_id": "orders",
+            "rows": []
+          }
+        ]
+      }
+    ],
+    "simulation": {
+      "fields": [
+        {
+          "id": "item",
+          "label": "상품",
+          "type": "text",
+          "initial": "A",
+          "options": [],
+          "required": true,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "id": "status",
+          "label": "상품 상태",
+          "type": "text",
+          "initial": "정상",
+          "options": [],
+          "required": true,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "id": "qty",
+          "label": "수량",
+          "type": "number",
+          "initial": 1,
+          "options": [],
+          "required": true,
+          "minimum": 1,
+          "maximum": 10
+        },
+        {
+          "id": "order_status",
+          "label": "발주 상태",
+          "type": "text",
+          "initial": "요청",
+          "options": [],
+          "required": true,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "inputs": [
+        {
+          "block_id": "block-qty",
+          "field_id": "qty"
+        }
+      ],
+      "tables": [
+        {
+          "id": "goods",
+          "block_id": "block-goods",
+          "field_ids": [
+            "item",
+            "status",
+            "qty"
+          ],
+          "rows": [
+            [
+              "A",
+              "정상",
+              1
+            ],
+            [
+              "B",
+              "단종",
+              1
+            ]
+          ],
+          "select_when": {
+            "mode": "all",
+            "conditions": [
+              {
+                "field_id": "status",
+                "op": "eq",
+                "value": "정상",
+                "other_field_id": null,
+                "choices": []
+              }
+            ]
+          },
+          "selection_message": "단종 상품은 선택할 수 없습니다.",
+          "policy_ids": [
+            "policy-order"
+          ]
+        },
+        {
+          "id": "orders",
+          "block_id": "block-orders",
+          "field_ids": [
+            "item",
+            "qty",
+            "order_status"
+          ],
+          "rows": [],
+          "select_when": {
+            "mode": "all",
+            "conditions": []
+          },
+          "selection_message": "",
+          "policy_ids": [
+            "policy-order"
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "action-register",
+          "block_id": "block-register",
+          "kind": "create",
+          "policy_ids": [
+            "policy-order"
+          ],
+          "status": "ready",
+          "reason": "",
+          "guards": [
+            {
+              "when": {
+                "mode": "all",
+                "conditions": [
+                  {
+                    "field_id": "status",
+                    "op": "eq",
+                    "value": "정상",
+                    "other_field_id": null,
+                    "choices": []
+                  }
+                ]
+              },
+              "message": "정상 상품만 등록할 수 있습니다."
+            }
+          ],
+          "enabled_when": {
+            "mode": "all",
+            "conditions": []
+          },
+          "table_id": "orders",
+          "key_field_id": null,
+          "assignments": [
+            {
+              "field_id": "order_status",
+              "value": "요청"
+            }
+          ],
+          "target_screen_id": null,
+          "message": "발주 등록 완료"
+        },
+        {
+          "id": "action-approve",
+          "block_id": "block-approve",
+          "kind": "update",
+          "policy_ids": [
+            "policy-order"
+          ],
+          "status": "ready",
+          "reason": "",
+          "guards": [],
+          "enabled_when": {
+            "mode": "all",
+            "conditions": []
+          },
+          "table_id": "orders",
+          "key_field_id": "item",
+          "assignments": [
+            {
+              "field_id": "order_status",
+              "value": "승인"
+            }
+          ],
+          "target_screen_id": null,
+          "message": "승인 완료"
+        }
+      ]
+    }
+  }
+}

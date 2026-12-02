@@ -1,5 +1,7 @@
 # 백엔드 개발 안내
 
+정책 기반 초안의 실제 모델 평가·비용 집계·생성 시나리오 검사는 [초안 생성과 모의 테스트의 실제 모델 평가](../docs/planning-simulation.md#실제-모델-평가)를 따른다. 기존 서비스와 분리된 DB·포트·합성 저장소를 사용한다.
+
 기준일: 2026-11-17, 현재 소스의 정적 확인 기준. 먼저 [project.md](project.md)를 읽는다. 경로는 `PRJ/` 기준이다.
 
 ## 구성과 책임
@@ -174,3 +176,6 @@ FastAPI의 `mount`는 앱별로 판단한다.
 - 조건·지표·합격 기준·한계는 [comparison-evaluation-plan.md](../docs/comparison-evaluation-plan.md). 산출물은 `docs/comparison-evaluation/`(Git 제외).
 - 테스트는 mock만 사용하며 DB가 필요 없다. `PRJ/backend/`에서 `uv run pytest ../scripts/tests -q`. 실제 호출 결과로 이 하네스를 검증했다고 쓰지 않는다.
 
+## 정책 기반 생성
+
+`planning_schema.py`는 선택적 Snapshot.planning 계약, `planning.py`는 근거·연결 검사, `planning_pipeline.py`는 구간별 대화 정리·질문 대기·단계별 재개·의미 검토를 담당한다. 새 업무 대화 job은 business.v3에 고정한다. 기존 JSONB partial/snapshot을 사용하며 신규 테이블은 없다. 중요한 질문은 answers API의 question_round로 검증한다. 승인 때 구조·의미 차단을 다시 확인한다. [계약·검증 안내](../docs/planning-simulation.md).

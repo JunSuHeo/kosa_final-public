@@ -1,3 +1,4 @@
+import SimulationView from "./SimulationView";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
@@ -339,8 +340,10 @@ export default function Wireframes({
   previousSnapshot,
   changedBlockIds,
   readOnly = false,
+  onSimulationRequest,
 }: {
   snapshot: Snapshot;
+  onSimulationRequest?: (text: string, screenId: string) => Promise<boolean>;
   screenPreviews?: Record<string, string>;
   previousSnapshot?: Snapshot;
   changedBlockIds?: string[];
@@ -359,6 +362,7 @@ export default function Wireframes({
   const canvasRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState(false);
+  const [simulate, setSimulate] = useState(false);
   const [properties, setProperties] = useState(() => window.innerWidth > 900);
   useEffect(() => {
     if (selected && !snapshot.screens.some((s) => s.id === selected)) {
@@ -436,9 +440,11 @@ export default function Wireframes({
         [items[i], items[j]] = [items[j], items[i]];
     });
   };
+  if (simulate && snapshot.planning && !editing) return <SimulationView snapshot={snapshot} onClose={() => setSimulate(false)} onRequest={readOnly ? undefined : onSimulationRequest} />;
   return (
     <>
       <div className="view-toolbar">
+        {snapshot.planning && !editing && <button className="primary small" onClick={() => setSimulate(true)}>모의 테스트</button>}
         <div className="wire-view-title">
           {screen ? (
             <button

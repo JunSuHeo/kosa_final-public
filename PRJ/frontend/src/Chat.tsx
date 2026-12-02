@@ -15,16 +15,22 @@ import { DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, useTabDra
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
 const stages = [
   ["questions", "방향 확인"],
+  ["policy_extract", "대화 합의 정리"],
+  ["policy_check", "정책과 예외 확인"],
   ["prd", "기획 내용 정리"],
   ["features", "기능 상세 작성"],
   ["flow", "업무 흐름 연결"],
   ["wireframes", "화면 시안 작성"],
   ["implementation", "전달 자료 정리"],
+  ["experience", "체험 시안·검수 사례 작성"],
+  ["semantic_review", "합의 반영 확인"],
   ["validation", "내용 연결 확인"],
 ];
 export function Progress({ job }: { job: Job }) {
   const phases =
-    job.kind === "discuss"
+    job.partial.pipeline_version === "planning.v1"
+      ? [...stages.slice(1, 3), ...(job.kind === "generate" ? stages.slice(3) : [[job.kind, "수정 내용 반영"], ...stages.slice(-3)])]
+      : job.kind === "discuss"
       ? [["discuss", "말씀하신 업무를 정리하고 있어요"]]
       : job.kind === "revise" || job.kind === "repair"
         ? [
@@ -80,7 +86,7 @@ function Questions({
   working: boolean;
 }) {
   const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
-    tabDraftKey(draftScope, "questions", job.id),
+    tabDraftKey(draftScope, "questions", `${job.id}:${job.partial.question_round || "legacy"}`),
     { step: 0, answers: {} as Record<string, string> },
   );
   const { step, answers } = draft;
@@ -105,6 +111,7 @@ function Questions({
         </span>
       </div>
       <h3>{q.title}</h3>
+      {!!job.partial.critical_questions && <p>중요한 정책을 확인하고 있습니다. 아직 결정하지 못한 경우 초안 생성은 대기하며, 취소할 수 있습니다.</p>}
       <div className="question-options">
         {q.options.map((option) => (
           <button
@@ -135,12 +142,12 @@ function Questions({
         <span>
           {answers[q.key]
             ? "선택한 답변으로 진행"
-            : "모르면 건너뛰어도 괜찮아요"}
+            : job.partial.critical_questions ? "정책을 확인한 뒤 생성을 이어갑니다" : "모르면 건너뛰어도 괜찮아요"}
         </span>
         {saveFailed && <span>{DRAFT_SAVE_FAILED}</span>}
         <button
           className="primary small"
-          disabled={working}
+          disabled={working || (!!job.partial.critical_questions && (step < job.questions.length - 1 ? !answers[q.key]?.trim() : job.questions.some(q => !answers[q.key]?.trim())))}
           onClick={() =>
             step < job.questions.length - 1
               ? setStep(step + 1)
@@ -158,7 +165,7 @@ function Questions({
           )}
         </button>
       </div>
-      <button
+      {!job.partial.critical_questions && <button
         className="text-button skip"
         disabled={working}
         onClick={() =>
@@ -166,7 +173,7 @@ function Questions({
         }
       >
         AI가 가정하고 바로 진행
-      </button>
+      </button>}
     </div>
   );
 }
@@ -389,7 +396,7 @@ export default function Chat({
         ))}
         {job?.status === "awaiting_answers" && (
           <Questions
-            key={job.id}
+            key={`${job.id}:${job.partial.question_round || "legacy"}`}
             draftScope={draftScope}
             job={job}
             onAnswer={onAnswer}

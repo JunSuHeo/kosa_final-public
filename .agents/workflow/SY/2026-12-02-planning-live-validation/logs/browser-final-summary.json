@@ -1,0 +1,56 @@
+[
+  {
+    "case": "order-1",
+    "scenarios": 18,
+    "ready": 16,
+    "matched": 14,
+    "unmatched": 2,
+    "unchanged_candidate": true,
+    "evidence": "order-1-final-network-check.json"
+  },
+  {
+    "case": "order-2",
+    "scenarios": 21,
+    "ready": 16,
+    "matched": 15,
+    "unmatched": 1,
+    "unchanged_candidate": true,
+    "evidence": "order-2-revision-browser-scenarios.json"
+  },
+  {
+    "case": "closing-2",
+    "scenarios": 5,
+    "ready": 2,
+    "matched": 1,
+    "unmatched": 1,
+    "unchanged_candidate": true,
+    "evidence": "closing-2-revision-browser-scenarios.json"
+  },
+  {
+    "case": "conflict-1",
+    "scenarios": 16,
+    "ready": 3,
+    "matched": 1,
+    "unmatched": 2,
+    "unchanged_candidate": true,
+    "evidence": "conflict-1-revision-browser-scenarios.json"
+  },
+  {
+    "case": "conflict-2",
+    "scenarios": 12,
+    "ready": 2,
+    "matched": 0,
+    "unmatched": 2,
+    "unchanged_candidate": true,
+    "evidence": "conflict-2-revision-browser-scenarios.json"
+  },
+  {
+    "case": "long-1",
+    "scenarios": 9,
+    "ready": 3,
+    "matched": 1,
+    "unmatched": 2,
+    "unchanged_candidate": true,
+    "evidence": "long-1-revision-browser-scenarios.json"
+  }
+]

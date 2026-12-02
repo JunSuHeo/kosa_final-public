@@ -29,6 +29,9 @@ def verify():
         if json.loads((SPEC / name).read_text()) != expected:
             errors.append(f"{name} differs from the generated API/model contract.")
     snapshot = Snapshot.model_validate_json((SPEC / "example-snapshot.json").read_text()).model_dump()
+    simulation = Snapshot.model_validate_json((SPEC.parent.parent / "frontend/tests/simulation-fixture.json").read_text()).model_dump()
+    if any(issue["severity"] == "blocking" for issue in validate_snapshot(simulation)):
+        errors.append("Simulation example has blocking validation errors.")
     review = AgentResult.model_validate_json((SPEC / "example-role-review.json").read_text()).model_dump()
     if any(issue["severity"] == "blocking" for issue in validate_snapshot(snapshot)):
         errors.append("Example snapshot has blocking validation errors.")
@@ -48,7 +51,7 @@ def main():
     for error in errors:
         print(error, file=sys.stderr)
     if not errors:
-        print("4 generated contracts and 3 examples verified.")
+        print("4 generated contracts and 4 examples verified.")
     return int(bool(errors))
 
 

@@ -60,6 +60,9 @@ def public_snapshot(snapshot: dict, project: dict) -> dict:
     result["prd"]["title"] = masked_title(project, result["prd"]["title"])
     profile = snapshot.get("design_profile")
     result["design_profile"] = {**DesignProfile.model_validate(profile).model_dump(), "evidence": []} if profile else None
+    if snapshot.get("planning"):
+        from .planning import public_planning
+        result["planning"] = public_planning(snapshot["planning"])
     return result
 
 
