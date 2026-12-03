@@ -95,11 +95,11 @@ def run(args):
         c.autocommit = True
         c.execute((evaluate.BACKEND / "optional/source_knowledge.sql").read_text())
     evaluate.checkout(repo, args.repos_root)
-    source, snapshot = evaluate.analyzed(repo)
+    # Product default: hybrid planning evidence on a knowledge-v4 snapshot.
+    source, snapshot = evaluate.analyzed(repo, hybrid=True)
     analysis = snapshot["analysis"]
     if snapshot["status"] != "ready" or analysis.get("knowledge_status") != "ready":
         raise SystemExit(f"analysis not ready: {snapshot['status']} {analysis and analysis.get('knowledge_status')}")
-    settings().source_hybrid_retrieval = False  # the product default for the base evidence
 
     plans, packs = {}, {}
     with connect() as c:
@@ -152,6 +152,7 @@ def run(args):
         "model": {"provider": s.llm_provider, "model": s.model, "prompt_version": pins["prompt_version"]},
         "repeats": args.repeats,
         "inputs": {case: {"base": len(plans[case]["source_context"]["evidence"]),
+                          "analysis_version": snapshot["analysis_version"],
                           "base_paths": sorted({e["path"] for e in plans[case]["source_context"]["evidence"]}),
                           "base_retrieval": plans[case]["source_context"]["retrieval"],
                           "pack": len(packs[case]["evidence"]), "pack_retrieval": packs[case]["retrieval"],
