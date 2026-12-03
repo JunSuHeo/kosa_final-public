@@ -1,0 +1,59 @@
+# PR-B: API 명세 단계별 근거 묶음 (PR3)
+
+- 브랜치: `feat/knowledge-retrieval-api-spec-pack` → 대상 `feat/knowledge-retrieval-hybrid`(d9e0b39, PR2). PR2 병합 뒤 main 대상으로 바꾼다.
+- 작업 기록: [pr3-api-spec-pack.md](pr3-api-spec-pack.md)
+
+## 요약
+
+API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, 불변)와 별도로 기능별 검색으로 추가 근거 묶음을 만들어, 모델 입력·근거 검증·경로 확인·개발자 응답이 기본 ∪ 묶음으로 동작하게 한다. 기본값 on(`API_SPEC_EVIDENCE_PACK=true`).
+
+## 변경
+
+- `backend/app/api_spec_evidence.py`(신규): 기능별 질의(기능 제목·설명, 연결된 흐름 노드, 요구사항) → 교체 가능한 검색기 `RETRIEVER = vector_graph`(`source_knowledge.search` + 기본 근거 파일의 그래프 1-hop) → RRF. 최대 20개, `MAX_MODEL_BYTES` 50%(16,000 bytes), 파일당 3개, 기본 근거 ID·규칙 파일 제외. 근거 ID 형식은 기존과 같다. fallback: 인덱스 없음 → `keyword`, 임베딩·벡터 실패 → `keyword_graph`, 후보 0 → 빈 묶음.
+- `migrations/011_api_spec_evidence_pack.sql`: `studio_api_specs.evidence_pack`(jsonb) + 한 번 쓴 묶음 변경을 거부하는 트리거.
+- `api_specs.py`: 묶음을 생성 전에 한 번 저장(snapshot_id·hash 고정), 재시도는 저장된 묶음 재사용, hash 불일치는 실패. `generate_api_spec` 입력·`validate_api_spec`·`verify_routes`·`_public_result`가 기본 ∪ 묶음을 쓴다. 결과에 `retrieval` 추가. 프롬프트(`api_spec.v1`)는 바꾸지 않았다(묶음을 `source_context.evidence` 사본에 이어 붙임).
+- 프론트: `ApiSpecView`에 "추가 근거 검색 경로" 한 줄, `ApiSpecResult.retrieval` 타입. 코드 위치는 서버가 찾아 준 값을 그대로 그린다.
+- 설정·문서: `config.py`, `.env.example`, `rules/backend.md`·`frontend.md`·`infra.md`. `docs/spec`은 변경 없음(`check_contracts.py` 통과).
+- 평가 하네스: `scripts/knowledge_retrieval/api_spec_pack_eval.py`(사전 점검 preflight, `--cases`), `api_spec_cases_realworld.json`(측정 사례), `api_spec_cases.json`(jpetstore, 무효 측정 기록).
+- 바꾸지 않음: `planning.py`·`source_review.py`(기획 단계 근거만 다룸), `source_knowledge.py`·`repositories.py`·`golden.json`·`evaluate.py`(PR2 소유, import만).
+
+## 유료 측정 (live, JS 사전 승인, 메인 세션 실행)
+
+1. jpetstore(20회): baseline·pack 모두 통과율 0. 원인은 측정 장치 — jpetstore 컨트롤러가 모두 화면 이름을 반환해 `routes.v1`이 API 경로로 추출하지 않는다(확인기 설계대로). 무효 측정으로 기록하고 모델 호출 전 preflight를 추가했다. 토큰 330,967.
+2. realworld(gothinkster/spring-boot-realworld-example-app @ ee17e31, MIT, MyBatis, 추출 경로 19개), 5 기획 × 2 조건 × 2 반복 = 20회, `openai`/`gpt-6-luna`, `api_spec.v1`:
+
+| 조건 | 통과율(주 지표) | 기대 경로 재현(보조) | create(보조) | 실패 | 토큰 |
+| --- | --- | --- | --- | --- | --- |
+| baseline | 14/14 = 1.000 | 14/36 = 0.389 | 14 | 2 | 137,524 |
+| pack | 22/22 = 1.000 | 22/36 = 0.611 | 4 | 2 | 181,720 (+32%) |
+
+- **판정 기준 사후 변경:** 사전 병합 기준은 "route 검증 통과율 상승"이었으나 두 조건 모두 1.0 천장이라 판별할 수 없었다. JS 결정(Q37)으로 측정 전에 등록한 보조 지표(기대 경로 재현 +0.222, 불필요한 create 14 → 4)로 채택했다. 표본이 작고(5 케이스 × 2 반복) 통계 검정은 하지 않았다.
+- 전체 토큰 650,211(두 측정 합계). 금액은 단가 미확인으로 산출하지 않았다.
+
+## 검증 (2026-12-03, d9e0b39 위 rebase 후)
+
+| 위치 | 명령 | 결과 | 환경 |
+| --- | --- | --- | --- |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 429 passed, 3 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 83 passed | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 19 passed | 단위 |
+| PRJ/frontend | `npm run build` | 통과 | - |
+| PRJ/ | `sh scripts/e2e.sh`(`SOURCE_HYBRID_RETRIEVAL=true`, `API_SPEC_EVIDENCE_PACK=true`) | 120 passed | mock AI, 격리 Compose |
+
+- 이전 rebase 시점(271208b)의 E2E 1회차에서 로그인·세션 시나리오 1건이 실패했고, 기반 브랜치에서는 다른 세션 시나리오가 실패했으며, 재실행에서 전체 통과해 불안정 테스트로 판단했다(작업 기록). 이번 실행은 1회 전체 통과.
+- 화면: `ApiSpecView`의 한 줄 문구 추가뿐이라 스크린샷은 첨부하지 않았다. 실제 브라우저 확인은 기존 `shared-api-spec.spec.ts`(E2E 통과)가 명세 화면을 다룬다. 새 줄 자체를 검사하는 E2E는 없다.
+- 미실행: live AI E2E(유료), 서비스 DB 마이그레이션 적용(011은 추가 전용 컬럼·트리거).
+
+## 배포 주의
+
+- 011 마이그레이션은 새 API·worker 시작 전에 적용한다(`evidence_pack` 컬럼을 읽음).
+- 지식 인덱스가 없는 환경에서는 묶음이 `keyword`로 만들어진다. 끄려면 API·worker 모두 `API_SPEC_EVIDENCE_PACK=false`. 이미 저장된 묶음은 끈 뒤에도 재시도에서 쓰인다.
+
+## 후속 작업 (이번 PR 범위 밖)
+
+- 근거 ID 환각(Q38): realworld 측정 20회 중 4회가 모델이 입력에 없는 근거 ID를 인용해 명세 전체가 실패했다(`cites evidence that is not in the fixed excerpts`). 후보: 해당 endpoint 근거를 비우고 미확인 처리, 또는 해당 endpoint 부분 재요청. 서버 근거 검증 계약과의 관계를 함께 정해야 한다.
+- 묶음에는 PR2의 테스트 파일 감점을 적용하지 않았다(측정 전 설계 고정). 개선 후보.
+- 측정 표본 확대(케이스·반복), 금액 산출.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

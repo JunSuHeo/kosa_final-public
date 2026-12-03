@@ -219,3 +219,10 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 | PRJ/frontend | `npm run build` | 통과 |
 
 - 측정 DB(`studio-apispec-pack-eval`)와 테스트 Compose 프로젝트를 정리했다.
+
+## d9e0b39 rebase·PR-B 준비 (Q41, Q42)
+
+- `feat/knowledge-retrieval-hybrid` d9e0b39 위로 rebase. 충돌 없음. d9e0b39 대비 diff에는 PR3 파일만 남는 것을 확인했다(README·golden·evaluate·source_knowledge·repositories 변경 없음).
+- upstream 로그 형식에 맞춰 `logs/pr3-*.json` 5개를 요약 JSON으로 줄이고 원본을 `PRJ/.research/knowledge-retrieval/raw/`(Git 제외)로 옮겼다.
+- 재검증: 표준 429 passed·3 skipped, opt-in 83 passed, check_contracts 통과, scripts 19 passed, 프론트 build 통과, E2E(`sh scripts/e2e.sh`, PR2·PR3 기본값 on, mock AI) **120 passed**(1회, 실패 없어 기반 비교 불필요).
+- PR 본문 초안: [pr-b-body.md](pr-b-body.md). 저장소에 `.github/PULL_REQUEST_TEMPLATE.md`가 없어 studio-pr-check의 "PR에 남길 내용"(명령·결과·mock/live 구분·미실행 사유·화면)을 따랐다.
