@@ -1,0 +1,191 @@
+"""Route verification with and without the API spec evidence pack (api_spec_cases.json).
+
+For each pinned plan the base evidence comes from the product planning_context and the pack from
+api_spec_evidence.build on the same analysed snapshot. Each condition calls the product generate_api_spec
+with the live model, then the product format/evidence checks and route verifier. Live model calls cost money:
+the number of calls is cases x conditions x --repeats and is printed before any call.
+
+Run from PRJ/backend against an isolated pgvector DB (never the service DB):
+  KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval \\
+      -f ../scripts/knowledge_retrieval/compose.yaml up -d --wait
+  uv run --frozen python ../scripts/knowledge_retrieval/api_spec_pack_eval.py \\
+      --database-url postgresql://studio:studio@127.0.0.1:54351/studio_knowledge_eval \\
+      --repos-root /abs/scratch/repos --graphify /abs/graphify-venv/bin/graphify \\
+      --llm-env /abs/path/to/.env --repeats 2        # add --dry-run to stop before model calls
+The --llm-env file supplies only LLM_PROVIDER, model names and the provider key; nothing from it is printed.
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import sys
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import evaluate  # noqa: E402  (checkout, analyzed, BACKEND)
+
+CASES = HERE / "api_spec_cases.json"
+OUT = HERE.parents[1] / ".research" / "knowledge-retrieval"
+LLM_KEYS = ("LLM_PROVIDER", "LLM_MODEL", "OPENROUTER_MODEL", "OPENAI_MODEL",
+            "OPENROUTER_API_KEY", "OPENAI_API_KEY", "LLM_API_KEY")
+
+
+def configure(args):
+    url = urlsplit(args.database_url)
+    if url.hostname not in {"127.0.0.1", "localhost"} or url.path != "/studio_knowledge_eval":
+        raise SystemExit("Use the isolated loopback studio_knowledge_eval database (see compose.yaml).")
+    llm = {}
+    if not args.dry_run:
+        for line in args.llm_env.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() in LLM_KEYS and value.strip():
+                llm[key.strip()] = value.strip()
+    os.environ.update(
+        APP_ENV="local", AUTH_MODE="mock", AI_MODE="mock" if args.dry_run else "live",
+        DATABASE_URL=args.database_url, LOCAL_REPOSITORY_ROOT=str(args.repos_root),
+        SOURCE_GRAPHIFY_BINARY=str(args.graphify), SOURCE_EMBEDDING_URL=args.embedding_url,
+        SOURCE_EMBEDDING_MODEL=args.embedding_model, **llm,
+    )
+    os.chdir(HERE)  # Settings reads ../.env relative to the working directory; keep the service .env out.
+    sys.path.insert(0, str(evaluate.BACKEND))
+
+
+def summarize(runs, cases):
+    """Route pass rate = confirmed / reuse+modify endpoints; expected recall = expected routes confirmed."""
+    expected = {case["id"]: {tuple(route) for route in case["expected_routes"]} for case in cases}
+    summary = {}
+    for condition in dict.fromkeys(run["condition"] for run in runs):
+        rows = [run for run in runs if run["condition"] == condition]
+        checked = [e for run in rows for e in run["endpoints"] if e["action"] != "create"]
+        found = sum(len(expected[run["case"]] & {tuple(e["route"]) for e in run["endpoints"]
+                                                 if e["action"] != "create" and e["status"] == "confirmed"})
+                    for run in rows)
+        total = sum(len(expected[run["case"]]) for run in rows)
+        summary[condition] = {
+            "runs": len(rows), "failed_runs": sum(run["error"] is not None for run in rows),
+            "reuse_modify": len(checked), "confirmed": sum(e["status"] == "confirmed" for e in checked),
+            "pass_rate": round(sum(e["status"] == "confirmed" for e in checked) / len(checked), 4) if checked else 0.0,
+            "expected_found": found, "expected_total": total, "expected_recall": round(found / total, 4),
+            "create": sum(e["action"] == "create" for run in rows for e in run["endpoints"]),
+            "reasons": {r: sum(e["reason"] == r for e in checked) for r in sorted({e["reason"] for e in checked} - {None})},
+            "decisions": {d: sum(run["decision"] == d for run in rows) for d in ("changes", "none", "undetermined", None)},
+            "tokens": {k: sum((run["usage"] or {}).get("tokens", {}).get(k, 0) or 0 for run in rows)
+                       for k in ("input_tokens", "output_tokens", "total_tokens")},
+        }
+    return summary
+
+
+def run(args):
+    configure(args)
+    from app import api_spec_evidence, api_specs
+    from app.api_spec_schema import ApiSpec, validate_api_spec
+    from app.config import settings
+    from app.db import connect, initialize
+    from app.repositories import planning_context
+
+    data = json.loads(CASES.read_text())
+    golden = json.loads(evaluate.GOLDEN.read_text())
+    repo = next(item for item in golden["repos"] if item["id"] == data["repo"])
+    initialize()
+    with connect() as c:
+        c.autocommit = True
+        c.execute((evaluate.BACKEND / "optional/source_knowledge.sql").read_text())
+    evaluate.checkout(repo, args.repos_root)
+    source, snapshot = evaluate.analyzed(repo)
+    analysis = snapshot["analysis"]
+    if snapshot["status"] != "ready" or analysis.get("knowledge_status") != "ready":
+        raise SystemExit(f"analysis not ready: {snapshot['status']} {analysis and analysis.get('knowledge_status')}")
+    settings().source_hybrid_retrieval = False  # the product default for the base evidence
+
+    plans, packs = {}, {}
+    with connect() as c:
+        for case in data["cases"]:
+            plan = dict(case["plan"], implementation=None)
+            plan["source_context"] = planning_context(source, snapshot, case["request"], c)
+            pack = api_spec_evidence.build(c, snapshot, plan)
+            plans[case["id"]], packs[case["id"]] = plan, pack
+    conditions = {"baseline": lambda case: plans[case],
+                  "pack": lambda case: {**plans[case], "source_context": api_spec_evidence.merge(
+                      plans[case]["source_context"], packs[case])}}
+    jobs = [(case["id"], name, repeat) for case in data["cases"] for name in conditions for repeat in range(args.repeats)]
+    s = settings()
+    pins = {"provider": s.llm_provider, "model": s.model, "ai_mode": s.ai_mode,
+            "prompt_version": api_specs.API_SPEC_PROMPT_VERSION}
+    print(json.dumps({"model_calls": 0 if args.dry_run else len(jobs), "provider": s.llm_provider, "model": s.model,
+                      "cases": len(data["cases"]), "repeats": args.repeats}, ensure_ascii=False))
+
+    def one(job):
+        case, name, repeat = job
+        basis = conditions[name](case)
+        record = {"case": case, "condition": name, "repeat": repeat, "error": None, "decision": None,
+                  "endpoints": [], "usage": None}
+        try:
+            output, record["usage"] = api_specs.generate_api_spec(pins, basis)
+            spec = ApiSpec.model_validate(output).model_dump()
+            record["decision"] = spec["decision"]
+            validate_api_spec(spec, basis)
+            checks = api_specs._verified(spec, basis["source_context"], analysis["files"])["verification"]["endpoints"]
+            record["endpoints"] = [{
+                "action": e["action"], "route": [e["method"], e["path"]] if e["action"] != "modify"
+                else [e["current"]["method"], e["current"]["path"]],
+                "status": checks.get(e["id"], {}).get("status"), "reason": checks.get(e["id"], {}).get("reason"),
+                "cited_pack": sum(item["evidence_id"] in {x["id"] for x in packs[case]["evidence"]} for item in e["evidence"]),
+            } for e in spec["endpoints"]]
+        except Exception as error:  # recorded as a failed run: type only, never model text or code
+            record["error"] = type(error).__name__
+            usage = getattr(error, "usage", None)
+            record["usage"] = usage if usage is not None else record["usage"]
+        return record
+
+    runs = []
+    if not args.dry_run:
+        with ThreadPoolExecutor(args.workers) as pool:
+            runs = list(pool.map(one, jobs))
+    report = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "repo": {"id": repo["id"], "commit": repo["commit"], "analysis_version": snapshot["analysis_version"],
+                 "files_analyzed": len(analysis["manifest"])},
+        "model": {"provider": s.llm_provider, "model": s.model, "prompt_version": pins["prompt_version"]},
+        "repeats": args.repeats,
+        "inputs": {case: {"base": len(plans[case]["source_context"]["evidence"]),
+                          "base_paths": sorted({e["path"] for e in plans[case]["source_context"]["evidence"]}),
+                          "base_retrieval": plans[case]["source_context"]["retrieval"],
+                          "pack": len(packs[case]["evidence"]), "pack_retrieval": packs[case]["retrieval"],
+                          "pack_bytes": sum(len(json.dumps(e, ensure_ascii=False).encode()) + 2
+                                            for e in packs[case]["evidence"]),
+                          "pack_paths": sorted({e["path"] for e in packs[case]["evidence"]})} for case in plans},
+        "runs": [{k: v for k, v in run.items() if k != "usage"} | {"tokens": (run["usage"] or {}).get("tokens")}
+                 for run in runs],
+        "summary": summarize(runs, data["cases"]) if runs else None,
+    }
+    args.out.mkdir(parents=True, exist_ok=True)
+    path = args.out / f"api-spec-pack-{report['generated_at'].replace(':', '')}.json"
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    print(json.dumps({"inputs": report["inputs"], "summary": report["summary"]}, ensure_ascii=False, indent=2))
+    print("result:", path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--database-url", required=True)
+    parser.add_argument("--repos-root", type=lambda p: Path(p).resolve(), required=True)
+    parser.add_argument("--graphify", type=lambda p: Path(p).absolute(), required=True)
+    parser.add_argument("--embedding-url", default="http://127.0.0.1:11434")
+    parser.add_argument("--embedding-model", default="embeddinggemma")
+    parser.add_argument("--llm-env", type=Path)
+    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--dry-run", action="store_true", help="build base evidence and packs only; no model calls")
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args()
+    if not args.dry_run and not args.llm_env:
+        parser.error("--llm-env is required unless --dry-run")
+    run(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
+from . import api_spec_evidence
 from .api_spec_schema import ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
@@ -152,6 +153,22 @@ def _check_pins(row, project, snapshot):
         raise ModelError("명세의 코드 기준을 확인할 수 없습니다. 다시 생성해 주세요.")
 
 
+def _stored_pack(project_id, version, code_snapshot_id, snapshot):
+    """Build the evidence pack once and store it; a stored pack is never rebuilt or changed."""
+    with connect() as c:
+        code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s", (code_snapshot_id,)).fetchone()
+        pack = api_spec_evidence.build(c, code, snapshot)
+    with connect() as c:
+        stored = c.execute(
+            "UPDATE studio_api_specs SET evidence_pack=%s WHERE project_id=%s AND version=%s AND status='running' "
+            "AND evidence_pack IS NULL RETURNING evidence_pack",
+            (Jsonb(pack), project_id, version),
+        ).fetchone()
+    if not stored:
+        raise RuntimeError("evidence pack was not stored")
+    return stored["evidence_pack"]
+
+
 def _verified(spec, source_context, files):
     try:
         checks = verify_routes(spec, source_context, files)
@@ -192,6 +209,13 @@ def _process(project_id, version):
     usage, result, error = None, None, None
     try:
         _check_pins(row, project, snapshot)
+        pack = row["evidence_pack"]
+        if pack is None and settings().api_spec_evidence_pack:
+            pack = _stored_pack(project_id, version, project["code_snapshot_id"], snapshot)
+        if pack is not None and not api_spec_evidence.matches(pack, snapshot["source_context"]):
+            raise ModelError("명세의 코드 기준을 확인할 수 없습니다. 다시 생성해 주세요.")
+        # Base evidence plus the pack for the model input, evidence checks and route checks alike.
+        snapshot = {**snapshot, "source_context": api_spec_evidence.merge(snapshot["source_context"], pack)}
         output, raw_usage = generate_api_spec(row, snapshot)
         usage = _storable_usage(raw_usage)
         if not _jsonb_safe(output):
@@ -203,6 +227,8 @@ def _process(project_id, version):
                 "SELECT analysis->'files' AS files FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
             ).fetchone()["files"]
         result = _verified(spec, snapshot["source_context"], files)
+        if pack is not None:
+            result["retrieval"] = pack["retrieval"]
     except Exception as exc:
         # Never log prompts, AI output, code or exception text.
         log.warning("api_spec_failed project=%s version=%s type=%s", project_id, version, type(exc).__name__)
@@ -260,8 +286,10 @@ def _consent_block(project):
     return None
 
 
-def _public_result(result, source_context):
+def _public_result(result, source_context, pack=None):
     """Copy of a stored result for developers: no quotes, evidence reduced to fixed-excerpt locations."""
+    if pack is not None and api_spec_evidence.matches(pack, source_context):
+        source_context = api_spec_evidence.merge(source_context, pack)
     located = {item["id"]: item for item in (source_context or {}).get("evidence", [])}
     public = copy.deepcopy(result)
     for endpoint in public["spec"]["endpoints"]:
@@ -279,7 +307,8 @@ def _spec_view(version, row, project, snapshot):
     return {
         "version": version,
         "status": status,
-        "result": _public_result(row["result"], snapshot.get("source_context")) if status == "completed" else None,
+        "result": _public_result(row["result"], snapshot.get("source_context"), row["evidence_pack"])
+        if status == "completed" else None,
         "error": row["error"] if status == "failed" else None,
         "updated_at": row["updated_at"] if row else None,
         "can_generate": status in ("missing", "failed") and blocked is None,

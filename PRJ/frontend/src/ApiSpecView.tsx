@@ -103,7 +103,9 @@ function Notes({ title, items }: { title: string; items: string[] }) {
   ) : null;
 }
 
-function Result({ result: { spec, verification }, features }: { result: ApiSpecResult; features: Feature[] }) {
+const RETRIEVAL = { vector_graph: "벡터 검색 + 코드 관계", keyword_graph: "키워드 + 코드 관계", keyword: "키워드" };
+
+function Result({ result: { spec, verification, retrieval }, features }: { result: ApiSpecResult; features: Feature[] }) {
   const changes = spec.endpoints.filter(({ action }) => action !== "reuse").length;
   return (
     <>
@@ -115,6 +117,7 @@ function Result({ result: { spec, verification }, features }: { result: ApiSpecR
             : `API 변경 ${changes}개`}
       </h2>
       <p>{verification.reason}</p>
+      {retrieval && <p className="muted">추가 근거 검색 경로: {RETRIEVAL[retrieval]}</p>}
       <p>{spec.summary}</p>
       {spec.endpoints.map((item) => (
         <Endpoint key={item.id} item={item} check={verification.endpoints[item.id]} features={features} />
