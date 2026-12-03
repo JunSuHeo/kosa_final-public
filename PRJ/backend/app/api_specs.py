@@ -157,7 +157,8 @@ def _stored_pack(project_id, version, code_snapshot_id, snapshot):
     """Build the evidence pack once and store it; a stored pack is never rebuilt or changed."""
     with connect() as c:
         code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s", (code_snapshot_id,)).fetchone()
-        pack = api_spec_evidence.build(c, code, snapshot)
+    # Called after the pins are checked; build embeds with no connection open.
+    pack = api_spec_evidence.build(connect, code, snapshot)
     with connect() as c:
         stored = c.execute(
             "UPDATE studio_api_specs SET evidence_pack=%s WHERE project_id=%s AND version=%s AND status='running' "

@@ -80,13 +80,15 @@ def neighbours(graph, seeds):
     return sorted(best, key=lambda path: (-best[path], path))
 
 
-def vector_graph(c, snapshot_id, graph, text, base_paths):
-    """Replaceable retriever: pgvector hits plus one graph hop, then neighbours of the base evidence files.
+def vector_graph(c, snapshot_id, graph, vector, base_paths):
+    """Replaceable retriever: the best-matching source files (one chunk each, rule files excluded) plus one
+    graph hop as in the knowledge search, then neighbours of the base evidence files.
 
-    Returns ranked paths and the matched source chunks as (path, body)."""
-    hits, related = source_knowledge.search(c, snapshot_id, text)
-    paths = list(dict.fromkeys([*related, *neighbours(graph, base_paths)]))
-    return paths, [(hit["source_ref"], hit["body"]) for hit in hits if hit["kind"] == "source"]
+    Takes an already embedded query; returns ranked paths and the matched chunks as (path, character offset)."""
+    found = source_knowledge.vector_paths(c, snapshot_id, vector, RULE_FILES)
+    top = list(found)[:source_knowledge.MAX_HITS]
+    paths = list(dict.fromkeys([*source_knowledge.related_paths(graph, top), *neighbours(graph, base_paths)]))
+    return paths, [(path, found[path]) for path in top]
 
 
 RETRIEVER = vector_graph
@@ -98,19 +100,29 @@ def knowledge_index(c, snapshot):
     with c.transaction():
         if not c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()["present"]:
             return None
-        return c.execute("SELECT graph FROM studio_source_knowledge WHERE snapshot_id=%s", (snapshot["id"],)).fetchone()
+        return c.execute("SELECT graph, embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
+                         (snapshot["id"],)).fetchone()
+
+
+def embedded(index, texts):
+    """Query vectors, or None (keyword_graph). Called with no connection open, like planning_vector."""
+    if not index or not settings().source_embedding_url:
+        return None
+    try:
+        return source_knowledge.embed(index["embedding_model"], texts)
+    except (source_knowledge.KnowledgeError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        return None
 
 
 def hit_windows(files, chunks):
-    """Excerpt offsets covered by each matched chunk, best chunk first."""
+    """Excerpt offsets covered by each matched chunk (path, character offset), best chunk first."""
     rank = {}
-    for position, (path, body) in enumerate(chunks):
-        text = body.split("\n", 2)[-1]  # drop the "path\nsymbols\n" prefix added for embedding
-        start = files.get(path, "").find(text) if text else -1
-        if start < 0:
+    for position, (path, start) in enumerate(chunks):
+        if path not in files:
             continue
         first = files[path][:start].count("\n")
-        for offset in range(first // WINDOW * WINDOW, first + text.count("\n") + 1, WINDOW):
+        last = files[path][:start + source_knowledge.CHUNK_CHARS].count("\n")
+        for offset in range(first // WINDOW * WINDOW, last + 1, WINDOW):
             rank.setdefault((path, offset), position)
     return rank
 
@@ -120,25 +132,29 @@ def digest(evidence):
                                      separators=(",", ":")).encode()).hexdigest()
 
 
-def build(c, snapshot, plan):
+def build(connect, snapshot, plan):
     """Select at most MAX_ITEMS excerpts within MAX_BYTES, three per file, none already in the base evidence.
 
-    vector_graph needs the knowledge index and the embedding server; otherwise keyword_graph, then keyword."""
+    vector_graph needs the knowledge index and the embedding server; otherwise keyword_graph, then keyword.
+    The queries are embedded between two connections, so no transaction or lock is held during the call."""
     base = plan["source_context"]["evidence"]
     base_ids = {item["id"] for item in base}
     base_paths = list(dict.fromkeys(item["path"] for item in base))
     excerpts = windows(snapshot["analysis"])
     texts = list(queries(plan))
     scores = [keyword_scores(excerpts, text) for text in texts]
-    index = knowledge_index(c, snapshot)
+    with connect() as c:
+        index = knowledge_index(c, snapshot)
+    vectors = embedded(index, texts)
     rankings, chunks, retrieval = None, [], "keyword"
-    if index and settings().source_embedding_url:
+    if vectors:
         try:
-            found = [RETRIEVER(c, snapshot["id"], index["graph"], text, base_paths) for text in texts]
+            with connect() as c:
+                found = [RETRIEVER(c, snapshot["id"], index["graph"], vector, base_paths) for vector in vectors]
             rankings = [paths for paths, _ in found]
             chunks = [chunk for _, hits in found for chunk in hits]
             retrieval = "vector_graph"
-        except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        except (source_knowledge.KnowledgeError, DatabaseError, KeyError, TypeError, ValueError):
             rankings, chunks = None, []
     if rankings is None and index:
         retrieval = "keyword_graph"

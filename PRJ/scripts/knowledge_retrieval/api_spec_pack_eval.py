@@ -124,7 +124,7 @@ def run(args):
         for case in data["cases"]:
             plan = dict(case["plan"], implementation=None)
             plan["source_context"] = planning_context(source, snapshot, case["request"], c)
-            pack = api_spec_evidence.build(c, snapshot, plan)
+            pack = api_spec_evidence.build(connect, snapshot, plan)
             plans[case["id"]], packs[case["id"]] = plan, pack
     conditions = {"baseline": lambda case: plans[case],
                   "pack": lambda case: {**plans[case], "source_context": api_spec_evidence.merge(

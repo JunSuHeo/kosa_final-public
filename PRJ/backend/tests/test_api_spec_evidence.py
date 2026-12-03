@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import json
 import psycopg
 import pytest
@@ -132,20 +133,30 @@ PLAN = {"requirements": [{"id": "r1", "title": "주문", "description": ""}],
         "source_context": {"snapshot_id": "snap-1", "evidence": []}}
 
 
+NO_DB = lambda: nullcontext(None)  # noqa: E731
+
+
 @pytest.mark.parametrize("index,retriever,expected", [
     (None, None, "keyword"),
-    ({"graph": GRAPH}, "fails", "keyword_graph"),
-    ({"graph": GRAPH}, "works", "vector_graph"),
+    ({"graph": GRAPH, "embedding_model": "m"}, "embed_fails", "keyword_graph"),
+    ({"graph": GRAPH, "embedding_model": "m"}, "query_fails", "keyword_graph"),
+    ({"graph": GRAPH, "embedding_model": "m"}, "works", "vector_graph"),
 ])
 def test_retrieval_falls_back_and_records_its_path(monkeypatch, index, retriever, expected):
     monkeypatch.setattr(settings(), "source_embedding_url", "http://127.0.0.1:9")
     monkeypatch.setattr(api_spec_evidence, "knowledge_index", lambda c, snapshot: index)
-    def retrieve(c, snapshot_id, graph, text, base_paths):
-        if retriever == "fails":
+    def embed(model, texts):
+        if retriever == "embed_fails":
             raise source_knowledge.KnowledgeError("no embedding")
-        return ["mapper/OrderMapper.xml"], [("mapper/OrderMapper.xml", "mapper/OrderMapper.xml\n\n<mapper>select</mapper>")]
-    monkeypatch.setattr(api_spec_evidence, "RETRIEVER", retrieve)
-    pack = api_spec_evidence.build(None, SNAPSHOT, PLAN)
+        return ["[1]"] * len(texts)
+    def vector_paths(c, snapshot_id, vector, excluded_names=()):
+        if retriever == "query_fails":
+            raise psycopg.OperationalError("no vector index")
+        assert vector == "[1]" and excluded_names == api_spec_evidence.RULE_FILES
+        return {"mapper/OrderMapper.xml": 0}  # one best chunk per file, as the knowledge index returns
+    monkeypatch.setattr(source_knowledge, "embed", embed)
+    monkeypatch.setattr(source_knowledge, "vector_paths", vector_paths)
+    pack = api_spec_evidence.build(NO_DB, SNAPSHOT, PLAN)
     paths = [item["path"] for item in pack["evidence"]]
     assert pack["retrieval"] == expected and "README.md" not in paths
     if expected == "keyword":
@@ -159,5 +170,25 @@ def test_retrieval_falls_back_and_records_its_path(monkeypatch, index, retriever
 def test_no_candidates_give_an_empty_pack(monkeypatch):
     monkeypatch.setattr(api_spec_evidence, "knowledge_index", lambda c, snapshot: None)
     plan = {**PLAN, "features": [{**PLAN["features"][0], "title": "무관한 요청"}], "flow": {"nodes": []}}
-    pack = api_spec_evidence.build(None, SNAPSHOT, plan)
+    pack = api_spec_evidence.build(NO_DB, SNAPSHOT, plan)
     assert pack["evidence"] == [] and pack["retrieval"] == "keyword" and pack["hash"] == api_spec_evidence.digest([])
+
+
+def test_worker_embeds_with_no_transaction_open(client, repos, monkeypatch, pack_on):
+    pid, _ = approved_with_routes(client, repos)
+    monkeypatch.setattr(settings(), "source_embedding_url", "http://127.0.0.1:9")
+    monkeypatch.setattr(api_spec_evidence, "knowledge_index",
+                        lambda c, snapshot: {"graph": {"nodes": {}, "edges": []}, "embedding_model": "m"})
+    seen = []
+    def embed(model, texts):
+        with connect() as c:
+            seen.append(c.execute(
+                "SELECT count(*) AS n FROM pg_stat_activity WHERE datname=current_database() "
+                "AND pid<>pg_backend_pid() AND state LIKE 'idle in transaction%%'").fetchone()["n"])
+        return ["[1]"] * len(texts)
+    monkeypatch.setattr(source_knowledge, "embed", embed)
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded_names=(): {"routes.py": 0})
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert seen == [0]
+    assert row["status"] == "completed" and row["evidence_pack"]["retrieval"] == "vector_graph"

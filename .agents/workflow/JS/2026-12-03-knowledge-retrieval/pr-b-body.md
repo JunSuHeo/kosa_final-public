@@ -1,6 +1,6 @@
 # PR-B: API 명세 단계별 근거 묶음 (PR3)
 
-- 브랜치: `feat/knowledge-retrieval-api-spec-pack` → 대상 `feat/knowledge-retrieval-hybrid`(d9e0b39, PR2). PR2 병합 뒤 main 대상으로 바꾼다.
+- 브랜치: `feat/knowledge-retrieval-api-spec-pack` → 대상 `feat/knowledge-retrieval-hybrid`(515d9b5, PR2 리뷰 반영). PR2 병합 뒤 main 대상으로 바꾼다.
 - 작업 기록: [pr3-api-spec-pack.md](pr3-api-spec-pack.md)
 
 ## 요약
@@ -9,7 +9,7 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 
 ## 변경
 
-- `backend/app/api_spec_evidence.py`(신규): 기능별 질의(기능 제목·설명, 연결된 흐름 노드, 요구사항) → 교체 가능한 검색기 `RETRIEVER = vector_graph`(`source_knowledge.search` + 기본 근거 파일의 그래프 1-hop) → RRF. 최대 20개, `MAX_MODEL_BYTES` 50%(16,000 bytes), 파일당 3개, 기본 근거 ID·규칙 파일 제외. 근거 ID 형식은 기존과 같다. fallback: 인덱스 없음 → `keyword`, 임베딩·벡터 실패 → `keyword_graph`, 후보 0 → 빈 묶음.
+- `backend/app/api_spec_evidence.py`(신규): 기능별 질의(기능 제목·설명, 연결된 흐름 노드, 요구사항) → 교체 가능한 검색기 `RETRIEVER = vector_graph`(`source_knowledge.vector_paths`의 파일별 최고 청크 상위 8개, 규칙 파일 상한 전 제외 + `related_paths` 1-hop + 기본 근거 파일의 그래프 1-hop) → RRF. 질의 임베딩은 명세 고정값 확인 뒤 DB 연결·트랜잭션을 모두 닫은 상태에서 호출한다(PR2와 같은 원칙). 최대 20개, `MAX_MODEL_BYTES` 50%(16,000 bytes), 파일당 3개, 기본 근거 ID·규칙 파일 제외. 근거 ID 형식은 기존과 같다. fallback: 인덱스 없음 → `keyword`, 임베딩·벡터 실패 → `keyword_graph`, 후보 0 → 빈 묶음.
 - `migrations/011_api_spec_evidence_pack.sql`: `studio_api_specs.evidence_pack`(jsonb) + 한 번 쓴 묶음 변경을 거부하는 트리거.
 - `api_specs.py`: 묶음을 생성 전에 한 번 저장(snapshot_id·hash 고정), 재시도는 저장된 묶음 재사용, hash 불일치는 실패. `generate_api_spec` 입력·`validate_api_spec`·`verify_routes`·`_public_result`가 기본 ∪ 묶음을 쓴다. 결과에 `retrieval` 추가. 프롬프트(`api_spec.v1`)는 바꾸지 않았다(묶음을 `source_context.evidence` 사본에 이어 붙임).
 - 프론트: `ApiSpecView`에 "추가 근거 검색 경로" 한 줄, `ApiSpecResult.retrieval` 타입. 코드 위치는 서버가 찾아 준 값을 그대로 그린다.
@@ -29,18 +29,21 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 
 - **판정 기준 사후 변경:** 사전 병합 기준은 "route 검증 통과율 상승"이었으나 두 조건 모두 1.0 천장이라 판별할 수 없었다. JS 결정(Q37)으로 측정 전에 등록한 보조 지표(기대 경로 재현 +0.222, 불필요한 create 14 → 4)로 채택했다. 표본이 작고(5 케이스 × 2 반복) 통계 검정은 하지 않았다.
 - 전체 토큰 650,211(두 측정 합계). 금액은 단가 미확인으로 산출하지 않았다.
+- 측정은 515d9b5 rebase 전 검색기(`source_knowledge.search`: 청크 상위 8개, 커밋 문서 경로 포함, 트랜잭션 안 임베딩)로 했다. 지금 검색기는 파일별 최고 청크·규칙 파일 제외로 후보가 달라질 수 있으며 재측정하지 않았다.
 
-## 검증 (2026-12-03, d9e0b39 위 rebase 후)
+## 검증 (2026-12-04, 515d9b5 위 rebase 후)
 
 | 위치 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 429 passed, 3 skipped(opt-in) | mock, 격리 DB |
-| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 83 passed | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 434 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 89 passed | 실제 Graphify·pgvector, 임베딩 fixture |
 | PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
-| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 19 passed | 단위 |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 22 passed | 단위 |
 | PRJ/frontend | `npm run build` | 통과 | - |
 | PRJ/ | `sh scripts/e2e.sh`(`SOURCE_HYBRID_RETRIEVAL=true`, `API_SPEC_EVIDENCE_PACK=true`) | 120 passed | mock AI, 격리 Compose |
+| 515d9b5 분리 사본(`git archive`) | `sh scripts/e2e.sh`(PR-A 단독, 기본값 on) | 120 passed | 같은 조건, 동시 실행 |
 
+- 회귀 테스트 `test_worker_embeds_with_no_transaction_open`: worker 경로에서 임베딩 호출 시점에 `idle in transaction` 연결이 0개인지 `pg_stat_activity`로 확인한다.
 - 이전 rebase 시점(271208b)의 E2E 1회차에서 로그인·세션 시나리오 1건이 실패했고, 기반 브랜치에서는 다른 세션 시나리오가 실패했으며, 재실행에서 전체 통과해 불안정 테스트로 판단했다(작업 기록). 이번 실행은 1회 전체 통과.
 - 화면: `ApiSpecView`의 한 줄 문구 추가뿐이라 스크린샷은 첨부하지 않았다. 실제 브라우저 확인은 기존 `shared-api-spec.spec.ts`(E2E 통과)가 명세 화면을 다룬다. 새 줄 자체를 검사하는 E2E는 없다.
 - 미실행: live AI E2E(유료), 서비스 DB 마이그레이션 적용(011은 추가 전용 컬럼·트리거).

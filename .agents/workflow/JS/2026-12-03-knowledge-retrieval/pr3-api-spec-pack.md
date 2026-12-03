@@ -226,3 +226,22 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 - upstream 로그 형식에 맞춰 `logs/pr3-*.json` 5개를 요약 JSON으로 줄이고 원본을 `PRJ/.research/knowledge-retrieval/raw/`(Git 제외)로 옮겼다.
 - 재검증: 표준 429 passed·3 skipped, opt-in 83 passed, check_contracts 통과, scripts 19 passed, 프론트 build 통과, E2E(`sh scripts/e2e.sh`, PR2·PR3 기본값 on, mock AI) **120 passed**(1회, 실패 없어 기반 비교 불필요).
 - PR 본문 초안: [pr-b-body.md](pr-b-body.md). 저장소에 `.github/PULL_REQUEST_TEMPLATE.md`가 없어 studio-pr-check의 "PR에 남길 내용"(명령·결과·mock/live 구분·미실행 사유·화면)을 따랐다.
+
+## 515d9b5 rebase·트랜잭션 밖 임베딩 (Q44, 2026-12-04)
+
+- PR-A 리뷰 반영(515d9b5) 위로 rebase. 충돌은 `rules/backend.md` 평가 절뿐(PR-A 문구 유지 + 묶음 하네스 줄 추가).
+- 확인한 PR-A 변경: `search`·`related_paths` 시그니처 동일. `vector_paths(c, snapshot_id, vector, excluded_names=())`가 파일별 최고 청크·규칙 파일 상한 전 제외로 바뀌었고 `mybatis_statement` 간선이 사라졌다. `search`는 여전히 `vector_query` 트랜잭션 안에서 임베딩한다.
+- 문제: 묶음 생성이 `source_knowledge.search`를 써서, worker 경로에서 트랜잭션(및 `_stored_pack`의 암묵 트랜잭션)이 열린 채 임베딩 서버를 불렀다. 행 잠금(`FOR UPDATE`) 트랜잭션은 이미 닫힌 뒤였고, 명세별 advisory lock(별도 autocommit 연결, 모델 호출 동안에도 유지되는 작업 잠금)만 남아 있었다.
+- 수정: `build(connect, snapshot, plan)`이 (1) 연결 하나로 인덱스(graph·embedding_model)를 읽고 닫은 뒤 (2) 연결 없이 질의 전부를 한 번에 임베딩하고 (3) 새 연결에서 `vector_paths(..., RULE_FILES)`로 조회한다. `vector_graph`는 이제 파일별 최고 청크 상위 8개(`MAX_HITS`) + `related_paths` + 기본 근거 이웃이며, 적중 창은 청크 문자 오프셋으로 계산한다. 임베딩 실패·벡터 조회 실패는 모두 `keyword_graph`. 고정값 확인(`_check_pins`) 뒤에만 호출된다.
+- 결과적으로 검색 후보가 PR-A의 파일 단위·규칙 파일 제외 동작을 따른다. 커밋 문서(`kind='commit'`)의 경로는 더 이상 후보가 아니다. realworld 유료 측정은 이전 검색기 기준이며 재측정하지 않았다.
+- 회귀 테스트: `test_worker_embeds_with_no_transaction_open`(임베딩 시점 `idle in transaction` 연결 0), fallback 테스트에 임베딩 실패·벡터 조회 실패 분리, `vector_paths`에 `RULE_FILES` 전달 확인.
+
+| 실행 위치 | 명령 | 결과 |
+| --- | --- | --- |
+| PRJ/ | 표준 Compose 테스트 | 434 passed, 4 skipped(opt-in) |
+| PRJ/backend | opt-in(127.0.0.1:54352) 3개 파일 | 89 passed |
+| PRJ/backend | `check_contracts.py` | 4 contracts, 4 examples 통과 |
+| PRJ/backend | `pytest ../scripts/tests -q` | 22 passed |
+| PRJ/frontend | `npm run build` | 통과 |
+| PRJ/ | `sh scripts/e2e.sh`(PR-B HEAD, 기본값 on, mock AI) | 120 passed |
+| 515d9b5 `git archive` 사본 | `sh scripts/e2e.sh`(PR-A 단독, 기본값 on, mock AI) | 120 passed |
