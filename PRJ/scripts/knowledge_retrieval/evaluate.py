@@ -10,6 +10,11 @@ Strategies (add one by registering a function in STRATEGIES):
   hybrid         planning_context with SOURCE_HYBRID_RETRIEVAL (keyword + pgvector RRF + weighted two-hop graph)
   hybrid_tests   hybrid with test files after production code (DEMOTE_TESTS)
   hybrid_tests_nokw  hybrid_tests without the keyword list in the fusion (FUSE_KEYWORD=False)
+  hybrid_tests_fb_keyword, hybrid_tests_fb_keyword_graph
+                 the product default's fallbacks: no knowledge index (keyword) and no request vector (keyword_graph)
+  ai_perf_keyword  feat/ai-perf-retrieval planning_context (ai_perf_keyword.py) with the knowledge graph
+  hybrid_aiperf[_fb_keyword|_fb_keyword_graph]
+                 hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
 Each strategy is also scored as "<name>:no_rules": the same ranking without RULE_FILES (README,
 AGENTS.md, package.json...), which planning_context always ranks first regardless of the request.
 
@@ -151,15 +156,74 @@ def hybrid(ctx, request):
     return [item["path"] for item in context["evidence"]]
 
 
+def index_of(ctx, analysis, seed_paths):
+    """The knowledge index row planning_context reads (graph, embedding_model)."""
+    if ctx["c"] is None or analysis.get("knowledge_status") != "ready" or not seed_paths and not ctx.get("hybrid"):
+        return None
+    with ctx["c"].transaction():
+        return ctx["c"].execute("SELECT graph, embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
+                                (ctx["snapshot"]["id"],)).fetchone()
+
+
+def ai_perf_keyword(ctx, request):
+    import ai_perf_keyword as ai
+    from app import source_knowledge
+    from app.config import settings
+    from app.repositories import RULE_FILES, SECRET, take_evidence
+    settings().source_hybrid_retrieval = False
+    analysis = ctx["snapshot"]["analysis"]
+    chunks, seed_paths = ai.score_chunks(analysis, request, RULE_FILES, SECRET)
+    index = index_of(ctx, analysis, seed_paths)
+    neighbors = set()
+    if index:
+        seeds = sorted(seed_paths, key=lambda path: (-seed_paths[path], path))[:8]
+        neighbors = set(source_knowledge.related_paths(index["graph"], seeds)) - set(seeds)
+    evidence, _ = take_evidence(ctx["snapshot"], ai.planning_order(chunks, neighbors))
+    return [item["path"] for item in evidence]
+
+
+def fallback_variant(scoring, expect):
+    """hybrid_tests (scoring "product") or hybrid_aiperf (scoring "ai_perf"), forced onto one retrieval path."""
+    def strategy(ctx, request):
+        import ai_perf_keyword as ai
+        from app import repositories
+        from app.config import settings
+        settings().source_hybrid_retrieval = True
+        repositories.FUSE_KEYWORD, repositories.DEMOTE_TESTS = True, True
+        ctx = {**ctx, "hybrid": True, "c": None if expect == "keyword" else ctx["c"]}
+        vector = None if expect == "keyword_graph" else repositories.EMBED
+        if scoring == "product":
+            context = repositories.planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"], vector)
+            retrieval, evidence = context["retrieval"], context["evidence"]
+        else:
+            analysis = ctx["snapshot"]["analysis"]
+            chunks, seed_paths = ai.score_chunks(analysis, request, repositories.RULE_FILES, repositories.SECRET)
+            evidence, retrieval = repositories.hybrid_evidence(
+                ctx["snapshot"], [chunk[:5] for chunk in chunks], seed_paths, request,
+                index_of(ctx, analysis, seed_paths), ctx["c"], vector)
+        if retrieval != expect:  # a silent fallback would mislabel the strategy
+            raise RuntimeError("retrieval was " + retrieval)
+        return [item["path"] for item in evidence]
+    return strategy
+
+
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
     # knowledge-v4 graph (clusters + MyBatis statement links); hybrid_tests is the product default
     "hybrid": hybrid_variant(fuse_keyword=True, demote_tests=False),
     "hybrid_tests": hybrid_variant(fuse_keyword=True, demote_tests=True),
     "hybrid_tests_nokw": hybrid_variant(fuse_keyword=False, demote_tests=True),
+    "hybrid_tests_fb_keyword": fallback_variant("product", "keyword"),
+    "hybrid_tests_fb_keyword_graph": fallback_variant("product", "keyword_graph"),
+    # feat/ai-perf-retrieval keyword scoring (Q33): its planning_context on the v3 graph, then inside hybrid_tests
+    "ai_perf_keyword": ai_perf_keyword,
+    "hybrid_aiperf": fallback_variant("ai_perf", "hybrid"),
+    "hybrid_aiperf_fb_keyword": fallback_variant("ai_perf", "keyword"),
+    "hybrid_aiperf_fb_keyword_graph": fallback_variant("ai_perf", "keyword_graph"),
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
-HYBRID = {"hybrid", "hybrid_tests", "hybrid_tests_nokw"}
+HYBRID = {"hybrid", "hybrid_tests", "hybrid_tests_nokw", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
+          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph"}
 
 
 # ---------- isolated setup ----------
@@ -175,7 +239,7 @@ def configure(args):
     )
     # Settings reads ../.env relative to the working directory; keep the service .env out.
     os.chdir(HERE)
-    sys.path.insert(0, str(BACKEND))
+    sys.path[:0] = [str(BACKEND), str(HERE)]
 
 
 def checkout(repo, root):

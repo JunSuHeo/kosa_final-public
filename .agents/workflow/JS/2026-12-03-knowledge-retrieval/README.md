@@ -345,6 +345,29 @@ vector_graph / hybrid 하위집합:
 - Q25 적용: (1) 프로젝트 생성은 프로젝트 advisory lock·업무 행 잠금 전에 `repositories.planning_vector`로 질문을 임베딩하고, 잠금 안의 `ready_basis`/`published_basis`에는 미리 계산한 벡터(실패 시 None → `keyword_graph`)를 넘겨 잠금 중 임베딩 호출을 없앴다. (2) live 동의 확인에서 fingerprint가 다르고 생성 근거가 `hybrid`면 벡터 없이(`keyword_graph`) 다시 계산해 미리보기의 대체 근거와 맞으면 그대로 생성한다. 미리보기 `hybrid` → 생성 시 임베딩 실패는 확인한 근거를 재현할 수 없어 기존처럼 409다.
 - 회귀 테스트(opt-in, 실제 pgvector·Graphify): 미리보기 `keyword_graph` 후 생성 시 임베딩 정상 → 201이고 근거가 미리보기와 같음, 미리보기 `hybrid` → 생성도 같은 근거, 두 경우 모두 생성 중 임베딩 1회이며 그 시점에 잡힌 advisory lock이 0개임을 다른 연결에서 확인. 표준 테스트: 미리 계산한 벡터/None 경로가 임베딩을 호출하지 않음.
 
+### Q33: feat/ai-perf-retrieval 키워드 점수 비교 (2026-12-03, JS 승인)
+
+- 비교 대상: 브랜치 `feat/ai-perf-retrieval`(커밋 `c52744d`)의 `app/retrieval.py` DEFAULT. 식별자 분리·불용어 제거, IDF 가중, 무점수 발췌 제외, 규칙 파일 +3, 무적중 시 코드 키워드 복구. 그 브랜치 작업 기록: 그 브랜치의 `.agents/workflow/JS/2026-12-03-ai-perf-retrieval/README.md`(이 브랜치에는 없는 파일, `git show feat/ai-perf-retrieval:.agents/workflow/JS/2026-12-03-ai-perf-retrieval/README.md`). 그 브랜치·worktree는 읽기만 했다.
+- 옮긴 코드: `PRJ/scripts/knowledge_retrieval/ai_perf_keyword.py`(평가 전용, 제품은 import하지 않음). 원본 `retrieval.rank(DEFAULT)` + `drop_zero`와 같은 순서·시드를 내는지 PRJ 파일 178개·요청 30개(골든 28 + 코드 키워드·식별자 질의 2)로 대조해 불일치 0을 확인했다(scratch 대조, 커밋 안 함).
+- 전략: `ai_perf_keyword` = 그 브랜치 `planning_context`(v3 그래프 이웃 +2 포함). `hybrid_aiperf` = 채택 구성(`hybrid_tests`, statement 연결, v4)에서 키워드 목록과 파일 안 발췌 점수만 그 점수로 바꾼 것. 무점수 제외는 키워드 목록에만 적용(원래도 점수 0 경로는 목록에 없음), 벡터·그래프 후보는 그대로. 규칙 파일은 하이브리드에서 별도 몫이라 +3은 영향이 없다. `_fb_keyword`(인덱스 없음)·`_fb_keyword_graph`(질문 벡터 없음)는 각 구성의 fallback 경로를 강제한 것이다. 1회 측정, 조정 없음, 케이스 오류 0. 같은 실행의 `hybrid_tests`는 채택 기록과 같은 0.684 / 0.804. 원본 [logs/q33-ai-perf-2026-12-03.json](logs/q33-ai-perf-2026-12-03.json).
+
+| 전략 (28 케이스) | recall@5 | recall@10 | MRR | needs_graph r@5 | studio r@10 / MRR | jpetstore r@10 / MRR |
+| --- | --- | --- | --- | --- | --- | --- |
+| keyword (꺼짐, 인덱스 없음) | 0.006 | 0.025 | 0.062 | 0.009 | 0.000 / 0.047 | 0.058 / 0.081 |
+| keyword_graph (꺼짐) | 0.006 | 0.025 | 0.060 | 0.009 | 0.000 / 0.044 | 0.058 / 0.081 |
+| ai_perf_keyword | 0.071 | 0.146 | 0.094 | 0.093 | 0.255 / 0.164 | 0.000 / 0.000 |
+| vector_graph | 0.451 | 0.688 | 0.649 | 0.401 | 0.724 / 0.650 | 0.639 / 0.649 |
+| **hybrid_tests (채택 구성)** | 0.556 | **0.684** | **0.804** | 0.531 | 0.688 / 0.771 | 0.681 / 0.847 |
+| hybrid_aiperf | 0.526 | 0.649 | 0.717 | 0.485 | 0.625 / 0.620 | 0.681 / 0.847 |
+| hybrid_tests_fb_keyword | 0.214 | 0.311 | 0.362 | 0.204 | 0.484 / 0.565 | 0.079 / 0.091 |
+| hybrid_aiperf_fb_keyword | 0.113 | 0.156 | 0.204 | 0.102 | 0.213 / 0.288 | 0.079 / 0.091 |
+| hybrid_tests_fb_keyword_graph | 0.176 | 0.311 | 0.244 | 0.143 | 0.484 / 0.358 | 0.079 / 0.091 |
+| hybrid_aiperf_fb_keyword_graph | 0.143 | 0.198 | 0.222 | 0.148 | 0.286 / 0.320 | 0.079 / 0.091 |
+
+- 판정: `hybrid_aiperf`가 채택 구성보다 recall@10(0.649 < 0.684)과 MRR(0.717 < 0.804) 모두 낮아 **제품 경로에 반영하지 않는다**. fallback 두 경로도 모두 낮다. 제품 코드·rules 문서는 바꾸지 않았다.
+- 관찰: 차이는 studio에서만 났다(jpetstore는 한국어 요청이 영어 코드와 일치하지 않아 두 점수 모두 키워드 목록이 비어 같음). studio 9개 케이스가 달라졌고 recall@10은 studio-03만 올랐으며 studio-01·13·14가 내려갔다. MRR은 studio-10만 올랐고 studio-04·06·11·12·13·14가 내려갔다. IDF가 드문 한국어 UI 문자열·문서 단어에 큰 가중을 줘 키워드 1위가 정답이 아닌 파일로 바뀐 경우가 많았다. 단독 `ai_perf_keyword`는 규칙 파일 가산을 100에서 3으로 낮춘 효과로 기존 keyword_graph보다 높지만(0.146 / 0.094), 규칙 파일을 뺀 순위(`:no_rules`)는 0.158 / 0.128로 기존 `keyword_graph:no_rules` 0.230 / 0.193보다 낮다. jpetstore에서는 무점수 제외 때문에 근거가 README 1개만 남았다.
+- `feat/ai-perf-retrieval` 닫기 권장: (1) 이 브랜치의 기본 경로는 `hybrid_evidence`이고 그 키워드 점수를 얹으면 recall@10·MRR이 함께 내려간다. (2) 인덱스·벡터가 없는 fallback에서도 기존 점수보다 낮다. (3) 그 브랜치의 지표(합성셋 file_recall@40 개선)는 이 골든셋의 recall@10·MRR로 옮겨지지 않았다. (4) 무점수 제외는 키워드 일치가 없는 저장소(jpetstore)에서 근거를 규칙 파일만 남겨 벡터·그래프가 없는 환경 품질을 낮춘다. 그 브랜치 자체는 삭제·수정하지 않았다. 닫기는 JS 결정으로 남긴다.
+
 ### PR2 남은 작업
 
 - 기존 knowledge-v3 스냅샷은 계속 쓸 수 있지만 클러스터·statement 연결이 없다. 새 근거 품질을 쓰려면 다시 분석하고 업무를 다시 게시한다. API·worker의 `SOURCE_HYBRID_RETRIEVAL`을 같게 맞춘다.

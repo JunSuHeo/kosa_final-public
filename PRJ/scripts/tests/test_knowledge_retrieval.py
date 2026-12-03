@@ -62,3 +62,17 @@ def test_golden_set_shape():
     assert 20 <= len(cases) <= 30
     assert {case["repo"] for case in cases} == {repo["id"] for repo in golden["repos"]}
     assert any(case["needs_graph"] for case in cases) and not all(case["needs_graph"] for case in cases)
+
+
+def test_ai_perf_keyword_splits_identifiers_drops_zero_and_rescues_code_keywords():
+    import re
+    import ai_perf_keyword as ai
+    assert ai.query_terms("planningContext 검색을 고쳐요") == {
+        "planningcontext": 1.0, "planning": 0.5, "context": 0.5, "검색을": 1.0, "검색": 1.0, "고쳐요": 1.0}
+    analysis = {"manifest": [{"path": p, "sha256": p} for p in ("README.md", "a.py", "b.py")],
+                "files": {"README.md": "intro", "a.py": "var x = planning", "b.py": "nothing here"}}
+    chunks, seeds = ai.score_chunks(analysis, "planning", {"readme.md"}, re.compile("secret"))
+    assert set(seeds) == {"a.py"}
+    assert [path for path, *_ in ai.planning_order(chunks)] == ["README.md", "a.py"]  # rule +3; b.py has no score
+    chunks, seeds = ai.score_chunks(analysis, "Replace var", {"readme.md"}, re.compile("secret"))
+    assert set(seeds) == {"a.py"}  # "var" is a stopword, scored only because nothing else matched
