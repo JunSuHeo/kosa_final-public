@@ -57,25 +57,21 @@ test("확인 질문이 두 개면 답변을 하나의 업무 대화로 보낸다
   const id = await begin(page);
   const current = await readBundle(page, id);
   const question = { key: "approval_deadline", title: "승인 기한은 어떻게 정하나요?", options: ["당일", "다음 영업일"] };
-  await page.route(`**/api/projects/${id}`, async (route) => {
-    const response = await route.fetch();
-    const result = await response.json();
-    if (result.job?.id === current.job.id) {
-      result.job.partial.discussion.questions.push(question);
-      result.messages.at(-1).content += `\n\n${question.title}\n${question.options.join(" / ")}`;
-    }
-    await route.fulfill({ response, json: result });
-  });
+  const first = current.job.partial.discussion.questions[0];
+  current.job.partial.discussion.questions.push(question);
+  current.messages.at(-1).content += `\n\n${question.title}\n${question.options.join(" / ")}`;
+  const projectDetail = `**/api/projects/${id}`;
+  await page.route(projectDetail, (route) => route.fulfill({ json: current }));
   await page.reload();
   const cards = page.getByLabel("업무 확인 질문");
   await expect(cards).toHaveCount(2);
   const submit = page.getByRole("button", { name: "답변 보내기", exact: true });
-  const first = current.job.partial.discussion.questions[0];
   await cards.first().getByRole("button", { name: first.options[0], exact: true }).click();
   await expect(submit).toBeDisabled();
   await page.reload();
   await expect(cards.first().getByRole("button", { name: first.options[0], exact: true })).toHaveAttribute("aria-pressed", "true");
   await cards.last().getByRole("button", { name: "당일", exact: true }).click();
+  await page.unroute(projectDetail);
   await submit.click();
   const sent = `${first.title}\n답변: ${first.options[0]}\n\n${question.title}\n답변: 당일`;
   await expect.poll(async () => (await readBundle(page, id)).messages.filter((message: { role: string; content: string }) =>
