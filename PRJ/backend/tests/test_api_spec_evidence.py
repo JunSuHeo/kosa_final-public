@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 import json
+import httpx
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
@@ -140,18 +141,22 @@ NO_DB = lambda: nullcontext(None)  # noqa: E731
     (None, None, "keyword"),
     ({"graph": GRAPH, "embedding_model": "m"}, "embed_fails", "keyword_graph"),
     ({"graph": GRAPH, "embedding_model": "m"}, "query_fails", "keyword_graph"),
+    ({"graph": GRAPH, "embedding_model": "m"}, "no_candidates", "keyword_graph"),
+    ({"graph": GRAPH, "embedding_model": "m"}, "unknown_file", "keyword_graph"),
     ({"graph": GRAPH, "embedding_model": "m"}, "works", "vector_graph"),
 ])
-def test_retrieval_falls_back_and_records_its_path(monkeypatch, index, retriever, expected):
+def test_retrieval_falls_back_and_records_its_path(monkeypatch, caplog, index, retriever, expected):
     monkeypatch.setattr(settings(), "source_embedding_url", "http://127.0.0.1:9")
     monkeypatch.setattr(api_spec_evidence, "knowledge_index", lambda c, snapshot: index)
-    def embed(model, texts):
+    def embed(model, texts, timeout=5):
         if retriever == "embed_fails":
             raise source_knowledge.KnowledgeError("no embedding")
         return ["[1]"] * len(texts)
     def vector_paths(c, snapshot_id, vector, excluded_names=()):
         if retriever == "query_fails":
             raise psycopg.OperationalError("no vector index")
+        if retriever in ("no_candidates", "unknown_file"):  # nothing the pack could quote
+            return {} if retriever == "no_candidates" else {"deleted/Gone.java": 0}
         assert vector == "[1]" and excluded_names == api_spec_evidence.RULE_FILES
         return {"mapper/OrderMapper.xml": 0}  # one best chunk per file, as the knowledge index returns
     monkeypatch.setattr(source_knowledge, "embed", embed)
@@ -165,6 +170,11 @@ def test_retrieval_falls_back_and_records_its_path(monkeypatch, index, retriever
         assert paths == ["web/OrderController.java", "service/OrderService.java"]
     else:
         assert paths[0] == "mapper/OrderMapper.xml"
+    reason = {"embed_fails": "embedding", "query_fails": "vector_query", "no_candidates": "no_code_candidates",
+              "unknown_file": "no_code_candidates"}.get(retriever)
+    fallbacks = [r.getMessage() for r in caplog.records if "api_spec_pack_fallback" in r.getMessage()]
+    assert [message.split()[1] for message in fallbacks] == ([f"reason={reason}"] if reason else [])
+    assert all("order" not in message.lower() for message in fallbacks)  # never the query text
 
 
 def test_no_candidates_give_an_empty_pack(monkeypatch):
@@ -180,7 +190,7 @@ def test_worker_embeds_with_no_transaction_open(client, repos, monkeypatch, pack
     monkeypatch.setattr(api_spec_evidence, "knowledge_index",
                         lambda c, snapshot: {"graph": {"nodes": {}, "edges": []}, "embedding_model": "m"})
     seen = []
-    def embed(model, texts):
+    def embed(model, texts, timeout=5):
         with connect() as c:
             seen.append(c.execute(
                 "SELECT count(*) AS n FROM pg_stat_activity WHERE datname=current_database() "
@@ -303,3 +313,24 @@ def test_completed_row_from_010_reads_after_011(client, repos, monkeypatch):
     assert row["status"] == "completed" and row["evidence_pack"] is None
     value = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev")).json()
     assert value["status"] == "completed" and set(value["result"]) == {"spec", "verification"}
+
+
+def test_plan_without_features_is_not_searched(monkeypatch):
+    monkeypatch.setattr(settings(), "source_embedding_url", "http://127.0.0.1:9")
+    monkeypatch.setattr(api_spec_evidence, "knowledge_index", lambda c, snapshot: pytest.fail("must not read the index"))
+    monkeypatch.setattr(source_knowledge, "embed", lambda *args: pytest.fail("must not embed"))
+    pack = api_spec_evidence.build(NO_DB, SNAPSHOT, {**PLAN, "features": []})
+    assert pack["retrieval"] == "none" and pack["evidence"] == [] and pack["hash"] == api_spec_evidence.digest([])
+
+
+@pytest.mark.parametrize("count,timeout", [(1, 6), (10, 15), (40, 30)])
+def test_batch_embedding_timeout_grows_with_the_queries_within_a_ceiling(monkeypatch, caplog, count, timeout):
+    monkeypatch.setattr(settings(), "source_embedding_url", "http://127.0.0.1:9")
+    seen = []
+    def embed(model, texts, timeout=5):
+        seen.append(timeout)
+        raise httpx.ReadTimeout("slow")
+    monkeypatch.setattr(source_knowledge, "embed", embed)
+    assert api_spec_evidence.embedded({"embedding_model": "m"}, ["q"] * count) is None
+    assert seen == [timeout]
+    assert "api_spec_pack_fallback reason=embedding type=ReadTimeout queries=%d" % count in caplog.text

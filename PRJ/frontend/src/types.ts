@@ -241,7 +241,7 @@ export type ApiSpecResult = {
     endpoints: Record<string, RouteCheck>;
   };
   // Present only when the spec used an evidence pack beside the plan's evidence.
-  retrieval?: "vector_graph" | "keyword_graph" | "keyword";
+  retrieval?: "vector_graph" | "keyword_graph" | "keyword" | "none";
 };
 export type ApiSpecResponse = {
   version: number;

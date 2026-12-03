@@ -5,6 +5,7 @@ code snapshot and a hash, and every place that resolves an evidence ID for the s
 
 import hashlib
 import json
+import logging
 from pathlib import PurePosixPath
 import re
 
@@ -15,12 +16,15 @@ from . import source_knowledge
 from .config import settings
 from .repositories import MAX_MODEL_BYTES, RULE_FILES, SECRET, evidence_item, fuse, take_evidence
 
+log = logging.getLogger(__name__)
 PACK_VERSION = "api_spec_pack.v1"
 MAX_ITEMS = 20
 MAX_BYTES = MAX_MODEL_BYTES // 2
 QUERY_CHARS = 2000
 WINDOW = 16
 SEEDS = 8
+# One batch call for all feature queries: the timeout grows with the query count, within a fixed ceiling.
+EMBED_TIMEOUT, EMBED_PER_QUERY, EMBED_MAX_TIMEOUT = 5, 1, 30
 
 
 def queries(plan):
@@ -108,9 +112,11 @@ def embedded(index, texts):
     """Query vectors, or None (keyword_graph). Called with no connection open, like planning_vector."""
     if not index or not settings().source_embedding_url:
         return None
+    timeout = min(EMBED_TIMEOUT + EMBED_PER_QUERY * len(texts), EMBED_MAX_TIMEOUT)
     try:
-        return source_knowledge.embed(index["embedding_model"], texts)
-    except (source_knowledge.KnowledgeError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        return source_knowledge.embed(index["embedding_model"], texts, timeout)
+    except (source_knowledge.KnowledgeError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        log.warning("api_spec_pack_fallback reason=embedding type=%s queries=%s", type(exc).__name__, len(texts))
         return None
 
 
@@ -135,13 +141,17 @@ def digest(evidence):
 def build(connect, snapshot, plan):
     """Select at most MAX_ITEMS excerpts within MAX_BYTES, three per file, none already in the base evidence.
 
-    vector_graph needs the knowledge index and the embedding server; otherwise keyword_graph, then keyword.
+    vector_graph needs the knowledge index, the embedding server and at least one code candidate; otherwise
+    keyword_graph (with the index), then keyword. A plan without features is not searched: "none", empty pack.
     The queries are embedded between two connections, so no transaction or lock is held during the call."""
     base = plan["source_context"]["evidence"]
     base_ids = {item["id"] for item in base}
     base_paths = list(dict.fromkeys(item["path"] for item in base))
     excerpts = windows(snapshot["analysis"])
     texts = list(queries(plan))
+    if not texts:
+        return {"version": PACK_VERSION, "snapshot_id": str(snapshot["id"]), "retrieval": "none",
+                "evidence": [], "hash": digest([])}
     scores = [keyword_scores(excerpts, text) for text in texts]
     with connect() as c:
         index = knowledge_index(c, snapshot)
@@ -151,10 +161,14 @@ def build(connect, snapshot, plan):
         try:
             with connect() as c:
                 found = [RETRIEVER(c, snapshot["id"], index["graph"], vector, base_paths) for vector in vectors]
-            rankings = [paths for paths, _ in found]
             chunks = [chunk for _, hits in found for chunk in hits]
-            retrieval = "vector_graph"
-        except (source_knowledge.KnowledgeError, DatabaseError, KeyError, TypeError, ValueError):
+            if any(path in excerpts for path, _ in chunks):
+                rankings, retrieval = [paths for paths, _ in found], "vector_graph"
+            else:  # as in planning (hybrid_evidence): no code candidate from the vectors means keyword_graph
+                log.warning("api_spec_pack_fallback reason=no_code_candidates queries=%s", len(texts))
+                chunks = []
+        except (source_knowledge.KnowledgeError, DatabaseError, KeyError, TypeError, ValueError) as exc:
+            log.warning("api_spec_pack_fallback reason=vector_query type=%s", type(exc).__name__)
             rankings, chunks = None, []
     if rankings is None and index:
         retrieval = "keyword_graph"

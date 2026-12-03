@@ -280,3 +280,14 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
   2. 기능이 없는 기획은 `embed([])`가 실패해 검색을 하지 않았는데도 `keyword_graph`로 기록된다(묶음은 빈 값).
   - 추가 의심(미재현): 질의 전부를 한 번에 임베딩하며 `embed` 기본 timeout 5초를 쓴다. 기능이 많거나 임베딩 서버가 느리면 조용히 `keyword_graph`로 떨어질 수 있다.
 - 검증: 표준 446 passed·4 skipped, opt-in(+transfer) 104 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과. E2E(mock) 1회차 119 passed·1 failed: `shared-projects.spec.ts` 시작 fixture의 DB 초기화(TRUNCATE)가 다른 세션과 `DeadlockDetected`로 500(테스트 초기화 경쟁, 제품 요청 아님). 2회차 **120 passed**. 증거는 `PRJ/.research/e2e.f9yUtaUl`(Git 제외).
+
+## 검색 경로 의심 결함 수정 (2026-12-04)
+
+| 결함 | 수정 | 회귀 테스트 |
+| --- | --- | --- |
+| 코드 벡터 후보 0개인데 `vector_graph`·빈 묶음 | 벡터 결과 중 발췌할 수 있는 코드 파일이 하나도 없으면(빈 결과, 분석 파일에 없는 경로) `keyword_graph`로 기록하고 키워드+그래프 후보로 묶음을 만든다. 기획 `hybrid_evidence`(515d9b5)와 같은 기준 | `test_retrieval_falls_back_and_records_its_path[no_candidates/unknown_file]` |
+| 기능 0개인데 `keyword_graph` 기록 | 인덱스 조회·임베딩 없이 `retrieval="none"`과 빈 묶음 | `test_plan_without_features_is_not_searched` |
+| 일괄 임베딩 timeout 5초 고정 | 5초 + 질의당 1초, 최대 30초. 대체 시 `api_spec_pack_fallback reason=embedding|vector_query|no_code_candidates`와 예외 종류·질의 수만 로그(질의 원문 없음) | `test_batch_embedding_timeout_grows_with_the_queries_within_a_ceiling`, fallback 테스트의 로그 사유 확인 |
+
+- `none` 선택 근거: 기존 값은 모두 "검색을 했고 그 경로로 찾았다"는 뜻이라 기능이 없어 검색하지 않은 상태와 맞는 값이 없다. `keyword`는 인덱스가 없는 환경의 키워드 검색과 구분되지 않는다. 그래서 새 값 `none`을 공개 계약(`docs/spec/README.md`), 프론트 타입·문구("검색 안 함(기능 없음)"), `rules/backend.md`에 반영했다.
+- 검증: 표준 452 passed·4 skipped, opt-in(+transfer) 110 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과, E2E(mock) 120 passed. 유료 호출 없음.

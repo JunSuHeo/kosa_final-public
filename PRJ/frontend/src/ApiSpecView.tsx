@@ -103,7 +103,7 @@ function Notes({ title, items }: { title: string; items: string[] }) {
   ) : null;
 }
 
-const RETRIEVAL = { vector_graph: "벡터 검색 + 코드 관계", keyword_graph: "키워드 + 코드 관계", keyword: "키워드" };
+const RETRIEVAL = { vector_graph: "벡터 검색 + 코드 관계", keyword_graph: "키워드 + 코드 관계", keyword: "키워드", none: "검색 안 함(기능 없음)" };
 
 function Result({ result: { spec, verification, retrieval }, features }: { result: ApiSpecResult; features: Feature[] }) {
   const changes = spec.endpoints.filter(({ action }) => action !== "reuse").length;

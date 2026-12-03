@@ -9,7 +9,7 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 
 ## 변경
 
-- `backend/app/api_spec_evidence.py`(신규): 기능별 질의(기능 제목·설명, 연결된 흐름 노드, 요구사항) → 교체 가능한 검색기 `RETRIEVER = vector_graph`(`source_knowledge.vector_paths`의 파일별 최고 청크 상위 8개, 규칙 파일 상한 전 제외 + `related_paths` 1-hop + 기본 근거 파일의 그래프 1-hop) → RRF. 질의 임베딩은 명세 고정값 확인 뒤 DB 연결·트랜잭션을 모두 닫은 상태에서 호출한다(PR2와 같은 원칙). 최대 20개, `MAX_MODEL_BYTES` 50%(16,000 bytes), 파일당 3개, 기본 근거 ID·규칙 파일 제외. 근거 ID 형식은 기존과 같다. fallback: 인덱스 없음 → `keyword`, 임베딩·벡터 실패 → `keyword_graph`, 후보 0 → 빈 묶음.
+- `backend/app/api_spec_evidence.py`(신규): 기능별 질의(기능 제목·설명, 연결된 흐름 노드, 요구사항) → 교체 가능한 검색기 `RETRIEVER = vector_graph`(`source_knowledge.vector_paths`의 파일별 최고 청크 상위 8개, 규칙 파일 상한 전 제외 + `related_paths` 1-hop + 기본 근거 파일의 그래프 1-hop) → RRF. 질의 임베딩은 명세 고정값 확인 뒤 DB 연결·트랜잭션을 모두 닫은 상태에서 호출한다(PR2와 같은 원칙). 최대 20개, `MAX_MODEL_BYTES` 50%(16,000 bytes), 파일당 3개, 기본 근거 ID·규칙 파일 제외. 근거 ID 형식은 기존과 같다. fallback: 인덱스 없음 → `keyword`, 임베딩·벡터 실패 또는 코드 벡터 후보 0개 → `keyword_graph`, 기능 0개 → `none`(검색 없음), 후보 0 → 빈 묶음.
 - `migrations/011_api_spec_evidence_pack.sql`: `studio_api_specs.evidence_pack`(jsonb) + 한 번 쓴 묶음 변경을 거부하는 트리거.
 - `api_specs.py`: 묶음을 생성 전에 한 번 저장(snapshot_id·hash 고정), 재시도는 저장된 묶음 재사용, hash 불일치는 실패. `generate_api_spec` 입력·`validate_api_spec`·`verify_routes`·`_public_result`가 기본 ∪ 묶음을 쓴다. 결과에 `retrieval` 추가. 프롬프트(`api_spec.v1`)는 바꾸지 않았다(묶음을 `source_context.evidence` 사본에 이어 붙임).
 - 프론트: `ApiSpecView`에 "추가 근거 검색 경로" 한 줄, `ApiSpecResult.retrieval` 타입. 코드 위치는 서버가 찾아 준 값을 그대로 그린다.
@@ -36,12 +36,12 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 
 | 위치 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 446 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 104 passed(`tests/test_transfer.py` 포함) | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 452 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 110 passed(`tests/test_transfer.py` 포함) | 실제 Graphify·pgvector, 임베딩 fixture |
 | PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
 | PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 24 passed | 단위 |
 | PRJ/frontend | `npm run build` | 통과 | - |
-| PRJ/ | `sh scripts/e2e.sh`(`SOURCE_HYBRID_RETRIEVAL=true`, `API_SPEC_EVIDENCE_PACK=true`) | 1회차 119 passed·1 failed(fixture DB 초기화 deadlock), 2회차 120 passed | mock AI, 격리 Compose |
+| PRJ/ | `sh scripts/e2e.sh`(`SOURCE_HYBRID_RETRIEVAL=true`, `API_SPEC_EVIDENCE_PACK=true`) | 120 passed(직전 리뷰 반영 때 1회차 fixture DB 초기화 deadlock 1건, 재실행 통과) | mock AI, 격리 Compose |
 | 515d9b5 분리 사본(`git archive`) | `sh scripts/e2e.sh`(PR-A 단독, 기본값 on) | 120 passed | 같은 조건, 동시 실행 |
 
 - 회귀 테스트 `test_worker_embeds_with_no_transaction_open`: worker 경로에서 임베딩 호출 시점에 `idle in transaction` 연결이 0개인지 `pg_stat_activity`로 확인한다.
@@ -52,7 +52,7 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 ## 리뷰 반영
 
 - 시도 식별자 조건(lock 세션 상실 시 덮어쓰기 방지), 저장 전·재사용 시 발췌 대조(`fixed`), 데이터 이전의 대상 전용 nullable 열 처리, 하네스 경로 정규화·임베딩 분리·인덱스 검증, 공개 계약·배포 문서. 각 항목 회귀 테스트는 [작업 기록](pr3-api-spec-pack.md#pr-b-리뷰-반영-gpt-reviewer-410-2026-12-04).
-- 미수정 의심(근거만 기록): 벡터 후보 0개일 때 `vector_graph`로 기록되는 빈 묶음, 기능 없는 기획의 `keyword_graph` 기록, 일괄 임베딩 5초 timeout.
+- 검색 경로 결함 수정: 코드 벡터 후보 0개 → `keyword_graph`(키워드+그래프), 기능 0개 → 검색 없이 `none`·빈 묶음(공개 계약에 값 추가), 일괄 임베딩 timeout 5초+질의당 1초(최대 30초), 대체 사유 로그.
 
 ## 배포 주의
 
