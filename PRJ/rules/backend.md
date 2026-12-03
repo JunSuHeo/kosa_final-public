@@ -168,7 +168,7 @@ FastAPI의 `mount`는 앱별로 판단한다.
 
 선택 기능을 켜면 `repositories.py:process_analysis`가 필터를 통과한 고정 커밋 파일로 Graphify 코드 그래프를 만든다. Graphify는 XML을 분석하지 않으므로 `add_mybatis_links`가 MyBatis 매퍼의 `namespace`와 전체 이름이 같은 Java 파일을 연결한다. 일치하는 파일이 하나일 때만 연결하며, 엔티티를 선언하거나 구문이 잘못된 XML은 연결하지 않는다. 그 밖의 XML과 `--code-only`에서 제외하는 문서는 텍스트로만 색인한다. 로컬은 기준 커밋까지 최대 20개, GitHub는 최대 10개의 커밋 메시지와 현재 분석 범위에 해당하는 변경 경로를 수집한다. 민감 내용 탐지 규칙을 통과한 메시지만 사용한다. GitHub PR·이슈 본문은 현재 색인 범위에 포함되지 않는다.
 
-`source_knowledge.py`는 그래프와 검색 자료를 스냅샷별로 저장한다. 자료와 질문을 같은 임베딩 모델로 변환하고, pgvector가 해당 스냅샷 안에서 유사도가 높은 자료를 찾는다. 관련 경로는 그래프 간선을 한 단계 따라 넓힌다. 업무 소유자의 지식 검색 API는 코드와 커밋을 벡터로 검색한다. 일반 기획과 미리보기는 키워드 검색 후보를 그래프로 넓히며, 임베딩 서버를 호출하지 않는다. 발췌와 해시는 기존 스냅샷 파일에서 가져온다. 그래프 관계는 정적 분석 결과다.
+`source_knowledge.py`는 그래프와 검색 자료를 스냅샷별로 저장한다. 자료와 질문을 같은 임베딩 모델로 변환하고, pgvector가 해당 스냅샷 안에서 유사도가 높은 자료를 찾는다. 관련 경로는 그래프 간선을 한 단계 따라 넓힌다. 업무 소유자의 지식 검색 API는 코드와 커밋을 벡터로 검색한다. 일반 기획과 미리보기의 근거 선택(`planning_context`)은 기본값(`SOURCE_HYBRID_RETRIEVAL=false`)에서 키워드 검색 후보를 그래프로 넓히며, 임베딩 서버를 호출하지 않는다. 켜면 키워드·pgvector·간선 종류 가중 2-hop 그래프 순위를 RRF로 합치고 질문 하나를 임베딩한다. 이때 규칙 파일(README·AGENTS.md 등)은 순위 경쟁에서 빠져 최대 3개를 별도 몫으로 근거 끝에 붙이고, 근거 예산(`MAX_MODEL_BYTES`, 40개, 파일당 3개)은 같다. 인덱스가 없으면 `keyword`, 임베딩·벡터 조회가 실패하면 `keyword_graph`로 진행하며 사용한 경로를 `source_context.retrieval`에, Graphify 클러스터의 대표 노드 지도(최대 10개)를 `source_context.modules`에 남긴다. 켠 상태의 분석 버전은 클러스터를 포함한 `knowledge-v4`라 다시 분석해야 하며, 미리보기와 생성 사이에 임베딩 성공 여부가 달라지면 코드 전송 확인 fingerprint가 달라져 409가 날 수 있다. 골든셋 기준 병합 기준을 넘지 못해 기본값은 꺼져 있다([평가 기록](../../.agents/workflow/JS/2026-12-03-knowledge-retrieval/README.md)). 발췌와 해시는 기존 스냅샷 파일에서 가져온다. 그래프 관계는 정적 분석 결과다.
 
 지식 인덱스는 코드 분석에 추가되는 결과다. 인덱스 생성에 실패해도 기존 분석과 키워드 기획을 사용할 수 있다. 이력 수집이 실패하면 코드 자료만 색인하며 분석 상세가 이력 누락을 표시한다. 같은 분석 버전의 최근 스냅샷을 재사용한다. 지식 인덱스만 실패한 최신 스냅샷을 재시도하면 같은 커밋에 새 분석 스냅샷을 만든다. 이 인덱스는 DB 데이터 이전 프로그램의 전송 대상에 포함되지 않는다.
 
@@ -181,7 +181,7 @@ FastAPI의 `mount`는 앱별로 판단한다.
 ## 저장소 지식 검색 평가
 
 - `scripts/knowledge_retrieval/`: `golden.json`(고정 커밋 저장소 2개, 한국어 요청과 정답 파일, `needs_graph` 표시), `evaluate.py`, 평가 전용 pgvector `compose.yaml`(프로젝트 `studio-knowledge-eval`, 127.0.0.1:54341, tmpfs).
-- `evaluate.py`는 `repositories.process_analysis`로 실제 분석·Graphify·임베딩을 거친 뒤 `planning_context`(`keyword`, `keyword_graph`)와 `source_knowledge.search`(`vector_graph`)를 그대로 호출해 recall@5/@10·MRR을 케이스별·전체·needs_graph·저장소별로 출력한다. 규칙 파일을 뺀 순위(`:no_rules`)도 함께 계산한다. 전략은 `STRATEGIES`에 함수를 등록해 추가한다.
+- `evaluate.py`는 `repositories.process_analysis`로 실제 분석·Graphify·임베딩을 거친 뒤 `planning_context`(`keyword`, `keyword_graph`, 하이브리드를 켠 `hybrid`는 knowledge-v4 스냅샷)와 `source_knowledge.search`(`vector_graph`)를 그대로 호출해 recall@5/@10·MRR을 케이스별·전체·needs_graph·저장소별로 출력한다. 규칙 파일을 뺀 순위(`:no_rules`)도 함께 계산한다. 전략은 `STRATEGIES`에 함수를 등록해 추가한다.
 - 루프백 `studio_knowledge_eval` DB가 아니면 중단하고 서비스 `.env`를 읽지 않는다. 대상 저장소는 `--repos-root`의 scratch에 클론한다. Graphify 실행 파일(`graphify-requirements.txt`로 만든 별도 환경)과 Ollama `embeddinggemma`가 필요하다. 사용법은 `evaluate.py` 상단, 기준선은 [작업 기록](../../.agents/workflow/JS/2026-12-03-knowledge-retrieval/README.md).
 - 지표 테스트는 DB 없이 `PRJ/backend`에서 `uv run pytest ../scripts/tests -q`.
 

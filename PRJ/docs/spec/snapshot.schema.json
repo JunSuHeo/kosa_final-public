@@ -1725,6 +1725,39 @@
           "maxItems": 40,
           "title": "Evidence",
           "type": "array"
+        },
+        "retrieval": {
+          "anyOf": [
+            {
+              "enum": [
+                "hybrid",
+                "keyword_graph",
+                "keyword"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retrieval"
+        },
+        "modules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SourceModule"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Modules"
         }
       },
       "required": [
@@ -1741,6 +1774,40 @@
         "evidence"
       ],
       "title": "SourceContext",
+      "type": "object"
+    },
+    "SourceModule": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 300,
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Paths",
+          "type": "array"
+        },
+        "files": {
+          "title": "Files",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "paths",
+        "files"
+      ],
+      "title": "SourceModule",
       "type": "object"
     },
     "TableSeed": {

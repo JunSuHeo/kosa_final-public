@@ -161,3 +161,104 @@ JS 검수 반영: studio-10 `needs_graph=false`. studio-08에 `PRJ/docs/spec/sna
 - PR2 병합 기준은 `vector_graph`(원래 순서)와 비교한다. recall@10 0.788 이상, MRR 0.649 이상, needs_graph 케이스의 recall@5 0.401 초과(골든셋 검수 반영 재측정값 기준. 검수 전 수치는 0.415)를 모두 만족해야 한다.
 - 기획 근거의 규칙 파일 +100점은 PR2에서 함께 고친다. 규칙 파일은 순위 경쟁에서 빼고 별도 몫(최대 3개)으로 넣는다.
 - PR2는 골든셋 정답 검수(JS)가 끝난 뒤 시작한다.
+
+## PR2: 하이브리드 검색 (브랜치 `feat/knowledge-retrieval-hybrid`, 2026-12-03)
+
+- 상태: 구현·검증 완료, **병합 기준 미달 → 기본값 꺼짐**(`SOURCE_HYBRID_RETRIEVAL=false`). 커밋만, push·PR 없음.
+- 범위: 기획 근거(`repositories.planning_context`)에만 적용. 지식 검색 API(`source_knowledge.search`)는 바꾸지 않았다.
+
+### 구현
+
+- `source_knowledge.py`: 하이브리드를 켜면 Graphify를 `--no-cluster` 없이 실행한다(LLM 없음, `GRAPHIFY_BACKEND=none` 유지). 클러스터 결과는 `links` 키를 쓰므로 `parse_graph`가 `edges`/`links`를 모두 읽고 노드에 `community`를 남긴다. `vector_paths`(소스 청크 상위 40개 → 경로 순위와 최고 청크 위치), `expand`(간선 종류 가중 2-hop, 홉마다 0.5 감쇠, 시드별 최강 경로 합산), `module_map`(클러스터별 최다 연결 노드를 대표로 최대 10개)을 추가했다.
+- `repositories.py`: `hybrid_evidence` — 키워드 경로 순위, 벡터 경로 순위, 그래프 확장 순위를 RRF(k=60)로 합친다. 규칙 파일은 순위 경쟁에서 빼고 최대 3개를 예산을 먼저 떼어 근거 끝에 붙인다. 예산(`MAX_MODEL_BYTES`, 40개, 파일당 3개)은 기존 함수를 그대로 쓴다. 인덱스 없음 → `keyword`, 임베딩·벡터 조회 실패 → `keyword_graph`. 꺼진 상태는 기존 순위 그대로이며 `retrieval`만 추가 기록한다.
+- 분석 버전: 하이브리드를 켜면 `knowledge-v4`(클러스터 포함), 끄면 기존 `knowledge-v3`(`--no-cluster`). 처음에는 무조건 v4로 올렸는데, 클러스터 출력의 간선 순서가 달라져 기존 지식 검색 API(`related_paths`는 간선 순서대로 16개)의 recall@10이 0.688 → 0.669로 내려가는 것을 측정으로 확인했다. 기본값을 끄는 결정과 맞춰 꺼진 상태는 기존 분석을 그대로 쓰게 했다(재분석 불필요).
+- 계약: `SourceContext`에 선택 필드 `retrieval`(hybrid/keyword_graph/keyword), `modules`(최대 10, 각 `name`·`path`·`paths`≤5·`files`) 추가. 기존 revision은 필드가 없어도 유효하다. `snapshot.schema.json`·`openapi.json`(SourceContext·SourceModule만 반영), `frontend/src/types.ts`, `.env.example`, `rules/backend.md`·`infra.md` 갱신.
+
+### 병합 기준 대비 (실측, 28 케이스)
+
+| 기준 (재측정 기준선) | 필요 | hybrid | 판정 |
+| --- | --- | --- | --- |
+| recall@10 (vector_graph 0.688 + 0.10) | ≥ 0.788 | 0.665 | 미달 |
+| MRR (vector_graph) | ≥ 0.649 | 0.747 | 통과 |
+| needs_graph recall@5 (vector_graph) | > 0.401 | 0.435 | 통과 |
+
+vector_graph / hybrid 하위집합:
+
+| 범위 | n | recall@5 | recall@10 | MRR |
+| --- | --- | --- | --- | --- |
+| all | 28 | 0.451 / 0.482 | 0.688 / 0.665 | 0.649 / 0.747 |
+| needs_graph | 18 | 0.401 / 0.435 | 0.653 / 0.609 | 0.668 / 0.708 |
+| no_graph | 10 | 0.542 / 0.567 | 0.750 / 0.767 | 0.617 / 0.817 |
+| repo:studio | 16 | 0.557 / 0.531 | 0.724 / 0.667 | 0.650 / 0.724 |
+| repo:jpetstore | 12 | 0.310 / 0.417 | 0.639 / 0.664 | 0.649 / 0.778 |
+
+케이스별 recall@10 / MRR:
+
+| 케이스 | needs_graph | vector_graph | hybrid |
+| --- | --- | --- | --- |
+| studio-01 | Y | 1.00 / 0.50 | 1.00 / 0.25 |
+| studio-02 | N | 1.00 / 0.50 | 1.00 / 0.50 |
+| studio-03 | Y | 0.50 / 1.00 | 0.75 / 0.50 |
+| studio-04 | Y | 1.00 / 0.25 | 0.25 / 1.00 |
+| studio-05 | Y | 1.00 / 1.00 | 1.00 / 1.00 |
+| studio-06 | Y | 0.25 / 0.14 | 0.75 / 1.00 |
+| studio-07 | N | 0.33 / 0.50 | 0.67 / 1.00 |
+| studio-08 | N | 0.67 / 1.00 | 0.67 / 1.00 |
+| studio-09 | Y | 0.67 / 1.00 | 0.33 / 0.33 |
+| studio-10 | N | 1.00 / 0.50 | 0.67 / 0.33 |
+| studio-11 | N | 0.33 / 0.50 | 0.67 / 1.00 |
+| studio-12 | N | 1.00 / 1.00 | 0.33 / 1.00 |
+| studio-13 | Y | 0.75 / 0.50 | 0.50 / 1.00 |
+| studio-14 | N | 0.67 / 0.50 | 1.00 / 0.33 |
+| studio-15 | Y | 0.75 / 1.00 | 0.75 / 1.00 |
+| studio-16 | Y | 0.67 / 0.50 | 0.33 / 0.33 |
+| petstore-01 | Y | 0.80 / 0.50 | 0.80 / 1.00 |
+| petstore-02 | Y | 0.50 / 0.25 | 0.50 / 0.33 |
+| petstore-03 | Y | 1.00 / 1.00 | 0.80 / 1.00 |
+| petstore-04 | Y | 1.00 / 1.00 | 0.83 / 1.00 |
+| petstore-05 | N | 0.50 / 0.17 | 1.00 / 1.00 |
+| petstore-06 | Y | 0.75 / 1.00 | 0.75 / 0.50 |
+| petstore-07 | N | 1.00 / 1.00 | 1.00 / 1.00 |
+| petstore-08 | Y | 0.33 / 0.25 | 0.33 / 1.00 |
+| petstore-09 | N | 1.00 / 0.50 | 0.67 / 1.00 |
+| petstore-10 | Y | 0.20 / 1.00 | 0.20 / 0.25 |
+| petstore-11 | Y | 0.25 / 1.00 | 0.75 / 1.00 |
+| petstore-12 | Y | 0.33 / 0.13 | 0.33 / 0.25 |
+
+원본: [logs/pr2-hybrid-2026-12-03.json](logs/pr2-hybrid-2026-12-03.json). DB를 새로 만든 재실행에서 케이스별 결과·요약이 같았다(클러스터링 포함 결정적).
+
+### 가중치·설정 조정 기록 (총 3회, 골든셋 과적합 방지)
+
+| 회차 | 변경 | recall@10 | MRR | needs_graph r@5 | 근거 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 사전 고정값: 간선 가중(mybatis 1.0, calls/implements 0.8, imports 0.6, references 0.5, 기타 0.3), 감쇠 0.5, RRF k=60, 세 목록 동일 가중, 전체 목록 투표 | 0.662 | 0.678 | 0.394 | 평가 전 결정 |
+| 2 | 각 목록 상위 20개만 투표(`RRF_DEPTH`) | 0.677 | 0.673 | 0.424 | 키워드(56~117개)·그래프(20~80개) 긴 꼬리가 여러 목록에 걸친 하위 파일에 점수를 몰아줘 벡터 상위 단일 적중을 밀어냄(진단 확인) |
+| 3 | 그래프 목록 RRF 가중 0.5(`GRAPH_WEIGHT`) | 0.665 | 0.747 | 0.435 | 그래프는 간접 근거라 직접 일치보다 약하게. 최종 채택 |
+
+3회 이후 추가 조정은 하지 않았다. 표의 1·2회차 수치는 knowledge-v4 스냅샷 측정이며, 그때 vector_graph(v4)는 0.669였다.
+
+### 미달 원인 (진단)
+
+- 후보 생성이 아니라 순위 결합이 병목: 세 목록 상위 20개의 합집합이 정답의 91%를 포함하지만(벡터 상위 20개만은 79%) 최종 상위 10개는 67%다.
+- 그래프에 없는 파일: Graphify는 JSP·XML을 분석하지 않는다. JSP 정답은 벡터에서만 오고, 매퍼 XML은 Java 매퍼에서 `mybatis_mapper` 한 간선뿐이라 Java 매퍼가 시드에 들지 않으면 2-hop 안에 닿지 않는다(petstore-06/10/11/12의 매퍼 XML 누락).
+- 허브 도메인 클래스(Order.java, Account.java 등)와 테스트 파일이 상위 10개 중 평균 1.5개를 차지한다. 정답에는 테스트가 없다.
+- studio에서 키워드 목록은 한국어 UI 문자열·문서와 넓게 일치해 잡음이 크다(studio-04, 09, 12, 16 하락). jpetstore는 키워드 일치가 없다.
+- 효과가 있던 곳: MRR +0.10, needs_graph recall@5 +0.034, jpetstore recall@5 +0.107. 첫 근거의 정확도는 오른다.
+
+### 검증
+
+| 실행 위치 | 명령 | 결과 |
+| --- | --- | --- |
+| PRJ/ | `docker compose -p studio-knowledge-eval-test --profile test run --build --rm test` | 418 passed, 2 skipped(opt-in 2개) |
+| PRJ/backend | opt-in: 격리 pgvector(`studio-knowledge-optin-test`, 127.0.0.1:54342, tmpfs, `studio_test`) + scratch Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py` | 10 passed(기존 opt-in + 신규 hybrid opt-in 포함, 임베딩은 fixture) |
+| PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 16 passed |
+| PRJ/frontend | `npm run build` | 통과 |
+| PRJ/backend | 평가 스크립트 2회(격리 pgvector 54341, 실제 Graphify·Ollama) | 위 수치, 재현 동일 |
+
+### PR2 남은 질문
+
+1. 기준 미달 상태로 기본값 꺼짐을 유지할지, MRR·needs_graph 개선만 보고 켤지 결정 필요.
+2. 개선 후보(이번에 적용하지 않음): JSP·매퍼 XML을 그래프에 넣는 추출 보강, 테스트 파일 감점(골든셋 정의와 겹쳐 과적합 위험), 청크 수준 재순위(cross-encoder 등).
+3. 켜면 미리보기·기획 생성에서 질문 하나를 임베딩한다(제한 5초). `published_basis`는 업무 행 잠금 중에 호출된다. 미리보기와 생성 사이 임베딩 성공 여부가 바뀌면 코드 전송 확인 fingerprint가 달라 409가 날 수 있다.
+4. `snapshot.schema.json`이 이전부터 40,000 bytes를 넘어(현재 더 커짐) 이 저장소 분석에서 제외된다.

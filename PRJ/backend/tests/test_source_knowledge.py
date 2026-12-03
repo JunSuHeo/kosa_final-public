@@ -1,8 +1,10 @@
 """Integration check with an isolated pgvector database and a real Graphify binary."""
 
+from contextlib import nullcontext
 import os
 from pathlib import Path
 
+import httpx
 import pytest
 
 from app import repositories, source_knowledge
@@ -62,6 +64,113 @@ def test_mybatis_mappers_link_to_their_java_interface():
     assert "src/OrderMapper.java" in source_knowledge.related_paths(graph, ["xml/Order.xml"])
 
 
+def test_clustered_graph_keeps_communities():
+    graph = source_knowledge.parse_graph({
+        "nodes": [
+            {"id": "a", "label": "A.java", "file_type": "code", "source_file": "A.java", "community": 2},
+            {"id": "b", "label": "B.java", "file_type": "code", "source_file": "B.java", "community": 2},
+        ],
+        "links": [{"source": "a", "target": "b", "relation": "calls"}],
+    }, {"A.java": "", "B.java": ""})
+    assert graph["nodes"]["a"]["community"] == 2 and graph["edges"] == [["a", "b", "calls"]]
+
+
+def graph_of(edges, communities=None):
+    paths = {path for edge in edges for path in edge[:2]}
+    nodes = {path: {"path": path, "name": path, "kind": "file", "line": 1} for path in paths}
+    for path, community in (communities or {}).items():
+        nodes[path]["community"] = community
+    return {"nodes": nodes, "edges": [list(edge) for edge in edges]}
+
+
+def test_two_hop_expansion_weights_edge_kinds_and_decays():
+    graph = graph_of([("ctl", "svc", "calls"), ("svc", "mapper", "calls"), ("mapper", "xml", "mybatis_mapper"),
+                      ("ctl", "dto", "references"), ("ctl", "util", "indexes")])
+    scores = source_knowledge.expand(graph, {"ctl": 1.0})
+    assert scores == pytest.approx({"svc": 0.8, "dto": 0.5, "util": 0.3, "mapper": 0.32})
+    # Two seeds add up; the mapper XML is two hops from the service.
+    both = source_knowledge.expand(graph, {"ctl": 1.0, "svc": 0.5})
+    assert both["mapper"] == pytest.approx(0.32 + 0.4) and both["xml"] == pytest.approx(0.2)
+
+
+def test_module_map_uses_best_connected_node():
+    graph = graph_of([("a", "b", "calls"), ("a", "c", "calls"), ("d", "e", "calls")],
+                     {"a": 1, "b": 1, "c": 1, "d": 2, "e": 2})
+    assert source_knowledge.module_map(graph) == [
+        {"name": "a", "path": "a", "paths": ["a", "b", "c"], "files": 3},
+        {"name": "d", "path": "d", "paths": ["d", "e"], "files": 2},
+    ]
+
+
+def test_rrf_fuses_top_ranks_with_weights():
+    assert repositories.fuse(["a", "b"], ["b", "c"]) == ["b", "a", "c"]
+    assert repositories.fuse(["a"], ["b"], weights=[1, 0.5]) == ["a", "b"]
+    tail = [f"x{i}" for i in range(repositories.RRF_DEPTH)] + ["late"]
+    assert "late" not in repositories.fuse(tail)
+
+
+def hybrid_snapshot():
+    files = {
+        "README.md": "order guide\n", "AGENTS.md": "rules\n", "package.json": "{}\n", "Makefile": "all:\n",
+        "src/order.py": "\n".join(f"def order_{i}(): pass" for i in range(80)),
+        "src/mapper.py": "def load(): pass\n", "src/other.py": "def other(): pass\n",
+    }
+    analysis = {"manifest": [{"path": p, "sha256": "0" * 64, "bytes": len(v)} for p, v in files.items()],
+                "files": files, "excluded": {}, "knowledge_status": "ready"}
+    source = {"id": "s", "name": "fixture", "repository": "fixture", "ref": "HEAD", "analysis_paths": []}
+    snapshot = {"id": "snap", "commit_sha": "0" * 40, "analysis_version": "v", "analysis": analysis}
+    return source, snapshot
+
+
+class FakeConnection:
+    """Answers the two index lookups planning_context makes."""
+
+    def __init__(self, graph):
+        self.graph = graph
+
+    def transaction(self):
+        return nullcontext()
+
+    def execute(self, sql, *args):
+        row = {"present": True} if "to_regclass" in sql else {"graph": self.graph, "embedding_model": "fixture"}
+        return type("Result", (), {"fetchone": lambda _: row})()
+
+
+def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", False)
+    legacy = repositories.planning_context(source, snapshot, "order")
+    assert legacy["retrieval"] == "keyword" and "modules" not in legacy
+    assert [item["path"] for item in legacy["evidence"][:4]] == ["README.md", "AGENTS.md", "Makefile", "package.json"]
+
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    keyword = repositories.planning_context(source, snapshot, "order")
+    paths = [item["path"] for item in keyword["evidence"]]
+    assert keyword["retrieval"] == "keyword" and paths[0] == "src/order.py"
+    assert paths.count("src/order.py") == 3 and len(keyword["evidence"]) <= 40
+    # At most three rule files, after the ranked evidence; README matched the request so it is kept.
+    rules = [path for path in paths if path in {"README.md", "AGENTS.md", "package.json", "Makefile"}]
+    assert len(rules) == 3 and "README.md" in rules and paths[-3:] == rules
+
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls")], {"src/order.py": 0, "src/mapper.py": 0})
+
+    def offline(*args):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(source_knowledge, "vector_paths", offline)
+    fallback = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
+    assert fallback["retrieval"] == "keyword_graph"
+    assert fallback["modules"] == [{"name": "src/mapper.py", "path": "src/mapper.py",
+                                    "paths": ["src/mapper.py", "src/order.py"], "files": 2}]
+    assert [item["path"] for item in fallback["evidence"]][3] == "src/mapper.py"
+
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, model, question: {"src/other.py": 0})
+    hybrid = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
+    assert hybrid["retrieval"] == "hybrid" and "src/other.py" in [item["path"] for item in hybrid["evidence"][:6]]
+
+
 def test_graph_process_gets_no_api_keys(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-secret")
     binary = tmp_path / "graphify"
@@ -76,7 +185,9 @@ echo '{{"nodes":[{{"id":"a","label":"a.py","file_type":"code","source_file":"a.p
     assert source_knowledge.build_graph({"a.py": ""}, str(binary))["nodes"]
     environment = (tmp_path / "env").read_text()
     assert "fixture-secret" not in environment and "GRAPHIFY_BACKEND=none" in environment
-    assert "--code-only" in (tmp_path / "args").read_text()
+    assert "--code-only" in (tmp_path / "args").read_text() and "--no-cluster" in (tmp_path / "args").read_text()
+    source_knowledge.build_graph({"a.py": ""}, str(binary), cluster=True)
+    assert "--no-cluster" not in (tmp_path / "args").read_text()
 
 
 @pytest.mark.skipif(not os.environ.get("STUDIO_TEST_GRAPHIFY"), reason="requires opt-in Graphify and pgvector")
@@ -154,3 +265,42 @@ def test_knowledge_index_is_commit_scoped_and_owner_only(client, repos, monkeypa
 
     monkeypatch.setattr(source_knowledge, "embed", offline)
     assert client.post(retry_url + "/preview", json={"idea": "approval"}).status_code == 200
+
+
+@pytest.mark.skipif(not os.environ.get("STUDIO_TEST_GRAPHIFY"), reason="requires opt-in Graphify and pgvector")
+def test_hybrid_planning_uses_clustered_index_and_falls_back(client, repos, monkeypatch):
+    sql = Path(__file__).resolve().parents[1] / "optional/source_knowledge.sql"
+    with connect() as c:
+        c.autocommit = True
+        c.execute(sql.read_text())
+    config = settings()
+    monkeypatch.setattr(config, "source_graphify_binary", os.environ["STUDIO_TEST_GRAPHIFY"])
+    monkeypatch.setattr(config, "source_embedding_url", "http://unused.invalid")
+    monkeypatch.setattr(config, "source_embedding_model", "fixture-model")
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(source_knowledge, "embed",
+                        lambda model, inputs, timeout=5: ["[1,0]" if "approval" in item else "[0,1]" for item in inputs])
+    repo = repos / "alpha"
+    (repo / "alpha_search.py").write_text("def helper():\n    return 1\n\ndef approval():\n    return helper()\n")
+    git(repo, "add", "alpha_search.py")
+    git(repo, "commit", "-qm", "approval flow")
+    source = register(client, "alpha")
+    snapshot = queue(client, source)
+    assert snapshot["analysis_version"].endswith(".knowledge-v4")
+    repositories.process_analysis(snapshot["id"])
+    url = f"/api/sources/{source}/snapshots/{snapshot['id']}"
+    assert client.get(url).json()["analysis"]["knowledge_status"] == "ready"
+    with connect() as c:
+        graph = c.execute("SELECT graph FROM studio_source_knowledge").fetchone()["graph"]
+    assert any("community" in node for node in graph["nodes"].values())
+
+    context = client.post(url + "/preview", json={"idea": "approval"}).json()["context"]
+    assert context["retrieval"] == "hybrid" and context["evidence"][0]["path"] == "alpha_search.py"
+    assert context["modules"] and len(context["modules"]) <= 10
+
+    def offline(*args, **kwargs):
+        raise httpx.ConnectError("embedding server down")
+
+    monkeypatch.setattr(source_knowledge, "embed", offline)
+    fallback = client.post(url + "/preview", json={"idea": "approval"}).json()["context"]
+    assert fallback["retrieval"] == "keyword_graph" and fallback["evidence"]

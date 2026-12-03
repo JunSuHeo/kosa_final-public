@@ -20,6 +20,14 @@ from .config import settings
 GRAPHIFY_VERSION = "graphify 0.9.124"
 MAX_GRAPH_BYTES = 16_000_000
 MAX_HITS = 8
+CHUNK_CHARS = 2000
+VECTOR_HITS = 40
+# Fixed before evaluation, not fitted to the golden set: explicit links first, loose references last.
+EDGE_WEIGHTS = {"mybatis_mapper": 1.0, "calls": 0.8, "implements": 0.8, "inherits": 0.8, "extends": 0.8,
+                "imports": 0.6, "imports_from": 0.6, "references": 0.5}
+OTHER_EDGE_WEIGHT = 0.3
+HOP_DECAY = 0.5
+MAX_MODULES = 10
 
 
 class KnowledgeError(RuntimeError):
@@ -38,9 +46,12 @@ def parse_graph(data, files):
                 "kind": "file" if name == PurePosixPath(path).name else node["file_type"],
                 "line": int(line[1]) if line else 0,
             }
+            if isinstance(node.get("community"), int):
+                nodes[node["id"]]["community"] = node["community"]
+    # Graphify writes networkx "links" when it clusters and "edges" with --no-cluster.
     edges = [
         [edge["source"], edge["target"], edge["relation"]]
-        for edge in data["edges"]
+        for edge in (data["edges"] if "edges" in data else data["links"])
         if edge["source"] in nodes and edge["target"] in nodes
     ]
     return {"nodes": nodes, "edges": edges}
@@ -74,7 +85,7 @@ def add_mybatis_links(graph, files):
     graph["edges"] = links + graph["edges"]
 
 
-def build_graph(files, binary):
+def build_graph(files, binary, cluster=False):
     executable = Path(binary)
     if not executable.is_absolute():
         raise KnowledgeError("Graphify 실행 파일은 절대 경로여야 합니다.")
@@ -107,7 +118,8 @@ def build_graph(files, binary):
         if version != GRAPHIFY_VERSION:
             raise KnowledgeError("지원하는 Graphify 버전과 일치하지 않습니다.")
         # One worker keeps extraction in this process, so a timeout leaves no children behind.
-        run("extract", str(checkout), "--code-only", "--no-cluster", "--no-gitignore",
+        # Clustering is local graph community detection; GRAPHIFY_BACKEND=none keeps it free of LLM calls.
+        run("extract", str(checkout), "--code-only", *([] if cluster else ["--no-cluster"]), "--no-gitignore",
             "--max-workers", "1", "--out", str(root / "result"),
             stdout=subprocess.DEVNULL, timeout=60)
         with (root / "result/graphify-out/graph.json").open("rb") as output:
@@ -129,8 +141,8 @@ def documents(files, graph, history):
     for path, content in files.items():
         prefix = f"{path}\n{' '.join(symbols[path][:40])}\n"
         # Keep full-file coverage within the existing snapshot byte budget.
-        for start in range(0, len(content), 2000):
-            yield "source", path, [path], prefix + content[start:start + 2000]
+        for start in range(0, len(content), CHUNK_CHARS):
+            yield "source", path, [path], prefix + content[start:start + CHUNK_CHARS]
     for commit in history:
         yield "commit", commit["sha"], commit["paths"], commit["message"]
 
@@ -216,3 +228,82 @@ def related_paths(graph, paths):
         if right in seeds and left not in seeds:
             related[left] = None
     return [*paths, *related][:16]
+
+
+def vector_paths(c, snapshot_id, model, question):
+    """Source paths ordered by their best chunk, with that chunk's character offset in the file."""
+    vector, = embed(model, [question])
+    with vector_query(c):
+        hits = c.execute(
+            "SELECT source_ref, ordinal FROM studio_source_knowledge_documents "
+            "WHERE snapshot_id=%s AND kind='source' ORDER BY embedding <=> %s::vector, ordinal LIMIT %s",
+            (snapshot_id, vector, VECTOR_HITS),
+        ).fetchall()
+        refs = list(dict.fromkeys(hit["source_ref"] for hit in hits))
+        first = {row["source_ref"]: row["first"] for row in c.execute(
+            "SELECT source_ref, min(ordinal) AS first FROM studio_source_knowledge_documents "
+            "WHERE snapshot_id=%s AND kind='source' AND source_ref = ANY(%s) GROUP BY source_ref",
+            (snapshot_id, refs),
+        ).fetchall()}
+    paths = {}
+    for hit in hits:
+        paths.setdefault(hit["source_ref"], (hit["ordinal"] - first[hit["source_ref"]]) * CHUNK_CHARS)
+    return paths
+
+
+def path_links(graph):
+    links = defaultdict(dict)
+    for start, end, kind in graph["edges"]:
+        left, right = graph["nodes"][start]["path"], graph["nodes"][end]["path"]
+        if left != right:
+            weight = EDGE_WEIGHTS.get(kind, OTHER_EDGE_WEIGHT)
+            links[left][right] = max(weight, links[left].get(right, 0))
+            links[right][left] = max(weight, links[right].get(left, 0))
+    return links
+
+
+def expand(graph, seeds, hops=2):
+    """Score paths within two hops of the seeds: edge weights multiply and each extra hop halves the score.
+
+    Each seed contributes its strongest route to a path; contributions from different seeds add up."""
+    links = path_links(graph)
+    scores = defaultdict(float)
+    for seed, weight in seeds.items():
+        best, frontier = {}, {seed: weight}
+        for hop in range(hops):
+            reached = {}
+            for path, value in frontier.items():
+                for other, link in links.get(path, {}).items():
+                    score = value * link * HOP_DECAY ** hop
+                    if other != seed and score > max(reached.get(other, 0), best.get(other, 0)):
+                        reached[other] = score
+            best.update(reached)
+            frontier = reached
+        for path, score in best.items():
+            scores[path] += score
+    return dict(scores)
+
+
+def module_map(graph):
+    """Largest Graphify communities with their best-connected node as the representative."""
+    degree = defaultdict(int)
+    for start, end, _ in graph["edges"]:
+        degree[start] += 1
+        degree[end] += 1
+    members = defaultdict(list)
+    for node_id, node in graph["nodes"].items():
+        if "community" in node:
+            members[node["community"]].append(node_id)
+    modules = []
+    for ids in members.values():
+        counts = defaultdict(int)
+        for node_id in ids:
+            counts[graph["nodes"][node_id]["path"]] += 1
+        representative = graph["nodes"][min(ids, key=lambda node_id: (-degree[node_id], node_id))]
+        modules.append({
+            "name": representative["name"][:300], "path": representative["path"],
+            "paths": sorted(counts, key=lambda path: (-counts[path], path))[:5], "files": len(counts),
+            "size": len(ids),
+        })
+    modules.sort(key=lambda module: (-module["size"], module["path"], module["name"]))
+    return [{k: v for k, v in module.items() if k != "size"} for module in modules[:MAX_MODULES]]

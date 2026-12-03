@@ -7,6 +7,7 @@ Strategies (add one by registering a function in STRATEGIES):
   keyword        repositories.planning_context without a DB connection (keyword ranking only)
   keyword_graph  repositories.planning_context with the knowledge graph (-2 neighbour boost)
   vector_graph   source_knowledge.search (pgvector top hits + one graph hop), the knowledge search API path
+  hybrid         planning_context with SOURCE_HYBRID_RETRIEVAL (keyword + pgvector RRF + weighted two-hop graph)
 Each strategy is also scored as "<name>:no_rules": the same ranking without RULE_FILES (README,
 AGENTS.md, package.json...), which planning_context always ranks first regardless of the request.
 
@@ -111,12 +112,16 @@ def validate_golden(golden):
 # ---------- strategies (product code, unchanged) ----------
 
 def keyword(ctx, request):
+    from app.config import settings
     from app.repositories import planning_context
+    settings().source_hybrid_retrieval = False
     return [item["path"] for item in planning_context(ctx["source"], ctx["snapshot"], request)["evidence"]]
 
 
 def keyword_graph(ctx, request):
+    from app.config import settings
     from app.repositories import planning_context
+    settings().source_hybrid_retrieval = False
     return [item["path"] for item in planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"])["evidence"]]
 
 
@@ -126,7 +131,19 @@ def vector_graph(ctx, request):
     return related
 
 
-STRATEGIES = {"keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph}
+def hybrid(ctx, request):
+    from app.config import settings
+    from app.repositories import planning_context
+    settings().source_hybrid_retrieval = True
+    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"])
+    if context["retrieval"] != "hybrid":  # a silent fallback would understate the strategy
+        raise RuntimeError("retrieval fell back to " + context["retrieval"])
+    return [item["path"] for item in context["evidence"]]
+
+
+STRATEGIES = {"keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph, "hybrid": hybrid}
+# Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
+HYBRID = {"hybrid"}
 
 
 # ---------- isolated setup ----------
@@ -157,10 +174,12 @@ def checkout(repo, root):
         subprocess.run(["git", "-C", str(target), "fetch", "-q", "origin", repo["commit"]], check=True)
 
 
-def analyzed(repo):
-    """Register the repo as a local source and run the product analysis once per commit."""
+def analyzed(repo, hybrid=False):
+    """Register the repo as a local source and run the product analysis once per commit and version."""
     from app import repositories
+    from app.config import settings
     from app.db import connect
+    settings().source_hybrid_retrieval = hybrid
     with connect() as c:
         c.execute(
             "INSERT INTO studio_sources(id,owner_id,name,description,kind,repository,ref,analysis_paths) "
@@ -195,29 +214,32 @@ def run(args):
         c.execute((BACKEND / "optional/source_knowledge.sql").read_text())
 
     environment, contexts = {}, {}
-    for repo in golden["repos"]:
+    variants = sorted({name in HYBRID for name in names})
+    for repo, hybrid_snapshot in ((repo, h) for repo in golden["repos"] for h in variants):
         checkout(repo, args.repos_root)
-        source, snapshot = analyzed(repo)
+        source, snapshot = analyzed(repo, hybrid_snapshot)
         analysis = snapshot["analysis"] or {}
-        environment[repo["id"]] = {
+        key = repo["id"] + (":hybrid" if hybrid_snapshot else "")
+        environment[key] = {
             "commit": repo["commit"], "status": snapshot["status"], "error": snapshot["error"],
             "analysis_version": snapshot["analysis_version"], "files_analyzed": len(analysis.get("manifest", [])),
             "excluded": analysis.get("excluded"), "knowledge_status": analysis.get("knowledge_status"),
             "knowledge_failure_stage": analysis.get("knowledge_failure_stage"),
             "knowledge_history_count": analysis.get("knowledge_history_count"),
         }
-        contexts[repo["id"]] = {"source": source, "snapshot": snapshot,
+        contexts[key] = {"source": source, "snapshot": snapshot,
                                 "manifest": {e["path"] for e in analysis.get("manifest", [])}}
 
     results = []
     with connect() as c:
         for case in golden["cases"]:
-            ctx = {**contexts[case["repo"]], "c": c}
+            base = contexts[case["repo"]] if case["repo"] in contexts else contexts[case["repo"] + ":hybrid"]
             row = {"id": case["id"], "repo": case["repo"], "needs_graph": case["needs_graph"],
                    "expected_paths": case["expected_paths"],
-                   "unanalyzed": [p for p in case["expected_paths"] if p not in ctx["manifest"]],
+                   "unanalyzed": [p for p in case["expected_paths"] if p not in base["manifest"]],
                    "strategies": {}, "errors": {}}
             for name in names:
+                ctx = {**contexts[case["repo"] + (":hybrid" if name in HYBRID else "")], "c": c}
                 try:
                     ranked = STRATEGIES[name](ctx, case["request"]) if ctx["snapshot"]["status"] == "ready" else []
                 except Exception as error:  # record and score as an empty ranking

@@ -5195,6 +5195,37 @@
             "type": "array",
             "maxItems": 40,
             "title": "Evidence"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "hybrid",
+                  "keyword_graph",
+                  "keyword"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval"
+          },
+          "modules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SourceModule"
+                },
+                "type": "array",
+                "maxItems": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modules"
           }
         },
         "additionalProperties": false,
@@ -5213,6 +5244,40 @@
           "evidence"
         ],
         "title": "SourceContext"
+      },
+      "SourceModule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Paths"
+          },
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "paths",
+          "files"
+        ],
+        "title": "SourceModule"
       },
       "SourceInput": {
         "properties": {
