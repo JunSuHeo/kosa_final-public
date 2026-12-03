@@ -174,6 +174,7 @@ export type Bundle = {
   revisions: Omit<Revision, "snapshot">[];
   screen_previews?: Record<string, string>;
   changed_block_ids?: string[];
+  question_feedback?: { proposal_id: string; question_count: number } | null;
 };
 export type PublicSnapshot = Pick<
   Snapshot,

@@ -66,18 +66,19 @@ def generate(stage: str, context: dict, job: dict):
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
     if version not in {"studio.v1", "business.v1", "business.v2", "business.v3"}:
         raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
-    prompt_file = Path(__file__).resolve().parents[2] / f"prompts/{version}.md"
+    prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{version}.md"
+    prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name
     if not prompt_file.exists():
-        prompt_file = Path(f"/prompts/{version}.md")
+        prompt_file = Path("/prompts") / prompt_name
     system = (
-        prompt_file.read_text()
+        prompt_file.read_text(encoding="utf-8")
         + "\n현재 단계: "
         + stage
         + ". 이 단계의 schema에 해당하는 결과만 반환하세요."
     )
     if source:
         source_prompt = prompt_file.with_name("source.v1.md")
-        system += "\n" + source_prompt.read_text()
+        system += "\n" + source_prompt.read_text(encoding="utf-8")
     return structured_completion(stage, context, job, system, result_model, version)
 
 

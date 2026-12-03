@@ -2523,6 +2523,45 @@
         }
       }
     },
+    "/api/projects/{project_id}/proposals/{proposal_id}/question-feedback": {
+      "post": {
+        "summary": "Submit Question Feedback",
+        "operationId": "submit_question_feedback_api_projects__project_id__proposals__proposal_id__question_feedback_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "format": "uuid", "title": "Project Id"}
+          },
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "format": "uuid", "title": "Proposal Id"}
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {"type": "string", "default": "", "title": "Authorization"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/QuestionFeedbackInput"}}
+          }
+        },
+        "responses": {
+          "200": {"description": "Successful Response", "content": {"application/json": {"schema": {}}}},
+          "422": {
+            "description": "Validation Error",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}}}
+          }
+        }
+      }
+    },
     "/api/projects/{project_id}/proposals/{proposal_id}/{decision}": {
       "post": {
         "summary": "Decide",
@@ -4408,6 +4447,22 @@
           "password"
         ],
         "title": "Reset"
+      },
+      "QuestionFeedbackInput": {
+        "properties": {
+          "result": {"type": "string", "enum": ["appropriate", "inappropriate"], "title": "Result"},
+          "reasons": {
+            "items": {"type": "string", "enum": ["no_question", "too_many", "irrelevant", "repeated", "unclear", "missing", "other"]},
+            "type": "array",
+            "maxItems": 6,
+            "title": "Reasons"
+          },
+          "other": {"type": "string", "maxLength": 2000, "title": "Other", "default": ""}
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["result"],
+        "title": "QuestionFeedbackInput"
       },
       "RetryReviewInput": {
         "properties": {

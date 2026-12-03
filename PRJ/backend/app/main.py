@@ -14,6 +14,7 @@ from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
 from .review import review
+from . import question_feedback
 from .role_reviews import (
     Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
@@ -339,7 +340,7 @@ def get_project(project_id: UUID, owner: User):
             (project_id,),
         ).fetchone()
         job = c.execute(
-            "SELECT * FROM studio_jobs WHERE project_id=%s ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM studio_jobs WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
             (project_id,),
         ).fetchone()
         messages = c.execute(
@@ -360,6 +361,9 @@ def get_project(project_id: UUID, owner: User):
             old_blocks = {block["id"]: block for screen in comparison["screens"] for block in screen["blocks"]}
             if comparison["screens"]:
                 changed_block_ids = [block["id"] for screen in proposal["candidate"]["screens"] for block in screen["blocks"] if old_blocks.get(block["id"]) != block]
+        feedback = None
+        if question_feedback.is_first_draft(c, proposal, job):
+            feedback = {"proposal_id": proposal["id"], "question_count": len(question_feedback.question_cards(c, job))}
         return {
             "project": p,
             "source_access": project_source_access(c, p),
@@ -370,6 +374,7 @@ def get_project(project_id: UUID, owner: User):
             "revisions": revisions,
             "screen_previews": settings().local_screen_previews.get(str(project_id), {}) if p["code_snapshot_id"] else {},
             "changed_block_ids": changed_block_ids,
+            "question_feedback": feedback,
         }
 
 
@@ -651,6 +656,45 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
                 Jsonb(diff),
             ),
         ).fetchone()
+
+
+@app.post("/api/projects/{project_id}/proposals/{proposal_id}/question-feedback")
+def submit_question_feedback(project_id: UUID, proposal_id: UUID, inp: question_feedback.QuestionFeedbackInput, owner: User):
+    with connect() as c:
+        project(c, project_id, owner, True)
+        proposal = c.execute(
+            "SELECT id,project_id,job_id,status,candidate FROM studio_proposals WHERE id=%s AND project_id=%s",
+            (proposal_id, project_id),
+        ).fetchone()
+        if not proposal:
+            raise HTTPException(404, "수정안을 찾을 수 없습니다.")
+        job = c.execute(
+            "SELECT id,project_id,kind,base_version,status,questions,partial FROM studio_jobs "
+            "WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
+            (project_id,),
+        ).fetchone()
+        # One Markdown destination is shared by all projects in this deployment.
+        c.execute("SELECT pg_advisory_xact_lock(247318)")
+        path = settings().question_feedback_dir / question_feedback.FILENAME
+        try:
+            document = question_feedback.read_feedback(path)
+            if question_feedback.case_heading(proposal_id) in document.splitlines():
+                return {"status": "saved"}
+            if not question_feedback.is_first_draft(c, proposal, job):
+                raise HTTPException(409, "첫 기획 초안에 대한 평가만 제출할 수 있습니다.")
+            questions = question_feedback.question_cards(c, job)
+            if (questions and "no_question" in inp.reasons) or (
+                not questions and set(inp.reasons) - {"no_question", "other"}
+            ):
+                raise HTTPException(422, "실제로 표시된 추가 질문에 맞는 사유를 선택해 주세요.")
+            prompts = c.execute(
+                "SELECT content FROM studio_messages WHERE project_id=%s AND role='user' ORDER BY id",
+                (project_id,),
+            ).fetchall()
+            question_feedback.write_feedback(path, document, proposal_id, inp, [row["content"] for row in prompts], questions)
+        except (OSError, UnicodeError) as exc:
+            raise HTTPException(503, "평가를 저장하지 못했습니다. 다시 시도해 주세요.") from exc
+    return {"status": "saved"}
 
 
 @app.post("/api/projects/{project_id}/proposals/{proposal_id}/{decision}")

@@ -18,6 +18,7 @@ services:
       AUTO_MIGRATE: "false"
       MIGRATION_DATABASE_URL: ""
       SOURCE_DATABASE_URL: ""
+      QUESTION_FEEDBACK_DIR: /var/lib/hplanit/feedback
   worker:
     <<: *supabase-backend
     environment:

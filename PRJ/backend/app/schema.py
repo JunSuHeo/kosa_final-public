@@ -228,7 +228,13 @@ class DiscussionV1(StrictModel):
 
 
 class Discussion(DiscussionV1):
-    questions: list[Question] = Field(max_length=1)
+    questions: list[Question] = Field(max_length=2)
+
+    @model_validator(mode="after")
+    def unique_keys(self):
+        if len({question.key for question in self.questions}) != len(self.questions):
+            raise ValueError("질문 key가 중복되었습니다.")
+        return self
 
 
 class Issue(StrictModel):

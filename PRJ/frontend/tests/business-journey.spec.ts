@@ -53,6 +53,93 @@ test("현재 확인 질문을 한 번 표시하고 직접 답변 초안을 보�
   await expect.poll(async () => (await readBundle(page, id)).messages.some((m: { role: string; content: string }) => m.role === "user" && m.content.includes("답변: 아직 미정이에요"))).toBe(true);
 });
 
+test("확인 질문이 두 개면 답변을 하나의 업무 대화로 보낸다", async ({ page }) => {
+  const id = await begin(page);
+  const current = await readBundle(page, id);
+  const question = { key: "approval_deadline", title: "승인 기한은 어떻게 정하나요?", options: ["당일", "다음 영업일"] };
+  const first = current.job.partial.discussion.questions[0];
+  current.job.partial.discussion.questions.push(question);
+  current.messages.at(-1).content += `\n\n${question.title}\n${question.options.join(" / ")}`;
+  const projectDetail = `**/api/projects/${id}`;
+  await page.route(projectDetail, (route) => route.fulfill({ json: current }));
+  await page.reload();
+  const cards = page.getByLabel("업무 확인 질문");
+  await expect(cards).toHaveCount(2);
+  const submit = page.getByRole("button", { name: "답변 보내기", exact: true });
+  await cards.first().getByRole("button", { name: first.options[0], exact: true }).click();
+  await expect(submit).toBeDisabled();
+  await page.reload();
+  await expect(cards.first().getByRole("button", { name: first.options[0], exact: true })).toHaveAttribute("aria-pressed", "true");
+  await cards.last().getByRole("button", { name: "당일", exact: true }).click();
+  await page.unroute(projectDetail);
+  await submit.click();
+  const sent = `${first.title}\n답변: ${first.options[0]}\n\n${question.title}\n답변: 당일`;
+  await expect.poll(async () => (await readBundle(page, id)).messages.filter((message: { role: string; content: string }) =>
+    message.role === "user" && message.content === sent).length).toBe(1);
+});
+
+test("첫 초안의 질문 평가에서 여러 사유를 고르고 저장 실패 후 다시 보낼 수 있다", async ({ page }) => {
+  const id = await begin(page);
+  const survey = page.getByRole("form", { name: "추가 질문의 개수와 내용이 적절했나요?" });
+  await expect(survey).toHaveCount(0);
+  await draft(page);
+  await expect(survey).toBeVisible();
+
+  await survey.getByLabel("개선이 필요해요").check();
+  await survey.getByLabel("질문이 너무 많았어요").check();
+  await survey.getByLabel("질문이 기획과 맞지 않았어요").check();
+  await survey.getByLabel("기타", { exact: true }).check();
+  const send = survey.getByRole("button", { name: "평가 보내기" });
+  await expect(send).toBeDisabled();
+  await survey.getByLabel("기타 사유").fill("이미 설명한 업무 흐름을 다시 확인했어요.");
+
+  const url = "**/proposals/*/question-feedback";
+  await page.route(url, (route) => route.fulfill({ status: 503, json: { detail: "평가를 저장하지 못했습니다." } }), { times: 1 });
+  await send.click();
+  await expect(survey.getByRole("alert")).toHaveText("평가를 저장하지 못했습니다.");
+  await expect(survey.getByLabel("기타 사유")).toHaveValue("이미 설명한 업무 흐름을 다시 확인했어요.");
+  await expect(survey.getByLabel("질문이 너무 많았어요")).toBeChecked();
+  const submitted = page.waitForResponse((response) => response.url().endsWith("/question-feedback"));
+  await send.click();
+  const response = await submitted;
+  expect(response.ok()).toBeTruthy();
+  expect(response.request().postDataJSON()).toEqual({
+    result: "inappropriate",
+    reasons: ["too_many", "irrelevant", "other"],
+    other: "이미 설명한 업무 흐름을 다시 확인했어요.",
+  });
+  await expect(survey).toHaveCount(0);
+  const current = await readBundle(page, id);
+  expect(current.messages.some((message: { content: string }) => message.content.includes("이미 설명한 업무 흐름"))).toBe(false);
+  await confirm(page);
+  await expect(survey).toHaveCount(0);
+});
+
+test("질문이 없는 초안의 평가를 건너뛰면 제출하거나 다시 표시하지 않는다", async ({ page }) => {
+  const id = await begin(page);
+  await page.route(`**/api/projects/${id}`, async (route) => {
+    const response = await route.fetch();
+    const current = await response.json();
+    if (current.question_feedback) current.question_feedback.question_count = 0;
+    await route.fulfill({ response, json: current });
+  });
+  let submissions = 0;
+  await page.route("**/proposals/*/question-feedback", (route) => {
+    submissions += 1;
+    return route.continue();
+  });
+  await draft(page);
+  const survey = page.getByRole("form", { name: "추가 질문 없이 초안을 만든 것이 적절했나요?" });
+  await survey.getByLabel("개선이 필요해요").check();
+  await expect(survey.getByLabel("질문이 필요했는데 없었어요")).toBeVisible();
+  await expect(survey.getByLabel("질문이 너무 많았어요")).toHaveCount(0);
+  await survey.getByRole("button", { name: "건너뛰기" }).click();
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "기획 내용" })).toBeVisible();
+  await expect(survey).toHaveCount(0);
+  expect(submissions).toBe(0);
+});
+
 test("모바일에서 입력·초안 생성이 화면 안에 있고 수정안은 이전과 이번 업무 내용을 보여준다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const id = await begin(page);

@@ -73,8 +73,11 @@ cd .. && make up
 | `GITHUB_USER_TOKENS`, `GITHUB_LOCAL_TOKEN` | 서버 전용. H‑PlanIT 계정 ID별 매핑 / local 검증용 |
 | `LOCAL_SCREEN_PREVIEWS` | local HTTP 미리보기 매핑, config.py 제약 확인 |
 | `STUDIO_COMPOSE_PROJECT`, `STUDIO_DB_PORT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT` | Compose 프로젝트·포트 격리 |
+| `QUESTION_FEEDBACK_DIR` | API와 worker가 쓰는 질문 평가 디렉터리. Compose는 `/var/lib/hplanit/feedback`, `PRJ/backend/`에서 직접 실행할 때의 기본값은 `../.research/question-feedback` |
 
 API와 worker는 같은 `.env`와 주요 environment를 사용한다. 프런트엔드 `VITE_*`에는 서버 키·JWT/DB 비밀·GitHub 토큰을 넣지 않는다. 환경변수를 펼치는 `docker compose config` 등의 출력을 기록에 복사하지 않는다.
+
+Compose는 `studio-question-feedback` 영속 볼륨을 API에는 읽기·쓰기, worker에는 읽기 전용으로 마운트한다. 첫 정상 제출에 `question-feedback.md`가 생성된다. 재시작하거나 컨테이너를 다시 만들어도 같은 볼륨의 기록을 사용한다. API와 worker는 동일한 PostgreSQL과 볼륨을 공유한다. 평가 파일에는 업무 입력이 포함되므로 볼륨에 접근할 수 있는 운영자만 취급한다.
 
 외부 DB 실행은 [Supabase PostgreSQL 연결](../README.md#supabase-postgresql-연결)을 따른다. Supabase 구성은 Compose의 `!reset`을 지원하는 Docker Compose를 사용한다. DB 비밀번호가 들어간 `.env.supabase`는 Git과 Docker 빌드 컨텍스트에서 제외하고 API·worker의 실행 환경으로만 전달한다.
 
