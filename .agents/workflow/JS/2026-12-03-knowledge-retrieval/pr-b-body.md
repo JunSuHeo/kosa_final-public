@@ -19,18 +19,17 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 
 ## 유료 측정 (live, JS 사전 승인, 메인 세션 실행)
 
-1. jpetstore(20회): baseline·pack 모두 통과율 0. 원인은 측정 장치 — jpetstore 컨트롤러가 모두 화면 이름을 반환해 `routes.v1`이 API 경로로 추출하지 않는다(확인기 설계대로). 무효 측정으로 기록하고 모델 호출 전 preflight를 추가했다. 토큰 330,967.
-2. realworld(gothinkster/spring-boot-realworld-example-app @ ee17e31, MIT, MyBatis, 추출 경로 19개), 5 기획 × 2 조건 × 2 반복 = 20회, `openai`/`gpt-6-luna`, `api_spec.v1`:
+realworld(gothinkster/spring-boot-realworld-example-app @ ee17e31, MIT, MyBatis, 추출 경로 19개), 5 기획 × 2 조건 × 2 반복 = 20회, `openai`/`gpt-6-luna`, `api_spec.v1`. **현재 결과는 e916013 검색기 재측정(v2)**이다([logs/pr3-live-realworld-v2-2026-12-04.json](logs/pr3-live-realworld-v2-2026-12-04.json)).
 
 | 조건 | 통과율(주 지표) | 기대 경로 재현(보조) | create(보조) | 실패 | 토큰 |
 | --- | --- | --- | --- | --- | --- |
-| baseline | 14/14 = 1.000 | 14/36 = 0.389 | 14 | 2 | 137,524 |
-| pack | 22/22 = 1.000 | 22/36 = 0.611 | 4 | 2 | 181,720 (+32%) |
+| baseline | 8/8 = 1.000 | 8/36 = 0.222 | 13 | 2 | 133,562 |
+| pack | 26/26 = 1.000 | 26/36 = 0.722 | 3 | 2 | 184,062 (+38%) |
 
-- **판정 기준 사후 변경:** 사전 병합 기준은 "route 검증 통과율 상승"이었으나 두 조건 모두 1.0 천장이라 판별할 수 없었다. JS 결정(Q37)으로 측정 전에 등록한 보조 지표(기대 경로 재현 +0.222, 불필요한 create 14 → 4)로 채택했다. 표본이 작고(5 케이스 × 2 반복) 통계 검정은 하지 않았다.
-- 전체 토큰 650,211(두 측정 합계). 금액은 단가 미확인으로 산출하지 않았다.
-- 측정은 515d9b5 rebase 전 검색기(`source_knowledge.search`: 청크 상위 8개, 커밋 문서 경로 포함, 트랜잭션 안 임베딩)로 했다. 지금 검색기는 파일별 최고 청크·규칙 파일 제외로 후보가 달라질 수 있으며 재측정하지 않았다.
-- 현재 검색기 dry-run(Q45, 유료 호출 없음)에서 측정 당시 묶음과의 파일 겹침률은 전체 0.694(Jaccard 0.576), 기본 근거는 0.958였다. 0.9에 못 미쳐 위 결과를 현재 검색기 결과로 볼 수 없고, 유료 재측정(20회) 결과로 바꿀 예정이다([logs/q45-pack-overlap-2026-12-04.json](logs/q45-pack-overlap-2026-12-04.json)).
+- 실패 4건은 모두 `ApiSpecError` "cites evidence that is not in the fixed excerpts"(모델이 입력에 없는 근거 ID 인용, Q38 후속 과제): pack — article-draft 2회차 `api-update-article`, account-settings 2회차 `api-current-user`; baseline — tag-explore 1·2회차 `api-favorite-article`·`api-unfavorite-article`.
+- 판정 기준: 주 지표(통과율)는 두 조건 모두 1.0 천장이라 판별할 수 없어, 측정 전에 등록한 보조 지표로 채택했다(JS 결정 Q37, 사전 기준의 사후 변경). v2에서도 같은 방향(기대 경로 재현 +0.500, create 13 → 3)이다. 표본이 작고 통계 검정은 하지 않았다.
+- 이전 측정(기록): jpetstore 20회는 확인 가능한 API 경로가 없어 무효(토큰 330,967, preflight 추가). realworld v1(rebase 전 검색기)은 baseline 0.389 → pack 0.611, create 14 → 4, 토큰 137,524/181,720. Q45 dry-run에서 v1 묶음과 현재 검색기 묶음의 파일 겹침률이 0.694라 v2로 다시 측정했다.
+- 토큰 합계: jpetstore 330,967 + v1 319,244 + v2 317,624 = 967,835. 금액은 단가 미확인으로 산출하지 않았다.
 
 ## 검증 (2026-12-04, 515d9b5 위 rebase·리뷰 반영 후)
 

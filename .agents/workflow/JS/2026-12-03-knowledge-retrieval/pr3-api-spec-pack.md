@@ -291,3 +291,17 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 
 - `none` 선택 근거: 기존 값은 모두 "검색을 했고 그 경로로 찾았다"는 뜻이라 기능이 없어 검색하지 않은 상태와 맞는 값이 없다. `keyword`는 인덱스가 없는 환경의 키워드 검색과 구분되지 않는다. 그래서 새 값 `none`을 공개 계약(`docs/spec/README.md`), 프론트 타입·문구("검색 안 함(기능 없음)"), `rules/backend.md`에 반영했다.
 - 검증: 표준 452 passed·4 skipped, opt-in(+transfer) 110 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과, E2E(mock) 120 passed. 유료 호출 없음.
+
+## realworld 재측정 v2 (e916013, 메인 세션, 2026-12-04)
+
+- 결과 원본: `PRJ/.research/knowledge-retrieval/raw/pr3-live-realworld-v2-2026-12-04.json`(Git 제외), 요약: [logs/pr3-live-realworld-v2-2026-12-04.json](logs/pr3-live-realworld-v2-2026-12-04.json). 기본 근거 `hybrid`, 묶음 `vector_graph`(케이스마다 20개, 8~9개 파일), 인덱스 모델 embeddinggemma.
+
+| 조건 | 실행 | 실패 | reuse·modify | 통과율 | 기대 경로 재현 | create | 입력/출력/합계 토큰 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline | 10 | 2 | 8 | 1.000 | 8/36 = 0.222 | 13 | 117,558 / 16,004 / 133,562 |
+| pack | 10 | 2 | 26 | 1.000 | 26/36 = 0.722 | 3 | 161,906 / 22,156 / 184,062 |
+
+- 실패 4건(`error_detail`): 모두 `ApiSpecError` "<endpoint> cites evidence that is not in the fixed excerpts" — 근거 ID 환각(Q38).
+  - pack: article-draft 2회차 `api-update-article`, account-settings 2회차 `api-current-user`
+  - baseline: tag-explore 1회차 `api-favorite-article`, 2회차 `api-unfavorite-article`
+- v1 대비: 통과율은 여전히 두 조건 모두 1.0 천장. 보조 지표 차이는 커졌다(기대 경로 재현 차 +0.222 → +0.500, create 14→4 → 13→3). baseline의 reuse·modify가 14 → 8로 줄어 baseline 자체의 변동도 크다(모델 표본 변동, 기본 근거가 PR-A 변경으로 약간 달라짐).
