@@ -106,9 +106,14 @@ def test_stored_pack_is_reused_immutable_and_checked(client, repos, monkeypatch,
     assert rows(pid)[0]["status"] == "failed" and "코드 기준" in rows(pid)[0]["error"]
 
 
-def test_flag_off_keeps_the_previous_result(client, repos):
+def test_pack_is_on_by_default():
+    from app.config import Settings
+    assert Settings().api_spec_evidence_pack is True
+
+
+def test_flag_off_keeps_the_previous_result(client, repos, monkeypatch):
+    monkeypatch.setattr(settings(), "api_spec_evidence_pack", False)
     pid, _ = approved_with_routes(client, repos)
-    assert settings().api_spec_evidence_pack is False
     api_specs.process_api_spec(pid, 1)
     row = rows(pid)[0]
     assert row["status"] == "completed" and row["evidence_pack"] is None and set(row["result"]) == {"spec", "verification"}

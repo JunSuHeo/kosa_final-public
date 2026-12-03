@@ -186,3 +186,34 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 
 - 예상 호출: 5 케이스 × 2 조건 × 2 반복 = **20회**. 다른 유료 호출 없음.
 - 격리 DB 컨테이너 `studio-apispec-pack-eval-db-1`(127.0.0.1:54351, tmpfs)에 realworld 분석·인덱스가 있어 다시 분석하지 않는다. 내려가 있으면 같은 명령이 다시 분석한다(Compose up 필요).
+
+## realworld 유료 측정 결과 (메인 세션 실행, 2026-12-03)
+
+- 결과: [logs/pr3-live-realworld-2026-12-03.json](logs/pr3-live-realworld-2026-12-03.json). 호출 20회(5 × 2 × 2), `openai`/`gpt-6-luna`, `api_spec.v1`. 첫 시도는 `--cases` 상대 경로가 스크립트의 작업 디렉터리 변경 뒤 해석돼 모델 호출 전에 FileNotFound로 끝났고(호출 0), 절대 경로로 다시 실행했다.
+
+| 조건 | 실행 | 실패 | reuse+modify | confirmed | **통과율(주)** | 기대 경로(보조) | create(보조) | 입력 토큰 | 출력 토큰 | 합계 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline | 10 | 2 | 14 | 14 | 1.000 | 14/36 = 0.389 | 14 | 117,920 | 19,604 | 137,524 |
+| pack | 10 | 2 | 22 | 22 | 1.000 | 22/36 = 0.611 | 4 | 161,050 | 20,670 | 181,720 |
+
+- 토큰 합계 baseline 137,524 → pack 181,720(+32%). 두 측정 합계(jpetstore 330,967 + realworld 319,244) 650,211 토큰. 금액은 단가를 확인하지 않아 산출하지 않았다.
+- 실패 4건(조건별 2건)은 모두 `ApiSpecError` "<endpoint> cites evidence that is not in the fixed excerpts" — 모델이 입력에 없는 근거 ID를 인용(follow-feed 3건, account-settings 1건).
+- **판정 (JS 결정 Q37): 주 지표(route 검증 통과율)는 두 조건 모두 1.0으로 천장이라 판별할 수 없다. 측정 전에 등록한 보조 지표(기대 경로 재현 0.389 → 0.611, 기존 경로를 새로 만드는 create 14 → 4)로 PR3을 채택한다. 이는 사전 병합 기준("통과율 상승")에서 사후에 판정 기준을 바꾼 것이다.** 표본(5 케이스 × 2 반복)이 작고 통계 검정은 하지 않았다.
+- 조치: `API_SPEC_EVIDENCE_PACK` 기본값 true(`config.py`, `.env.example`, `rules/infra.md`, `rules/backend.md`). 묶음이 켜진 기본 상태에서 개발자 응답 결과에 `retrieval`이 붙으므로 `test_api_specs.py`의 공개 결과 키 검사를 갱신했고, 기본값 테스트와 플래그 off 테스트(monkeypatch)를 분리했다.
+- 하네스 수정: `parse_args`가 `--cases`·`--llm-env`·`--out`을 호출 위치 기준 절대 경로로 바꾼다(회귀 테스트 `test_relative_paths_resolve_against_the_callers_directory`).
+
+### 후속 작업 (JS 결정 Q38, 이번 PR 범위 밖, 기록만)
+
+- 근거 ID 환각으로 명세 전체가 실패한다(측정 20회 중 4회). 후보: (1) 없는 근거를 인용한 endpoint의 근거를 비우고 경로 미확인으로 처리, (2) 해당 endpoint만 부분 재요청. 서버 검증 완화 여부와 AGENTS.md의 "근거 ID/원문 일치 서버 검증" 계약과의 관계를 함께 정해야 한다.
+
+### 최종 검증 (기본값 true)
+
+| 실행 위치 | 명령 | 결과 |
+| --- | --- | --- |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 429 passed, 3 skipped(opt-in) |
+| PRJ/backend | opt-in(`studio-apispec-pack-optin`, 127.0.0.1:54352) `pytest tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 83 passed |
+| PRJ/backend | `check_contracts.py` | 4 contracts, 4 examples 통과 |
+| PRJ/backend | `pytest ../scripts/tests -q` | 18 passed |
+| PRJ/frontend | `npm run build` | 통과 |
+
+- 측정 DB(`studio-apispec-pack-eval`)와 테스트 Compose 프로젝트를 정리했다.

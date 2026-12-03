@@ -1,0 +1,1460 @@
+{
+  "generated_at": "2026-12-03T13:58:32+00:00",
+  "repo": {
+    "id": "realworld",
+    "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a",
+    "analysis_version": "git-text.v1.knowledge-v4",
+    "files_analyzed": 109
+  },
+  "model": {
+    "provider": "openai",
+    "model": "gpt-6-luna",
+    "prompt_version": "api_spec.v1"
+  },
+  "repeats": 2,
+  "inputs": {
+    "article-draft": {
+      "base": 40,
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "base_paths": [
+        "README.md",
+        "build.gradle",
+        "src/main/java/io/spring/api/ArticleApi.java",
+        "src/main/java/io/spring/application/Node.java",
+        "src/main/java/io/spring/application/article/ArticleCommandService.java",
+        "src/main/java/io/spring/application/article/DuplicatedArticleConstraint.java",
+        "src/main/java/io/spring/application/article/NewArticleParam.java",
+        "src/main/java/io/spring/core/article/Article.java",
+        "src/main/java/io/spring/core/article/ArticleRepository.java",
+        "src/main/java/io/spring/core/article/Tag.java",
+        "src/main/java/io/spring/core/comment/CommentRepository.java",
+        "src/main/java/io/spring/core/favorite/ArticleFavoriteRepository.java",
+        "src/main/java/io/spring/core/service/AuthorizationService.java",
+        "src/main/java/io/spring/graphql/ArticleMutation.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/ArticleMapper.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/CommentMapper.java",
+        "src/main/java/io/spring/infrastructure/repository/MyBatisArticleFavoriteRepository.java",
+        "src/main/java/io/spring/infrastructure/repository/MyBatisArticleRepository.java",
+        "src/main/java/io/spring/infrastructure/repository/MyBatisCommentRepository.java",
+        "src/main/resources/mapper/ArticleMapper.xml"
+      ],
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 13642,
+      "pack_paths": [
+        "src/main/java/io/spring/api/ArticleApi.java",
+        "src/main/java/io/spring/api/ArticlesApi.java",
+        "src/main/java/io/spring/api/exception/NoAuthorizationException.java",
+        "src/main/java/io/spring/application/article/UpdateArticleParam.java",
+        "src/main/java/io/spring/core/article/Article.java",
+        "src/main/java/io/spring/core/favorite/ArticleFavorite.java",
+        "src/main/java/io/spring/core/user/User.java",
+        "src/main/java/io/spring/graphql/ArticleMutation.java",
+        "src/main/java/io/spring/graphql/exception/AuthenticationException.java",
+        "src/main/resources/mapper/CommentMapper.xml"
+      ]
+    },
+    "comment-moderation": {
+      "base": 40,
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "base_paths": [
+        "README.md",
+        "build.gradle",
+        "src/main/java/io/spring/api/CommentsApi.java",
+        "src/main/java/io/spring/api/exception/CustomizeExceptionHandler.java",
+        "src/main/java/io/spring/application/CommentQueryService.java",
+        "src/main/java/io/spring/application/user/UserService.java",
+        "src/main/java/io/spring/core/comment/Comment.java",
+        "src/main/java/io/spring/core/comment/CommentRepository.java",
+        "src/main/java/io/spring/core/service/AuthorizationService.java",
+        "src/main/java/io/spring/graphql/ArticleDatafetcher.java",
+        "src/main/java/io/spring/graphql/ArticleMutation.java",
+        "src/main/java/io/spring/graphql/CommentDatafetcher.java",
+        "src/main/java/io/spring/graphql/CommentMutation.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/CommentMapper.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/CommentReadService.java",
+        "src/main/java/io/spring/infrastructure/repository/MyBatisCommentRepository.java",
+        "src/main/resources/mapper/CommentMapper.xml",
+        "src/main/resources/mapper/CommentReadService.xml"
+      ],
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 14705,
+      "pack_paths": [
+        "src/main/java/io/spring/api/ArticleApi.java",
+        "src/main/java/io/spring/api/CommentsApi.java",
+        "src/main/java/io/spring/api/CurrentUserApi.java",
+        "src/main/java/io/spring/api/UsersApi.java",
+        "src/main/java/io/spring/api/exception/NoAuthorizationException.java",
+        "src/main/java/io/spring/api/exception/ResourceNotFoundException.java",
+        "src/main/java/io/spring/core/article/Article.java",
+        "src/main/java/io/spring/core/user/User.java",
+        "src/main/java/io/spring/graphql/CommentMutation.java"
+      ]
+    },
+    "follow-feed": {
+      "base": 40,
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "base_paths": [
+        "README.md",
+        "build.gradle",
+        "src/main/java/io/spring/api/ArticlesApi.java",
+        "src/main/java/io/spring/api/ProfileApi.java",
+        "src/main/java/io/spring/api/TagsApi.java",
+        "src/main/java/io/spring/application/ArticleQueryService.java",
+        "src/main/java/io/spring/application/CommentQueryService.java",
+        "src/main/java/io/spring/application/ProfileQueryService.java",
+        "src/main/java/io/spring/core/user/User.java",
+        "src/main/java/io/spring/graphql/ArticleDatafetcher.java",
+        "src/main/java/io/spring/graphql/ProfileDatafetcher.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleFavoritesReadService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleReadService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/UserRelationshipQueryService.java",
+        "src/main/resources/mapper/ArticleMapper.xml",
+        "src/main/resources/mapper/ArticleReadService.xml",
+        "src/main/resources/mapper/UserRelationshipQueryService.xml"
+      ],
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 14035,
+      "pack_paths": [
+        "src/main/java/io/spring/Util.java",
+        "src/main/java/io/spring/api/ArticleApi.java",
+        "src/main/java/io/spring/api/ProfileApi.java",
+        "src/main/java/io/spring/api/exception/ResourceNotFoundException.java",
+        "src/main/java/io/spring/core/user/User.java",
+        "src/main/java/io/spring/graphql/ProfileDatafetcher.java",
+        "src/main/java/io/spring/graphql/RelationMutation.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/ArticleMapper.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/UserMapper.java",
+        "src/main/resources/mapper/ArticleFavoritesReadService.xml"
+      ]
+    },
+    "tag-explore": {
+      "base": 40,
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "base_paths": [
+        "README.md",
+        "build.gradle",
+        "src/main/java/io/spring/api/ArticleFavoriteApi.java",
+        "src/main/java/io/spring/api/ArticlesApi.java",
+        "src/main/java/io/spring/api/TagsApi.java",
+        "src/main/java/io/spring/application/ArticleQueryService.java",
+        "src/main/java/io/spring/application/TagsQueryService.java",
+        "src/main/java/io/spring/application/article/ArticleCommandService.java",
+        "src/main/java/io/spring/core/article/Tag.java",
+        "src/main/java/io/spring/core/favorite/ArticleFavoriteRepository.java",
+        "src/main/java/io/spring/graphql/ArticleDatafetcher.java",
+        "src/main/java/io/spring/graphql/ArticleMutation.java",
+        "src/main/java/io/spring/graphql/TagDatafetcher.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/ArticleFavoriteMapper.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/ArticleMapper.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleFavoritesReadService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleReadService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/TagReadService.java",
+        "src/main/resources/mapper/ArticleReadService.xml",
+        "src/main/resources/mapper/TagReadService.xml"
+      ],
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15973,
+      "pack_paths": [
+        "src/main/java/io/spring/api/ArticleApi.java",
+        "src/main/java/io/spring/api/ArticleFavoriteApi.java",
+        "src/main/java/io/spring/api/exception/NoAuthorizationException.java",
+        "src/main/java/io/spring/application/ArticleQueryService.java",
+        "src/main/java/io/spring/graphql/ArticleMutation.java",
+        "src/main/resources/mapper/ArticleFavoriteMapper.xml",
+        "src/main/resources/mapper/ArticleFavoritesReadService.xml",
+        "src/main/resources/mapper/ArticleMapper.xml",
+        "src/main/resources/mapper/ArticleReadService.xml",
+        "src/test/java/io/spring/api/ArticlesApiTest.java"
+      ]
+    },
+    "account-settings": {
+      "base": 40,
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "base_paths": [
+        "README.md",
+        "build.gradle",
+        "src/main/java/io/spring/api/CurrentUserApi.java",
+        "src/main/java/io/spring/api/UsersApi.java",
+        "src/main/java/io/spring/api/exception/InvalidAuthenticationException.java",
+        "src/main/java/io/spring/api/security/JwtTokenFilter.java",
+        "src/main/java/io/spring/api/security/WebSecurityConfig.java",
+        "src/main/java/io/spring/application/article/DuplicatedArticleConstraint.java",
+        "src/main/java/io/spring/application/article/DuplicatedArticleValidator.java",
+        "src/main/java/io/spring/application/user/DuplicatedEmailConstraint.java",
+        "src/main/java/io/spring/application/user/DuplicatedEmailValidator.java",
+        "src/main/java/io/spring/application/user/DuplicatedUsernameConstraint.java",
+        "src/main/java/io/spring/application/user/DuplicatedUsernameValidator.java",
+        "src/main/java/io/spring/application/user/RegisterParam.java",
+        "src/main/java/io/spring/application/user/UpdateUserCommand.java",
+        "src/main/java/io/spring/application/user/UpdateUserParam.java",
+        "src/main/java/io/spring/application/user/UserService.java",
+        "src/main/java/io/spring/core/service/JwtService.java",
+        "src/main/java/io/spring/core/user/User.java",
+        "src/main/java/io/spring/graphql/UserMutation.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/UserReadService.java"
+      ],
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15823,
+      "pack_paths": [
+        "src/main/java/io/spring/Util.java",
+        "src/main/java/io/spring/api/ArticleFavoriteApi.java",
+        "src/main/java/io/spring/api/CommentsApi.java",
+        "src/main/java/io/spring/api/CurrentUserApi.java",
+        "src/main/java/io/spring/api/UsersApi.java",
+        "src/main/java/io/spring/application/user/UserService.java",
+        "src/main/java/io/spring/core/user/User.java",
+        "src/main/java/io/spring/graphql/UserMutation.java",
+        "src/main/java/io/spring/graphql/exception/GraphQLCustomizeExceptionHandler.java",
+        "src/main/resources/mapper/UserReadService.xml"
+      ]
+    }
+  },
+  "runs": [
+    {
+      "case": "article-draft",
+      "condition": "baseline",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/drafts"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "GET",
+            "/articles/drafts"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "GET",
+            "/articles/drafts/{slug}"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "PUT",
+            "/articles/drafts/{slug}"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/drafts/{slug}/publish"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        }
+      ],
+      "tokens": {
+        "input_tokens": 11323,
+        "input_tokens_details": {
+          "cache_write_tokens": 10116,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 10116
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 2029,
+        "output_tokens_details": {
+          "reasoning_tokens": 173
+        },
+        "total_tokens": 13352
+      }
+    },
+    {
+      "case": "article-draft",
+      "condition": "baseline",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/drafts"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "GET",
+            "/articles/drafts"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "PUT",
+            "/articles/drafts/{slug}"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/drafts/{slug}/publish"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        }
+      ],
+      "tokens": {
+        "input_tokens": 11323,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 11320
+        },
+        "output_tokens": 1879,
+        "output_tokens_details": {
+          "reasoning_tokens": 245
+        },
+        "total_tokens": 13202
+      }
+    },
+    {
+      "case": "article-draft",
+      "condition": "pack",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/articles"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 2,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/java/io/spring/application/article/NewArticleParam.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "GET",
+            "/articles/drafts"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "modify",
+          "route": [
+            "PUT",
+            "/articles/{slug}"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 3,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleApi.java",
+            "src/main/java/io/spring/application/article/UpdateArticleParam.java",
+            "src/main/java/io/spring/core/article/Article.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 15428,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 15425
+        },
+        "output_tokens": 2093,
+        "output_tokens_details": {
+          "reasoning_tokens": 217
+        },
+        "total_tokens": 17521
+      }
+    },
+    {
+      "case": "article-draft",
+      "condition": "pack",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/articles"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/java/io/spring/application/article/NewArticleParam.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "GET",
+            "/articles/drafts"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "modify",
+          "route": [
+            "PUT",
+            "/articles/{slug}"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleApi.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 15428,
+        "input_tokens_details": {
+          "cache_write_tokens": 14221,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 14221
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 2161,
+        "output_tokens_details": {
+          "reasoning_tokens": 212
+        },
+        "total_tokens": 17589
+      }
+    },
+    {
+      "case": "comment-moderation",
+      "condition": "baseline",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/comments/{id}"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments/{id}/reports"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        }
+      ],
+      "tokens": {
+        "input_tokens": 12139,
+        "input_tokens_details": {
+          "cache_write_tokens": 10932,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 10932
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 1443,
+        "output_tokens_details": {
+          "reasoning_tokens": 218
+        },
+        "total_tokens": 13582
+      }
+    },
+    {
+      "case": "comment-moderation",
+      "condition": "baseline",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/comments/{id}"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments/{id}/reports"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        }
+      ],
+      "tokens": {
+        "input_tokens": 12139,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 12136
+        },
+        "output_tokens": 1845,
+        "output_tokens_details": {
+          "reasoning_tokens": 174
+        },
+        "total_tokens": 13984
+      }
+    },
+    {
+      "case": "comment-moderation",
+      "condition": "pack",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/articles/{slug}/comments"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/comments/{id}"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 2,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments/{id}/reports"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        }
+      ],
+      "tokens": {
+        "input_tokens": 16372,
+        "input_tokens_details": {
+          "cache_write_tokens": 15165,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 15165
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 1809,
+        "output_tokens_details": {
+          "reasoning_tokens": 116
+        },
+        "total_tokens": 18181
+      }
+    },
+    {
+      "case": "comment-moderation",
+      "condition": "pack",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java",
+            "src/main/java/io/spring/api/exception/CustomizeExceptionHandler.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/articles/{slug}/comments"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/comments/{id}"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 2,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CommentsApi.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "POST",
+            "/articles/{slug}/comments/{id}/reports"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        }
+      ],
+      "tokens": {
+        "input_tokens": 16372,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 16369
+        },
+        "output_tokens": 2666,
+        "output_tokens_details": {
+          "reasoning_tokens": 124
+        },
+        "total_tokens": 19038
+      }
+    },
+    {
+      "case": "follow-feed",
+      "condition": "baseline",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/profiles/{username}"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ProfileApi.java",
+            "src/main/java/io/spring/application/ProfileQueryService.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "POST",
+            "/profiles/{username}/follow"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ProfileApi.java"
+          ]
+        },
+        {
+          "action": "create",
+          "route": [
+            "DELETE",
+            "/profiles/{username}/follow"
+          ],
+          "status": null,
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": []
+        },
+        {
+          "action": "modify",
+          "route": [
+            "GET",
+            "/articles/feed"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/java/io/spring/application/ArticleQueryService.java",
+            "src/main/resources/mapper/ArticleReadService.xml"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 12296,
+        "input_tokens_details": {
+          "cache_write_tokens": 11089,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 11089
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 2896,
+        "output_tokens_details": {
+          "reasoning_tokens": 286
+        },
+        "total_tokens": 15192
+      }
+    },
+    {
+      "case": "follow-feed",
+      "condition": "baseline",
+      "repeat": 1,
+      "error": "ApiSpecError",
+      "decision": "changes",
+      "endpoints": [],
+      "error_detail": "api-feed-tag-filter cites evidence that is not in the fixed excerpts",
+      "tokens": {
+        "input_tokens": 12296,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 12293
+        },
+        "output_tokens": 2306,
+        "output_tokens_details": {
+          "reasoning_tokens": 178
+        },
+        "total_tokens": 14602
+      }
+    },
+    {
+      "case": "follow-feed",
+      "condition": "pack",
+      "repeat": 0,
+      "error": "ApiSpecError",
+      "decision": "changes",
+      "endpoints": [],
+      "error_detail": "api-user-feed cites evidence that is not in the fixed excerpts",
+      "tokens": {
+        "input_tokens": 16450,
+        "input_tokens_details": {
+          "cache_write_tokens": 15243,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 15243
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 2217,
+        "output_tokens_details": {
+          "reasoning_tokens": 112
+        },
+        "total_tokens": 18667
+      }
+    },
+    {
+      "case": "follow-feed",
+      "condition": "pack",
+      "repeat": 1,
+      "error": "ApiSpecError",
+      "decision": "changes",
+      "endpoints": [],
+      "error_detail": "api-feed-tag-filter cites evidence that is not in the fixed excerpts",
+      "tokens": {
+        "input_tokens": 16450,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 16447
+        },
+        "output_tokens": 2683,
+        "output_tokens_details": {
+          "reasoning_tokens": 141
+        },
+        "total_tokens": 19133
+      }
+    },
+    {
+      "case": "tag-explore",
+      "condition": "baseline",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "GET",
+            "/tags"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/TagsApi.java",
+            "src/main/resources/mapper/TagReadService.xml"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/articles"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/resources/mapper/ArticleReadService.xml"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "POST",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 11769,
+        "input_tokens_details": {
+          "cache_write_tokens": 10562,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 10562
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 2116,
+        "output_tokens_details": {
+          "reasoning_tokens": 180
+        },
+        "total_tokens": 13885
+      }
+    },
+    {
+      "case": "tag-explore",
+      "condition": "baseline",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "GET",
+            "/tags"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/TagsApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/articles"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/resources/mapper/ArticleReadService.xml"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "POST",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 11769,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 11766
+        },
+        "output_tokens": 1853,
+        "output_tokens_details": {
+          "reasoning_tokens": 243
+        },
+        "total_tokens": 13622
+      }
+    },
+    {
+      "case": "tag-explore",
+      "condition": "pack",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "GET",
+            "/tags"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/TagsApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/articles"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/resources/mapper/ArticleReadService.xml"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "POST",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 16422,
+        "input_tokens_details": {
+          "cache_write_tokens": 15215,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 15215
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 1990,
+        "output_tokens_details": {
+          "reasoning_tokens": 184
+        },
+        "total_tokens": 18412
+      }
+    },
+    {
+      "case": "tag-explore",
+      "condition": "pack",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "GET",
+            "/tags"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/TagsApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/articles"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticlesApi.java",
+            "src/main/resources/mapper/ArticleReadService.xml"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "POST",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        },
+        {
+          "action": "reuse",
+          "route": [
+            "DELETE",
+            "/articles/{slug}/favorite"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 16422,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 16419
+        },
+        "output_tokens": 1910,
+        "output_tokens_details": {
+          "reasoning_tokens": 167
+        },
+        "total_tokens": 18332
+      }
+    },
+    {
+      "case": "account-settings",
+      "condition": "baseline",
+      "repeat": 0,
+      "error": "ApiSpecError",
+      "decision": "changes",
+      "endpoints": [],
+      "error_detail": "api-update-current-user cites evidence that is not in the fixed excerpts",
+      "tokens": {
+        "input_tokens": 11433,
+        "input_tokens_details": {
+          "cache_write_tokens": 10226,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 10226
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 2175,
+        "output_tokens_details": {
+          "reasoning_tokens": 263
+        },
+        "total_tokens": 13608
+      }
+    },
+    {
+      "case": "account-settings",
+      "condition": "baseline",
+      "repeat": 1,
+      "error": null,
+      "decision": "undetermined",
+      "endpoints": [
+        {
+          "action": "reuse",
+          "route": [
+            "GET",
+            "/user"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 0,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CurrentUserApi.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 11433,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 11430
+        },
+        "output_tokens": 1062,
+        "output_tokens_details": {
+          "reasoning_tokens": 398
+        },
+        "total_tokens": 12495
+      }
+    },
+    {
+      "case": "account-settings",
+      "condition": "pack",
+      "repeat": 0,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/users"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/UsersApi.java",
+            "src/main/java/io/spring/application/user/RegisterParam.java"
+          ]
+        },
+        {
+          "action": "modify",
+          "route": [
+            "PUT",
+            "/user"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CurrentUserApi.java",
+            "src/main/java/io/spring/api/security/WebSecurityConfig.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 15853,
+        "input_tokens_details": {
+          "cache_write_tokens": 14646,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 14646
+          },
+          "cached_tokens": 1204
+        },
+        "output_tokens": 1637,
+        "output_tokens_details": {
+          "reasoning_tokens": 187
+        },
+        "total_tokens": 17490
+      }
+    },
+    {
+      "case": "account-settings",
+      "condition": "pack",
+      "repeat": 1,
+      "error": null,
+      "decision": "changes",
+      "endpoints": [
+        {
+          "action": "modify",
+          "route": [
+            "POST",
+            "/users"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/UsersApi.java",
+            "src/main/java/io/spring/application/user/RegisterParam.java"
+          ]
+        },
+        {
+          "action": "modify",
+          "route": [
+            "PUT",
+            "/user"
+          ],
+          "status": "confirmed",
+          "reason": null,
+          "cited_pack": 1,
+          "cited_paths": [
+            "src/main/java/io/spring/api/CurrentUserApi.java",
+            "src/main/java/io/spring/application/user/UpdateUserParam.java"
+          ]
+        }
+      ],
+      "tokens": {
+        "input_tokens": 15853,
+        "input_tokens_details": {
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          },
+          "cached_tokens": 15850
+        },
+        "output_tokens": 1504,
+        "output_tokens_details": {
+          "reasoning_tokens": 93
+        },
+        "total_tokens": 17357
+      }
+    }
+  ],
+  "summary": {
+    "baseline": {
+      "runs": 10,
+      "failed_runs": 2,
+      "reuse_modify": 14,
+      "confirmed": 14,
+      "pass_rate": 1.0,
+      "expected_found": 14,
+      "expected_total": 36,
+      "expected_recall": 0.3889,
+      "create": 14,
+      "reasons": {},
+      "decisions": {
+        "changes": 9,
+        "none": 0,
+        "undetermined": 1,
+        "null": 0
+      },
+      "tokens": {
+        "input_tokens": 117920,
+        "output_tokens": 19604,
+        "total_tokens": 137524
+      }
+    },
+    "pack": {
+      "runs": 10,
+      "failed_runs": 2,
+      "reuse_modify": 22,
+      "confirmed": 22,
+      "pass_rate": 1.0,
+      "expected_found": 22,
+      "expected_total": 36,
+      "expected_recall": 0.6111,
+      "create": 4,
+      "reasons": {},
+      "decisions": {
+        "changes": 10,
+        "none": 0,
+        "undetermined": 0,
+        "null": 0
+      },
+      "tokens": {
+        "input_tokens": 161050,
+        "output_tokens": 20670,
+        "total_tokens": 181720
+      }
+    }
+  }
+}

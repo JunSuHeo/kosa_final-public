@@ -192,23 +192,29 @@ def run(args):
     print("result:", path)
 
 
-def main():
+def parse_args(argv=None):
+    # run() changes the working directory, so every path argument is resolved against the caller's cwd here.
+    absolute = lambda p: Path(p).resolve()  # noqa: E731
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--database-url", required=True)
     parser.add_argument("--repos-root", type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--graphify", type=lambda p: Path(p).absolute(), required=True)
     parser.add_argument("--embedding-url", default="http://127.0.0.1:11434")
     parser.add_argument("--embedding-model", default="embeddinggemma")
-    parser.add_argument("--llm-env", type=Path)
-    parser.add_argument("--cases", type=Path, default=CASES)
+    parser.add_argument("--llm-env", type=absolute)
+    parser.add_argument("--cases", type=absolute, default=CASES)
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--dry-run", action="store_true", help="build base evidence and packs only; no model calls")
-    parser.add_argument("--out", type=Path, default=OUT)
-    args = parser.parse_args()
+    parser.add_argument("--out", type=absolute, default=OUT)
+    args = parser.parse_args(argv)
     if not args.dry_run and not args.llm_env:
         parser.error("--llm-env is required unless --dry-run")
-    run(args)
+    return args
+
+
+def main():
+    run(parse_args())
 
 
 if __name__ == "__main__":

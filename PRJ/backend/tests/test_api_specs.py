@@ -647,7 +647,9 @@ def test_public_result_removes_quotes_and_provider_details_without_changing_stor
     response = client.get(path, headers=auth("dev"))
     value = response.json()
     assert set(value) == {"version", "status", "result", "error", "updated_at", "can_generate", "blocked_reason"}
-    assert set(value["result"]) == {"spec", "verification"} and "endpoints" in value["result"]["verification"]
+    # The evidence pack is on by default; without a knowledge index it falls back to keyword retrieval.
+    assert set(value["result"]) == {"spec", "verification", "retrieval"} and value["result"]["retrieval"] == "keyword"
+    assert "endpoints" in value["result"]["verification"]
     assert value["result"]["spec"]["endpoints"][0]["evidence"] == [
         {k: evidence[k] for k in ("path", "start_line", "end_line")} | {"evidence_id": evidence["id"]}]
     assert "QUOTE" not in response.text and "attempts" not in response.text and "usage" not in response.text

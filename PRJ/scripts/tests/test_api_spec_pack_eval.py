@@ -19,3 +19,13 @@ def test_preflight_lists_expected_routes_the_verifier_cannot_confirm():
     assert pack_eval.unverifiable(cases, []) == [("GET", "/items/{id}"), ("GET", "/order/view"), ("POST", "/order/new")]
     assert pack_eval.unverifiable(cases, [route({"POST"}, "/order/view")]) == [
         ("GET", "/items/{id}"), ("GET", "/order/view"), ("POST", "/order/new")]
+
+
+def test_relative_paths_resolve_against_the_callers_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    args = pack_eval.parse_args(["--database-url", "x", "--repos-root", "repos", "--graphify", "g",
+                                 "--cases", "cases.json", "--llm-env", "../.env", "--out", "out"])
+    assert args.cases == tmp_path.resolve() / "cases.json"
+    assert args.llm_env == tmp_path.resolve().parent / ".env"
+    assert args.out == tmp_path.resolve() / "out"
+    assert pack_eval.parse_args(["--database-url", "x", "--repos-root", "r", "--graphify", "g", "--dry-run"]).cases == pack_eval.CASES
