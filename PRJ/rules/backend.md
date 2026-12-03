@@ -178,6 +178,13 @@ FastAPI의 `mount`는 앱별로 판단한다.
 - 조건·지표·합격 기준·한계는 [comparison-evaluation-plan.md](../docs/comparison-evaluation-plan.md). 산출물은 `docs/comparison-evaluation/`(Git 제외).
 - 테스트는 mock만 사용하며 DB가 필요 없다. `PRJ/backend/`에서 `uv run pytest ../scripts/tests -q`. 실제 호출 결과로 이 하네스를 검증했다고 쓰지 않는다.
 
+## 저장소 지식 검색 평가
+
+- `scripts/knowledge_retrieval/`: `golden.json`(고정 커밋 저장소 2개, 한국어 요청과 정답 파일, `needs_graph` 표시), `evaluate.py`, 평가 전용 pgvector `compose.yaml`(프로젝트 `studio-knowledge-eval`, 127.0.0.1:54341, tmpfs).
+- `evaluate.py`는 `repositories.process_analysis`로 실제 분석·Graphify·임베딩을 거친 뒤 `planning_context`(`keyword`, `keyword_graph`)와 `source_knowledge.search`(`vector_graph`)를 그대로 호출해 recall@5/@10·MRR을 케이스별·전체·needs_graph·저장소별로 출력한다. 규칙 파일을 뺀 순위(`:no_rules`)도 함께 계산한다. 전략은 `STRATEGIES`에 함수를 등록해 추가한다.
+- 루프백 `studio_knowledge_eval` DB가 아니면 중단하고 서비스 `.env`를 읽지 않는다. 대상 저장소는 `--repos-root`의 scratch에 클론한다. Graphify 실행 파일(`graphify-requirements.txt`로 만든 별도 환경)과 Ollama `embeddinggemma`가 필요하다. 사용법은 `evaluate.py` 상단, 기준선은 [작업 기록](../../.agents/workflow/JS/2026-12-03-knowledge-retrieval/README.md).
+- 지표 테스트는 DB 없이 `PRJ/backend`에서 `uv run pytest ../scripts/tests -q`.
+
 ## 정책 기반 생성
 
 `planning_schema.py`는 선택적 Snapshot.planning 계약, `planning.py`는 근거·연결 검사, `planning_pipeline.py`는 구간별 대화 정리·질문 대기·단계별 재개·의미 검토를 담당한다. 새 업무 대화 job은 business.v3에 고정한다. 기존 JSONB partial/snapshot을 사용하며 신규 테이블은 없다. 중요한 질문은 answers API의 question_round로 검증한다. 승인 때 구조·의미 차단을 다시 확인한다. [계약·검증 안내](../docs/planning-simulation.md).
