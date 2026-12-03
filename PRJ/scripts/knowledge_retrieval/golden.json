@@ -156,7 +156,7 @@
         "PRJ/frontend/src/Chat.tsx",
         "PRJ/frontend/src/BusinessHome.tsx"
       ],
-      "needs_graph": true,
+      "needs_graph": false,
       "expected_symbols": [
         "useTabDraft"
       ]

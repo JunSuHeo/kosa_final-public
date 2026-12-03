@@ -37,7 +37,7 @@
 - 위치: `PRJ/scripts/knowledge_retrieval/`. project.md가 `scripts/`를 "E2E, smoke, 평가·운영 검증"으로 정의하고, 기존 평가 하네스(`compare_baseline.py`)와 테스트(`scripts/tests`, `PRJ/backend`에서 `uv run pytest ../scripts/tests -q`)가 같은 방식이라 따랐다. `backend/eval/`는 새 관례가 되고 backend 이미지에 복사되므로 택하지 않았다.
 - 저장소 (A) `studio`: 이 저장소 자체, main 병합 커밋 `a10cad247a490fcd3beb420cd8aca0f64432389f`, `analysis_paths=["PRJ"]`. 실제 분석 189개 파일 중에서만 정답을 골랐다. `main.py`·`App.tsx`는 40,000 bytes 상한, `config.py`·`generation.py`는 민감 내용 규칙으로 분석에서 빠져 정답에 넣지 않았다(정답이 분석 밖이면 모든 전략의 recall 상한이 낮아져 비교가 왜곡됨).
 - 저장소 (B) `jpetstore`: 저장소 안에는 Spring+MyBatis fixture가 테스트 코드 안의 작은 인라인 문자열뿐이라, 공개 샘플 [mybatis/jpetstore-6](https://github.com/mybatis/jpetstore-6) 커밋 `20055b5b15e353bd8c91551589266136069993c3`(Apache-2.0)을 지정했다. MyBatis 공식 샘플이고 이 커밋은 Spring MVC 컨트롤러 → 서비스 → 매퍼 인터페이스 → 매퍼 XML → JSP 구조라 그래프 관계 케이스를 만들기 좋다. 86개 파일이 분석된다. 저장소에 벤더링하지 않고 스크립트가 `--repos-root`(scratch)에 클론한다.
-- 골든셋: 28개(studio 16, jpetstore 12), needs_graph 19개(studio 10, jpetstore 9). 요청은 현업 기획 아이디어처럼 한국어로 썼고, 정답 경로(전부)와 `expected_symbols`(25개 케이스)는 고정 커밋의 실제 파일을 읽어 존재를 확인했다. needs_graph는 요청 어휘와 겹치지 않는 파일(매퍼 XML, 서비스, import 대상)을 관계로 따라가야 하는 경우다. 정답은 한 사람이 정한 초안이라 리뷰가 필요하다.
+- 골든셋: 28개(studio 16, jpetstore 12), needs_graph 18개(studio 9, jpetstore 9). 요청은 현업 기획 아이디어처럼 한국어로 썼고, 정답 경로(전부)와 `expected_symbols`(25개 케이스)는 고정 커밋의 실제 파일을 읽어 존재를 확인했다. needs_graph는 요청 어휘와 겹치지 않는 파일(매퍼 XML, 서비스, import 대상)을 관계로 따라가야 하는 경우다. 정답은 한 사람이 정한 초안이라 리뷰가 필요하다.
 - 평가 스크립트: `repositories.process_analysis`로 실제 분석·Graphify·이력·임베딩 저장을 거친 뒤 `planning_context`(c 없음 = `keyword`, c 있음 = `keyword_graph`)와 `source_knowledge.search`(`vector_graph`)를 그대로 호출한다. 순위는 반환 경로의 중복 제거 순서다. 전략 추가는 `STRATEGIES`에 함수 하나를 등록한다.
 - `:no_rules` 보조 지표: 첫 실행에서 `planning_context`가 규칙 파일(README, AGENTS.md, package.json, pom.xml…)의 첫 발췌를 +100으로 항상 맨 앞에 두어 키워드 계열 상위 10개가 요청과 무관하게 규칙 파일로 채워짐을 확인했다. 원래 순서(제품 그대로)와 규칙 파일을 뺀 순서를 함께 기록한다. PR2 비교는 두 지표를 모두 본다.
 - 설정 격리: 스크립트는 `DATABASE_URL`이 루프백의 `studio_knowledge_eval`이 아니면 중단한다. Settings가 `../.env`를 읽으므로 실행 중 작업 디렉터리를 스크립트 폴더로 바꿔 서비스 `.env`를 읽지 않는다. 인증·AI는 mock, 외부 모델 호출 없음.
@@ -49,40 +49,42 @@
 - 임베딩: 호스트 Ollama(127.0.0.1:11434) `embeddinggemma:latest`(768차원, digest 85462619…). 이미 설치돼 있었다.
 - 두 저장소 모두 `status=ready`, `knowledge_status=ready`, 분석 버전 `git-text.v1.knowledge-v3`. 커밋 이력 문서 studio 16건, jpetstore 3건. 케이스 오류 0, 분석 밖 정답 0.
 
-## 기준선 (2026-12-03, 실측)
+## 기준선 (2026-12-03, 실측, 골든셋 검수 반영 후 재측정)
+
+JS 검수 반영: studio-10 `needs_graph=false`. studio-08에 `PRJ/docs/spec/snapshot.schema.json` 추가 요청은 반영하지 않았다. 블록 종류 enum(`heading…table`)이 실제로 그 파일에 정의돼 있지만 고정 커밋에서 40,913 bytes라 분석 상한(`MAX_FILE_BYTES` 40,000)으로 제외(`file_limit`)되기 때문이다. 같은 enum은 분석되는 `PRJ/backend/app/schema.py`에도 있다. 참고로 `table`은 이 커밋에 이미 있는 블록 종류라 studio-08 요청 문장은 "새로 추가"가 아니라 "개선"에 가깝다(문장 수정 여부는 검수자 판단). 첫 측정 대비 전체 수치는 같고 needs_graph/no_graph 하위집합만 바뀌었다. 첫 측정 원본은 Git 이력(커밋 4917f85)에 있다.
 
 28개 케이스, 각 지표는 케이스 평균. 원본 JSON: [logs/baseline-2026-12-03.json](logs/baseline-2026-12-03.json)(경로·지표만, 코드 원문 없음).
 
 | 전략 | 범위 | n | recall@5 | recall@10 | MRR |
 | --- | --- | --- | --- | --- | --- |
 | keyword | all | 28 | 0.006 | 0.025 | 0.062 |
-| keyword | needs_graph | 19 | 0.009 | 0.019 | 0.062 |
-| keyword | no_graph | 9 | 0.000 | 0.037 | 0.062 |
+| keyword | needs_graph | 18 | 0.009 | 0.020 | 0.061 |
+| keyword | no_graph | 10 | 0.000 | 0.033 | 0.063 |
 | keyword | repo:studio | 16 | 0.000 | 0.000 | 0.047 |
 | keyword | repo:jpetstore | 12 | 0.014 | 0.058 | 0.081 |
 | keyword:no_rules | all | 28 | 0.164 | 0.230 | 0.204 |
-| keyword:no_rules | needs_graph | 19 | 0.153 | 0.221 | 0.195 |
-| keyword:no_rules | no_graph | 9 | 0.185 | 0.250 | 0.224 |
+| keyword:no_rules | needs_graph | 18 | 0.143 | 0.215 | 0.192 |
+| keyword:no_rules | no_graph | 10 | 0.200 | 0.258 | 0.227 |
 | keyword:no_rules | repo:studio | 16 | 0.255 | 0.344 | 0.289 |
 | keyword:no_rules | repo:jpetstore | 12 | 0.042 | 0.079 | 0.091 |
 | keyword_graph | all | 28 | 0.006 | 0.025 | 0.060 |
-| keyword_graph | needs_graph | 19 | 0.009 | 0.019 | 0.065 |
-| keyword_graph | no_graph | 9 | 0.000 | 0.037 | 0.050 |
+| keyword_graph | needs_graph | 18 | 0.009 | 0.020 | 0.065 |
+| keyword_graph | no_graph | 10 | 0.000 | 0.033 | 0.051 |
 | keyword_graph | repo:studio | 16 | 0.000 | 0.000 | 0.044 |
 | keyword_graph | repo:jpetstore | 12 | 0.014 | 0.058 | 0.081 |
 | keyword_graph:no_rules | all | 28 | 0.152 | 0.230 | 0.193 |
-| keyword_graph:no_rules | needs_graph | 19 | 0.136 | 0.239 | 0.201 |
-| keyword_graph:no_rules | no_graph | 9 | 0.185 | 0.213 | 0.177 |
+| keyword_graph:no_rules | needs_graph | 18 | 0.143 | 0.233 | 0.203 |
+| keyword_graph:no_rules | no_graph | 10 | 0.167 | 0.225 | 0.176 |
 | keyword_graph:no_rules | repo:studio | 16 | 0.234 | 0.344 | 0.270 |
 | keyword_graph:no_rules | repo:jpetstore | 12 | 0.042 | 0.079 | 0.091 |
 | vector_graph | all | 28 | 0.451 | 0.688 | 0.649 |
-| vector_graph | needs_graph | 19 | 0.415 | 0.671 | 0.659 |
-| vector_graph | no_graph | 9 | 0.528 | 0.722 | 0.630 |
+| vector_graph | needs_graph | 18 | 0.401 | 0.653 | 0.668 |
+| vector_graph | no_graph | 10 | 0.542 | 0.750 | 0.617 |
 | vector_graph | repo:studio | 16 | 0.557 | 0.724 | 0.650 |
 | vector_graph | repo:jpetstore | 12 | 0.310 | 0.639 | 0.649 |
 | vector_graph:no_rules | all | 28 | 0.502 | 0.699 | 0.693 |
-| vector_graph:no_rules | needs_graph | 19 | 0.446 | 0.671 | 0.722 |
-| vector_graph:no_rules | no_graph | 9 | 0.620 | 0.759 | 0.633 |
+| vector_graph:no_rules | needs_graph | 18 | 0.433 | 0.653 | 0.734 |
+| vector_graph:no_rules | no_graph | 10 | 0.625 | 0.783 | 0.620 |
 | vector_graph:no_rules | repo:studio | 16 | 0.615 | 0.745 | 0.724 |
 | vector_graph:no_rules | repo:jpetstore | 12 | 0.351 | 0.639 | 0.652 |
 
@@ -90,7 +92,7 @@
 
 - 제품 기획 근거 경로(`keyword_graph`)는 원래 순서로 recall@10 0.025다. 규칙 파일을 빼도 0.230이며, 한국어 요청과 영어 코드 사이 어휘가 거의 겹치지 않아 jpetstore는 0.079다.
 - 그래프 -2 보정은 키워드 시드가 약해 거의 효과가 없다(`keyword:no_rules` 대비 recall@10 동일, MRR 0.204 → 0.193).
-- 지식 검색 API 경로(`vector_graph`)는 recall@10 0.688, MRR 0.649다. needs_graph 하위집합의 recall@5는 0.415로 no_graph(0.528)보다 낮다. 매퍼 XML·서비스처럼 한 단계 넘게 떨어진 파일을 놓치는 경우(petstore-08/10/11/12, studio-06)가 PR2 2-hop 확장의 대상이다.
+- 지식 검색 API 경로(`vector_graph`)는 recall@10 0.688, MRR 0.649다. needs_graph 하위집합의 recall@5는 0.401로 no_graph(0.542)보다 낮다. 매퍼 XML·서비스처럼 한 단계 넘게 떨어진 파일을 놓치는 경우(petstore-08/10/11/12, studio-06)가 PR2 2-hop 확장의 대상이다.
 - 같은 고정 커밋으로 DB를 새로 만든 뒤 다시 색인·평가한 두 번째 실행의 케이스별 결과와 요약이 첫 실행과 완전히 같았다(Graphify·임베딩·검색 결정적).
 
 케이스별 recall@10 / MRR:
@@ -106,7 +108,7 @@
 | studio-07 | N | 0.00 / 0.00 | 0.00 / 0.00 | 0.33 / 0.50 |
 | studio-08 | N | 0.00 / 0.00 | 0.00 / 0.00 | 0.67 / 1.00 |
 | studio-09 | Y | 0.00 / 0.00 | 0.00 / 0.00 | 0.67 / 1.00 |
-| studio-10 | Y | 0.00 / 0.06 | 0.33 / 0.17 | 1.00 / 0.50 |
+| studio-10 | N | 0.00 / 0.06 | 0.33 / 0.17 | 1.00 / 0.50 |
 | studio-11 | N | 0.00 / 0.08 | 0.67 / 1.00 | 0.33 / 0.50 |
 | studio-12 | N | 0.00 / 0.00 | 0.00 / 0.00 | 1.00 / 1.00 |
 | studio-13 | Y | 0.00 / 0.06 | 0.50 / 0.20 | 0.75 / 0.50 |
@@ -156,6 +158,6 @@
 
 ### 2026-12-03 추가 결정 (JS 승인)
 
-- PR2 병합 기준은 `vector_graph`(원래 순서)와 비교한다. recall@10 0.788 이상, MRR 0.649 이상, needs_graph 케이스의 recall@5 0.415 초과를 모두 만족해야 한다.
+- PR2 병합 기준은 `vector_graph`(원래 순서)와 비교한다. recall@10 0.788 이상, MRR 0.649 이상, needs_graph 케이스의 recall@5 0.401 초과(골든셋 검수 반영 재측정값 기준. 검수 전 수치는 0.415)를 모두 만족해야 한다.
 - 기획 근거의 규칙 파일 +100점은 PR2에서 함께 고친다. 규칙 파일은 순위 경쟁에서 빼고 별도 몫(최대 3개)으로 넣는다.
 - PR2는 골든셋 정답 검수(JS)가 끝난 뒤 시작한다.
