@@ -26,7 +26,7 @@ VECTOR_HITS = 40
 EDGE_WEIGHTS = {"mybatis_mapper": 1.0, "calls": 0.8, "implements": 0.8, "inherits": 0.8, "extends": 0.8,
                 "imports": 0.6, "imports_from": 0.6, "references": 0.5,
                 # Added with the framework links, fixed before their only measurement.
-                "mybatis_statement": 1.0, "view": 0.8}
+                "mybatis_statement": 1.0}
 OTHER_EDGE_WEIGHT = 0.3
 HOP_DECAY = 0.5
 MAX_MODULES = 10
@@ -98,11 +98,8 @@ def mapper_root(content):
 
 
 def add_framework_links(graph, files):
-    """Static links Graphify cannot see; ambiguous names are left unlinked.
-
-    - MyBatis statement id -> the one same-named method of the mapper interface already linked to the XML.
-    - Spring MVC @Controller view name (`return "a/B"` or a static final String) -> the one JSP ending in /a/B.jsp.
-    """
+    """Link each MyBatis statement id to the one same-named method of the mapper interface already linked
+    to the XML. Ambiguous or missing names stay unlinked. (A JSP view-name link was measured and dropped.)"""
     nodes = graph["nodes"]
     links = []
     mapped = {edge[1]: nodes[edge[0]]["path"] for edge in graph["edges"] if edge[2] == "mybatis_mapper"}
@@ -117,22 +114,7 @@ def add_framework_links(graph, files):
                        if node["path"] == interface and node["name"] == "." + statement.get("id") + "()"]
             if len(methods) == 1:
                 links.append([methods[0], xml_id, "mybatis_statement"])
-    pages = [path for path in files if path.endswith(".jsp")]
-    anchors = {}
-    for node_id, node in nodes.items():
-        anchors.setdefault(node["path"], node_id)
-    for path, content in sorted(files.items()):
-        if not path.endswith(".java") or path not in anchors or not re.search(r"^\s*@Controller\b", content, re.MULTILINE):
-            continue
-        views = re.findall(r'\breturn\s+"([\w./-]+)"\s*;|\bstatic\s+final\s+String\s+\w+\s*=\s*"([\w./-]+)"\s*;', content)
-        for view in sorted({a or b for a, b in views}):
-            targets = [page for page in pages if page == view + ".jsp" or page.endswith("/" + view + ".jsp")]
-            if len(targets) != 1:
-                continue
-            node_id = "jsp:" + targets[0]
-            nodes.setdefault(node_id, {"path": targets[0], "name": PurePosixPath(targets[0]).name, "kind": "file", "line": 1})
-            links.append([anchors[path], node_id, "view"])
-    # Explicit framework links go first, like the mapper links, for related_paths' capped edge order.
+    # Explicit statement links go first, like the mapper links, for related_paths' capped edge order.
     graph["edges"] = links + graph["edges"]
 
 
@@ -283,9 +265,8 @@ def related_paths(graph, paths):
     return [*paths, *related][:16]
 
 
-def vector_paths(c, snapshot_id, model, question):
+def vector_paths(c, snapshot_id, vector):
     """Source paths ordered by their best chunk, with that chunk's character offset in the file."""
-    vector, = embed(model, [question])
     with vector_query(c):
         hits = c.execute(
             "SELECT source_ref, ordinal FROM studio_source_knowledge_documents "

@@ -12,7 +12,7 @@ from . import source_knowledge
 from .auth import current_user
 from .config import settings
 from .db import connect
-from .repositories import RepositoryError, analysis_version, github_url, local_path, planning_context, resolve, schedule
+from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, resolve, schedule
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
 from .design import extract_design
@@ -73,12 +73,12 @@ def code_snapshot(c, source_id, snapshot_id):
     return result
 
 
-def ready_basis(c, source_id, snapshot_id, owner, idea):
+def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED):
     source = owned_source(c, source_id, owner)
     snapshot = code_snapshot(c, source_id, snapshot_id)
     if snapshot["status"] != "ready":
         raise HTTPException(409, "코드 분석이 준비된 후 기획을 시작해 주세요.")
-    return planning_context(source, snapshot, idea, c)
+    return planning_context(source, snapshot, idea, c, vector)
 
 
 def source_fingerprint(context, consent, idea):
@@ -145,7 +145,7 @@ def publication_preview(c, source, snapshot_id, profile=None):
             "scope": scope, "design_profile": profile}
 
 
-def published_basis(c, source_id, publication_id, owner, idea):
+def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED):
     source = accessible_source(c, source_id, owner, lock=True)
     publication = c.execute(
         "SELECT * FROM studio_source_publications WHERE id=%s AND source_id=%s",
@@ -158,7 +158,7 @@ def published_basis(c, source_id, publication_id, owner, idea):
     if publication["consent"] != model_consent():
         raise HTTPException(409, "AI 연결 설정이 변경되었습니다. 업무 연결 설정에서 다시 게시해 주세요.")
     snapshot = code_snapshot(c, source_id, publication["snapshot_id"])
-    return planning_context(source, snapshot, idea, c), publication
+    return planning_context(source, snapshot, idea, c, vector), publication
 
 
 @router.get("")

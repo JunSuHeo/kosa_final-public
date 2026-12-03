@@ -148,8 +148,8 @@ backend 이미지에는 Java 구문 분석용 `tree-sitter==0.27.0`과 `tree-sit
 SOURCE_GRAPHIFY_BINARY=/opt/graphify/bin/graphify
 SOURCE_EMBEDDING_URL=http://127.0.0.1:11434
 SOURCE_EMBEDDING_MODEL=embeddinggemma
-# 선택: 기획 근거 하이브리드 검색. 기본 false. 켜면 API·worker 모두 같은 값으로 두고 저장소를 다시 분석한다.
-SOURCE_HYBRID_RETRIEVAL=false
+# 기획 근거 하이브리드 검색. 기본 true. 바꾸면 API·worker 모두 같은 값으로 두고 저장소를 다시 분석한다.
+SOURCE_HYBRID_RETRIEVAL=true
 ```
 
 `make up`은 `infra/dev.compose.yaml`로 위 세 값을 API와 worker에 설정한다. 임베딩 주소의 기본값은 `http://host.docker.internal:11434`다. 다른 주소를 쓰는 장비에서만 `PRJ/.env`에 컨테이너에서 접속할 수 있는 `SOURCE_EMBEDDING_URL`을 설정한다. 컨테이너에서 `localhost`는 컨테이너 자신을 가리킨다.

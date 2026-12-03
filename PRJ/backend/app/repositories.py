@@ -513,22 +513,42 @@ def fuse(*rankings, weights=None):
     return sorted(scores, key=lambda path: (-scores[path], path))
 
 
-def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c):
+EMBED = object()  # planning_context embeds the request itself
+
+
+def planning_vector(snapshot_id, request):
+    """Embed the request before a locking transaction starts; None makes planning_context use keyword_graph."""
+    if not (settings().source_hybrid_retrieval and settings().source_embedding_url and snapshot_id):
+        return None
+    try:
+        with connect() as c:
+            if not c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()["present"]:
+                return None
+            index = c.execute("SELECT embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
+                              (snapshot_id,)).fetchone()
+        return source_knowledge.embed(index["embedding_model"], [request])[0] if index else None
+    except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        return None
+
+
+def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBED):
     """Keyword + pgvector + weighted two-hop graph ranks fused by RRF; rule files get a separate share."""
     rule = {path for path, *_ in chunks if PurePosixPath(path.lower()).name in RULE_FILES}
     keyword = [path for path in sorted(seed_paths, key=lambda path: (-seed_paths[path], path)) if path not in rule]
-    vector, retrieval = {}, "keyword"
+    hits, retrieval = {}, "keyword"
     if index:
         retrieval = "keyword_graph"
-        if settings().source_embedding_url:
+        if settings().source_embedding_url and vector is not None:
             try:
+                if vector is EMBED:
+                    vector = source_knowledge.embed(index["embedding_model"], [request])[0]
                 with c.transaction():
-                    vector = source_knowledge.vector_paths(c, snapshot["id"], index["embedding_model"], request)
+                    hits = source_knowledge.vector_paths(c, snapshot["id"], vector)
                 retrieval = "hybrid"
             except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
-                vector = {}
+                hits = {}
     files = {path for path, *_ in chunks}
-    semantic = [path for path in vector if path in files and path not in rule]
+    semantic = [path for path in hits if path in files and path not in rule]
     voting = keyword if FUSE_KEYWORD else []
     ranked = fuse(voting, semantic)
     graph = []
@@ -541,7 +561,7 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c):
     order = {path: rank for rank, path in enumerate(ranked)}
     # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
     lines_before = {}
-    for path, offset in vector.items():
+    for path, offset in hits.items():
         if path in files:
             content = snapshot["analysis"]["files"][path]
             lines_before[path] = content[:offset].count("\n") // 16 * 16
@@ -561,8 +581,11 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c):
     return evidence + reserved, retrieval
 
 
-def planning_context(source, snapshot, request, c=None):
-    """Select bounded evidence deterministically; commit content never executes."""
+def planning_context(source, snapshot, request, c=None, vector=EMBED):
+    """Select bounded evidence deterministically; commit content never executes.
+
+    vector: EMBED embeds the request here; a precomputed vector or None (no vector search) avoids
+    calling the embedding server inside a caller's locking transaction."""
     analysis = snapshot["analysis"]
     hybrid = settings().source_hybrid_retrieval
     words = {word.casefold() for word in re.findall(r"[\w]+", request) if len(word) >= 2}
@@ -593,7 +616,7 @@ def planning_context(source, snapshot, request, c=None):
                               (snapshot["id"],)).fetchone() if available["present"] else None
     modules = None
     if hybrid:
-        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c)
+        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector)
         modules = source_knowledge.module_map(index["graph"]) if index else None
     else:
         retrieval = "keyword"

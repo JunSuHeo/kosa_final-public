@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -83,36 +84,19 @@ def graph_of(edges, communities=None):
     return {"nodes": nodes, "edges": [list(edge) for edge in edges]}
 
 
-def test_framework_links_need_one_unambiguous_target():
+def test_statement_links_need_one_mapper_method():
     mapper = ('<mapper namespace="com.example.OrderMapper"><select id="find"/><insert id="save"/>'
               '<update id="missing"/><delete id="twice"/></mapper>')
-    files = {
-        "src/OrderMapper.java": "package com.example;\ninterface OrderMapper {}",
-        "res/OrderMapper.xml": mapper,
-        "web/OrderController.java": ('@Controller\nclass OrderController {\n'
-                                     '  private static final String LIST = "order/List";\n'
-                                     '  String a() { return "order/View"; }\n'
-                                     '  String b() { return "redirect:/order"; }\n'
-                                     '  String c() { return "common/Error"; }\n}'),
-        "web/Api.java": '@RestController\nclass Api { String a() { return "order/List"; } }',
-        "jsp/order/List.jsp": "", "jsp/order/View.jsp": "",
-        "jsp/a/common/Error.jsp": "", "jsp/b/common/Error.jsp": "",
-    }
+    files = {"src/OrderMapper.java": "package com.example;\ninterface OrderMapper {}", "res/OrderMapper.xml": mapper}
     nodes = {
-        "mapper": ("src/OrderMapper.java", "OrderMapper.java"), "find": ("src/OrderMapper.java", ".find()"),
-        "save": ("src/OrderMapper.java", ".save()"), "twice1": ("src/OrderMapper.java", ".twice()"),
-        "twice2": ("src/OrderMapper.java", ".twice()"), "ctl": ("web/OrderController.java", "OrderController.java"),
-        "api": ("web/Api.java", "Api.java"),
+        "mapper": "OrderMapper.java", "find": ".find()", "save": ".save()", "twice1": ".twice()", "twice2": ".twice()",
     }
-    graph = {"nodes": {k: {"path": p, "name": n, "kind": "code", "line": 1} for k, (p, n) in nodes.items()}, "edges": []}
+    graph = {"nodes": {k: {"path": "src/OrderMapper.java", "name": n, "kind": "code", "line": 1} for k, n in nodes.items()},
+             "edges": []}
     source_knowledge.add_mybatis_links(graph, files)
     source_knowledge.add_framework_links(graph, files)
-    links = {(graph["nodes"][a]["name"], graph["nodes"][b]["path"], kind) for a, b, kind in graph["edges"]
-             if kind in {"mybatis_statement", "view"}}
-    assert links == {
-        (".find()", "res/OrderMapper.xml", "mybatis_statement"), (".save()", "res/OrderMapper.xml", "mybatis_statement"),
-        ("OrderController.java", "jsp/order/List.jsp", "view"), ("OrderController.java", "jsp/order/View.jsp", "view"),
-    }
+    assert [(graph["nodes"][a]["name"], kind) for a, _, kind in graph["edges"]] == [
+        (".find()", "mybatis_statement"), (".save()", "mybatis_statement"), ("OrderMapper.java", "mybatis_mapper")]
 
 
 def test_test_files_are_recognised():
@@ -199,16 +183,21 @@ def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
     def offline(*args):
         raise httpx.ConnectError("down")
 
-    monkeypatch.setattr(source_knowledge, "vector_paths", offline)
+    monkeypatch.setattr(source_knowledge, "embed", offline)
     fallback = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
     assert fallback["retrieval"] == "keyword_graph"
     assert fallback["modules"] == [{"name": "src/mapper.py", "path": "src/mapper.py",
                                     "paths": ["src/mapper.py", "src/order.py"], "files": 2}]
     assert [item["path"] for item in fallback["evidence"]][3] == "src/mapper.py"
 
-    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, model, question: {"src/other.py": 0})
+    monkeypatch.setattr(source_knowledge, "embed", lambda model, inputs, timeout=5: ["[1,0]"])
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector: {"src/other.py": 0})
     hybrid = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
     assert hybrid["retrieval"] == "hybrid" and "src/other.py" in [item["path"] for item in hybrid["evidence"][:6]]
+    # A caller holding locks passes a precomputed vector, or None to skip vector search; neither embeds here.
+    monkeypatch.setattr(source_knowledge, "embed", offline)
+    assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]") == hybrid
+    assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), None) == fallback
 
     # Test files follow production code unless the request is about tests.
     snapshot["analysis"]["files"]["tests/test_order.py"] = "def test_order(): pass\n"
@@ -220,7 +209,7 @@ def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
     assert asked.index("tests/test_order.py") < asked.index("src/mapper.py")
     # Without the keyword vote the vector hit leads; keyword scores still order chunks within a file.
     monkeypatch.setattr(repositories, "FUSE_KEYWORD", False)
-    vector_led = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
+    vector_led = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]")
     assert vector_led["evidence"][0]["path"] == "src/other.py"
 
 
@@ -316,6 +305,9 @@ def test_knowledge_index_is_commit_scoped_and_owner_only(client, repos, monkeypa
     def offline(*args, **kwargs):
         pytest.fail("Planning preview must not call an embedding model")
 
+    # With hybrid retrieval off, planning evidence never calls the embedding server.
+    monkeypatch.setattr(config, "source_hybrid_retrieval", False)
+
     monkeypatch.setattr(source_knowledge, "embed", offline)
     assert client.post(retry_url + "/preview", json={"idea": "approval"}).status_code == 200
 
@@ -357,3 +349,59 @@ def test_hybrid_planning_uses_clustered_index_and_falls_back(client, repos, monk
     monkeypatch.setattr(source_knowledge, "embed", offline)
     fallback = client.post(url + "/preview", json={"idea": "approval"}).json()["context"]
     assert fallback["retrieval"] == "keyword_graph" and fallback["evidence"]
+
+
+@pytest.mark.skipif(not os.environ.get("STUDIO_TEST_GRAPHIFY"), reason="requires opt-in Graphify and pgvector")
+def test_project_creation_embeds_outside_locks_and_keeps_preview_retrieval(client, repos, monkeypatch):
+    sql = Path(__file__).resolve().parents[1] / "optional/source_knowledge.sql"
+    with connect() as c:
+        c.autocommit = True
+        c.execute(sql.read_text())
+    config = settings()
+    monkeypatch.setattr(config, "source_graphify_binary", os.environ["STUDIO_TEST_GRAPHIFY"])
+    monkeypatch.setattr(config, "source_embedding_url", "http://unused.invalid")
+    monkeypatch.setattr(config, "source_embedding_model", "fixture-model")
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    calls = []
+
+    def embedded(model, inputs, timeout=5):
+        if len(inputs) == 1:  # a planning question, not indexing
+            with connect() as other:
+                held = other.execute("SELECT count(*) AS n FROM pg_locks WHERE locktype='advisory' AND granted").fetchone()
+            assert held["n"] == 0, "embedding must not run while project/source locks are held"
+            calls.append(inputs[0])
+        return ["[1,0]" if "approval" in item else "[0,1]" for item in inputs]
+
+    def offline(*args, **kwargs):
+        raise httpx.ConnectError("embedding server down")
+
+    monkeypatch.setattr(source_knowledge, "embed", embedded)
+    repo = repos / "alpha"
+    (repo / "alpha_search.py").write_text("def approval():\n    return 1\n")
+    git(repo, "add", "alpha_search.py")
+    git(repo, "commit", "-qm", "approval flow")
+    source = register(client, "alpha")
+    snapshot = queue(client, source)
+    repositories.process_analysis(snapshot["id"])
+    url = f"/api/sources/{source}/snapshots/{snapshot['id']}/preview"
+    monkeypatch.setattr(config, "ai_mode", "live")
+
+    def create(fingerprint):
+        calls.clear()
+        response = client.post("/api/projects", json={
+            "id": str(uuid4()), "idea": "approval", "source_id": source, "code_snapshot_id": snapshot["id"],
+            "code_consent": fingerprint,
+        })
+        assert response.status_code == 201, response.text
+        return client.get(f"/api/projects/{response.json()['id']}").json()["revision"]["snapshot"]["source_context"]
+
+    # Preview fell back to keyword_graph; creation can embed again but keeps the evidence the user confirmed.
+    monkeypatch.setattr(source_knowledge, "embed", offline)
+    preview = client.post(url, json={"idea": "approval"}).json()
+    assert preview["context"]["retrieval"] == "keyword_graph"
+    monkeypatch.setattr(source_knowledge, "embed", embedded)
+    assert create(preview["fingerprint"]) == preview["context"] and calls == ["approval"]
+
+    preview = client.post(url, json={"idea": "approval"}).json()
+    assert preview["context"]["retrieval"] == "hybrid"
+    assert create(preview["fingerprint"]) == preview["context"] and calls == ["approval"]

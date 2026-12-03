@@ -153,7 +153,7 @@ def hybrid(ctx, request):
 
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
-    # knowledge-v4 graph (clusters + MyBatis statement / JSP view links); variants of planning_context's fusion
+    # knowledge-v4 graph (clusters + MyBatis statement links); hybrid_tests is the product default
     "hybrid": hybrid_variant(fuse_keyword=True, demote_tests=False),
     "hybrid_tests": hybrid_variant(fuse_keyword=True, demote_tests=True),
     "hybrid_tests_nokw": hybrid_variant(fuse_keyword=False, demote_tests=True),

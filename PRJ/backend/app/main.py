@@ -20,6 +20,7 @@ from .role_reviews import (
 )
 
 from .api_specs import enqueue_on_approval
+from .repositories import planning_vector
 from .source_api import router as source_router, owned_source, ready_basis, model_consent, require_code_consent, source_fingerprint, published_basis, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
@@ -261,6 +262,8 @@ def create_project(inp: ProjectInput, owner: User):
     )
     if len(idea) < 3:
         raise HTTPException(422, "아이디어를 세 글자 이상 입력해 주세요.")
+    # Embed before the project/source locks below; a failure falls back to keyword_graph evidence.
+    vector = planning_vector(inp.code_snapshot_id, idea) if inp.source_id else None
     with connect() as c:
         # Lock even an absent UUID so identical client retries serialize.
         c.execute(
@@ -285,14 +288,17 @@ def create_project(inp: ProjectInput, owner: User):
             # Lock order is project, then source. The forked_from foreign key also locks the origin.
             origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
             if inp.start_mode == "conversation":
-                context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea)
+                context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector)
                 if str(inp.code_snapshot_id) != context["snapshot_id"]:
                     raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
                 consent = publication["consent"]
                 initial["design_profile"] = publication["design_profile"]
             else:
-                context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea)
+                context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector)
                 consent = model_consent()
+                if consent and inp.code_consent != source_fingerprint(context, consent, idea) and context["retrieval"] == "hybrid":
+                    # The preview may have used the keyword_graph fallback; accept the same evidence it showed.
+                    context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, None)
                 if consent and inp.code_consent != source_fingerprint(context, consent, idea):
                     raise HTTPException(409, "모델에 전달할 코드 범위를 확인해 주세요.")
             if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):

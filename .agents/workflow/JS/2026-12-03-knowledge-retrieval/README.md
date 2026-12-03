@@ -158,13 +158,14 @@ JS 검수 반영: studio-10 `needs_graph=false`. studio-08에 `PRJ/docs/spec/sna
 
 ### 2026-12-03 추가 결정 (JS 승인)
 
-- PR2 병합 기준은 `vector_graph`(원래 순서)와 비교한다. recall@10 0.788 이상, MRR 0.649 이상, needs_graph 케이스의 recall@5 0.401 초과(골든셋 검수 반영 재측정값 기준. 검수 전 수치는 0.415)를 모두 만족해야 한다.
+- ~~PR2 병합 기준은 `vector_graph`(원래 순서)와 비교한다. recall@10 0.788 이상, MRR 0.649 이상, needs_graph 케이스의 recall@5 0.401 초과(골든셋 검수 반영 재측정값 기준. 검수 전 수치는 0.415)를 모두 만족해야 한다.~~ (아래 Q26으로 대체)
+- Q26 병합 기준 변경(JS 승인): (1) 기존 기획 근거 `keyword_graph`(recall@10 0.025, MRR 0.060) 대비 recall@10·MRR 모두 명확히 높음, (2) `vector_graph` 대비 MRR 높음(> 0.649), (3) `vector_graph` 대비 recall@10이 0.03 이상 낮지 않음(≥ 0.658). 사유: 하이브리드가 대체하는 것은 기획 근거 경로(`keyword_graph`)이고 지식 검색 API(`vector_graph`)는 그대로 남는다. 세 차례 측정에서 recall@10 +0.10은 순위 결합만으로 닿지 않았고(후보 합집합에는 정답 91% 포함), MRR·needs_graph recall@5는 꾸준히 vector_graph보다 높았다. 골든셋이 28개라 0.03은 정답 파일 수 기준 약 케이스 1개 차이 수준이므로 오차 범위로 본다.
 - 기획 근거의 규칙 파일 +100점은 PR2에서 함께 고친다. 규칙 파일은 순위 경쟁에서 빼고 별도 몫(최대 3개)으로 넣는다.
 - PR2는 골든셋 정답 검수(JS)가 끝난 뒤 시작한다.
 
 ## PR2: 하이브리드 검색 (브랜치 `feat/knowledge-retrieval-hybrid`, 2026-12-03)
 
-- 상태: 구현·검증 완료, **병합 기준 미달 → 기본값 꺼짐**(`SOURCE_HYBRID_RETRIEVAL=false`). 커밋만, push·PR 없음.
+- 상태: 구현·검증 완료. 처음 기준(recall@10 ≥0.788)은 미달이었고, Q26 기준 변경·Q27 구성 채택 후 통과해 **기본값 켜짐**(`SOURCE_HYBRID_RETRIEVAL=true`, 아래 Q27·Q26·Q25 절). 커밋만, push·PR 없음.
 - 범위: 기획 근거(`repositories.planning_context`)에만 적용. 지식 검색 API(`source_knowledge.search`)는 바꾸지 않았다.
 
 ### 구현
@@ -258,7 +259,7 @@ vector_graph / hybrid 하위집합:
 
 ### PR2 남은 질문
 
-1. 기준 미달 상태로 기본값 꺼짐을 유지할지, MRR·needs_graph 개선만 보고 켤지 결정 필요.
+1. 기준 미달 상태로 기본값 꺼짐을 유지할지, MRR·needs_graph 개선만 보고 켤지 결정 필요. → Q26·Q27로 해소(기본값 켜짐).
 2. 개선 후보(이번에 적용하지 않음): JSP·매퍼 XML을 그래프에 넣는 추출 보강, 테스트 파일 감점(골든셋 정의와 겹쳐 과적합 위험), 청크 수준 재순위(cross-encoder 등).
 3. 켜면 미리보기·기획 생성에서 질문 하나를 임베딩한다(제한 5초). `published_basis`는 업무 행 잠금 중에 호출된다. 미리보기와 생성 사이 임베딩 성공 여부가 바뀌면 코드 전송 확인 fingerprint가 달라 409가 날 수 있다.
 4. `snapshot.schema.json`이 이전부터 40,000 bytes를 넘어(현재 더 커짐) 이 저장소 분석에서 제외된다.
@@ -321,14 +322,31 @@ vector_graph / hybrid 하위집합:
 | petstore-11 | Y | 0.25 | 0.50 | 0.50 | 0.50 |
 | petstore-12 | Y | 0.33 | 0.33 | 0.33 | 0.33 |
 
-판정: 세 변형 모두 recall@10 기준 미달 → **기본값 꺼짐 유지**(`SOURCE_HYBRID_RETRIEVAL=false`). 코드 기본값은 `DEMOTE_TESTS=True`, `FUSE_KEYWORD=True`로 둔다. `hybrid_tests_nokw`가 recall@10은 가장 높지만(0.725) MRR이 0.796 → 0.713으로 내려가고, 키워드를 빼면 임베딩 실패 시 `keyword_graph` fallback의 그래프 시드가 비어 동작 정의를 다시 해야 해서 기본값으로 바꾸지 않았다.
+판정(당시 기준): 세 변형 모두 recall@10 기준 미달 → **기본값 꺼짐 유지**(이후 Q26·Q27에서 변경)(`SOURCE_HYBRID_RETRIEVAL=false`). 코드 기본값은 `DEMOTE_TESTS=True`, `FUSE_KEYWORD=True`로 둔다. `hybrid_tests_nokw`가 recall@10은 가장 높지만(0.725) MRR이 0.796 → 0.713으로 내려가고, 키워드를 빼면 임베딩 실패 시 `keyword_graph` fallback의 그래프 시드가 비어 동작 정의를 다시 해야 해서 기본값으로 바꾸지 않았다.
 
 관찰:
 - (a)는 jpetstore recall@10을 0.664 → 0.592로 낮췄다(MRR 0.778 → 0.829). JSP·XML이 그래프로 닿게 됐지만 상위 10개 안에서 다른 정답(서비스·매퍼 Java)과 자리를 다투고, 컨트롤러 하나가 뷰 여러 개와 연결돼 요청과 무관한 JSP도 함께 올라온다.
 - (b)는 모든 지표를 올렸다(recall@10 +0.037, MRR +0.027).
 - (c)는 studio recall@10을 0.688 → 0.781로 올렸지만 MRR을 0.771 → 0.625로 낮췄다. jpetstore는 키워드 일치가 없어 변화 없음.
 
+### Q27·Q26·Q25 (2026-12-03, JS 승인)
+
+- Q27: JSP 뷰 연결을 끄고 MyBatis statement 연결만 남긴 변형(테스트 감점·키워드 RRF 포함)을 1회 측정했다. 비교 규칙은 측정 전에 정했다: `hybrid_tests`(JSP+statement)보다 recall@10이 높고 MRR이 기준을 유지하면 채택. 측정은 같은 v4 그래프에서 `view` 간선만 확장에서 뺀 방식(JSP 노드는 그 간선으로만 닿으므로 순위상 그래프에서 제거한 것과 같다). 원본 [logs/q27-statement-2026-12-03.json](logs/q27-statement-2026-12-03.json).
+
+| 전략 | recall@10 | MRR | needs_graph r@5 | jpetstore recall@10 |
+| --- | --- | --- | --- | --- |
+| keyword_graph (기존 기획 근거) | 0.025 | 0.060 | 0.009 | 0.058 |
+| vector_graph | 0.688 | 0.649 | 0.401 | 0.639 |
+| hybrid_tests (JSP+statement) | 0.671 | 0.796 | 0.449 | 0.650 |
+| hybrid_tests + statement만 | 0.684 | 0.804 | 0.531 | 0.681 |
+
+- 판정: statement만 남긴 구성이 모든 지표에서 나아 채택했다. 연결 없는 변형(조건부 측정)은 필요하지 않아 측정하지 않았다. 채택 구성은 Q26 기준 (1) 0.684/0.804 ≫ 0.025/0.060, (2) MRR 0.804 > 0.649, (3) recall@10 0.684 ≥ 0.658을 모두 통과한다. 구현을 빌드 시점 그래프(`add_framework_links`에서 JSP 연결 삭제)로 옮긴 뒤 같은 환경에서 다시 돌려 수치가 같음을 확인했다(동일성 확인용 1회, 조정 아님, [logs/adopted-hybrid-2026-12-03.json](logs/adopted-hybrid-2026-12-03.json)).
+- 기본값: `SOURCE_HYBRID_RETRIEVAL=true`, `DEMOTE_TESTS=True`, `FUSE_KEYWORD=True`. 측정용 간선 제외 설정은 제거했다.
+- Q25 적용: (1) 프로젝트 생성은 프로젝트 advisory lock·업무 행 잠금 전에 `repositories.planning_vector`로 질문을 임베딩하고, 잠금 안의 `ready_basis`/`published_basis`에는 미리 계산한 벡터(실패 시 None → `keyword_graph`)를 넘겨 잠금 중 임베딩 호출을 없앴다. (2) live 동의 확인에서 fingerprint가 다르고 생성 근거가 `hybrid`면 벡터 없이(`keyword_graph`) 다시 계산해 미리보기의 대체 근거와 맞으면 그대로 생성한다. 미리보기 `hybrid` → 생성 시 임베딩 실패는 확인한 근거를 재현할 수 없어 기존처럼 409다.
+- 회귀 테스트(opt-in, 실제 pgvector·Graphify): 미리보기 `keyword_graph` 후 생성 시 임베딩 정상 → 201이고 근거가 미리보기와 같음, 미리보기 `hybrid` → 생성도 같은 근거, 두 경우 모두 생성 중 임베딩 1회이며 그 시점에 잡힌 advisory lock이 0개임을 다른 연결에서 확인. 표준 테스트: 미리 계산한 벡터/None 경로가 임베딩을 호출하지 않음.
+
 ### PR2 남은 작업
 
-- Q25(미리보기에서 쓴 retrieval 경로를 생성에서 고정): 기본값이 꺼져 있어 적용하지 않았다. 켜기 전에 필요하다. 지금은 미리보기와 생성 사이에 임베딩 성공 여부가 바뀌면 근거·fingerprint가 달라져 409가 날 수 있다.
-- 켜려면 recall@10 기준을 다시 정하거나, 뷰 연결을 요청과 관련된 컨트롤러 메서드 단위로 좁히는 등 순위 결합을 개선해야 한다. 골든셋 28개에서 1케이스 차이는 recall 약 2~4%p다.
+- 기존 knowledge-v3 스냅샷은 계속 쓸 수 있지만 클러스터·statement 연결이 없다. 새 근거 품질을 쓰려면 다시 분석하고 업무를 다시 게시한다. API·worker의 `SOURCE_HYBRID_RETRIEVAL`을 같게 맞춘다.
+- 미리보기 `hybrid` → 생성 시 임베딩 장애는 409로 남는다(재시도 필요).
+- 골든셋 28개 기준이며 실제 업무 저장소 품질은 미확인.
