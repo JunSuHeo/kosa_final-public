@@ -262,3 +262,73 @@ vector_graph / hybrid 하위집합:
 2. 개선 후보(이번에 적용하지 않음): JSP·매퍼 XML을 그래프에 넣는 추출 보강, 테스트 파일 감점(골든셋 정의와 겹쳐 과적합 위험), 청크 수준 재순위(cross-encoder 등).
 3. 켜면 미리보기·기획 생성에서 질문 하나를 임베딩한다(제한 5초). `published_basis`는 업무 행 잠금 중에 호출된다. 미리보기와 생성 사이 임베딩 성공 여부가 바뀌면 코드 전송 확인 fingerprint가 달라 409가 날 수 있다.
 4. `snapshot.schema.json`이 이전부터 40,000 bytes를 넘어(현재 더 커짐) 이 저장소 분석에서 제외된다.
+
+### PR2b: 그래프 추출 보강·테스트 감점·키워드 제외 변형 (2026-12-03, JS 승인 Q22·Q24·Q25)
+
+- 골든셋: studio-08 요청을 "와이어프레임 표 블록에 열 정렬과 페이지 표시를 추가하고 싶어요."로 바꿨다(정답 유지, `table`이 이미 있어 "새로 추가" 문장이 부정확했음).
+- (a) 그래프 추출 보강(`source_knowledge.add_framework_links`, knowledge-v4 그래프에만 적용): MyBatis 매퍼 XML의 `select/insert/update/delete` id ↔ 이미 namespace로 연결된 Java 매퍼의 같은 이름 메서드 노드(정확히 하나일 때만, `mybatis_statement`). `@Controller` 파일의 `return "a/B";` 또는 `static final String X = "a/B";` 뷰 이름 ↔ `/a/B.jsp`로 끝나는 JSP(정확히 하나일 때만, `:` 포함 redirect/forward 제외, `view`). 기존 `add_mybatis_links` 원칙(정적·결정적·모호하면 미연결, 엔티티·구문 오류 XML 제외)을 따른다. jpetstore에서 statement 25개, view 18개가 연결됐다. 새 간선 가중치는 측정 전에 `mybatis_statement` 1.0, `view` 0.8로 정했다.
+- (b) 테스트 파일 감점(`DEMOTE_TESTS`, 하이브리드 경로): 디렉터리 `test/tests/__tests__/spec/specs/e2e` 또는 파일명 `test_*.py`, `*_test.py|go`, `*.test|spec.(j|t)s(x)`, `*Test|Tests|IT.java`는 운영 코드 근거 뒤로 보낸다. 요청에 "테스트", "test(s)", "spec(s)"가 있으면 감점하지 않는다.
+- (c) RRF에서 키워드 목록 제외 변형(`FUSE_KEYWORD=False`): 벡터·그래프 순위만 합치고 키워드 점수는 파일 안 발췌 순서에만 쓴다.
+- 측정: 변형별 1회, 추가 가중치 조정 없음. 원본 [logs/pr2b-2026-12-03.json](logs/pr2b-2026-12-03.json). 케이스 오류 0.
+
+| 전략 (28 케이스) | recall@10 (≥0.788) | MRR (≥0.649) | needs_graph r@5 (>0.401) | 판정 |
+| --- | --- | --- | --- | --- |
+| vector_graph | 0.688 | 0.649 | 0.401 | 기준선 |
+| hybrid | 0.634 | 0.769 | 0.417 | 미달(recall@10) |
+| hybrid_tests | 0.671 | 0.796 | 0.449 | 미달(recall@10) |
+| hybrid_tests_nokw | 0.725 | 0.713 | 0.449 | 미달(recall@10) |
+
+`hybrid` = PR2 설정 + (a), `hybrid_tests` = + (b), `hybrid_tests_nokw` = + (c).
+
+하위집합 recall@10 / MRR:
+
+| 범위 | vector_graph | hybrid | hybrid_tests | hybrid_tests_nokw |
+| --- | --- | --- | --- | --- |
+| no_graph | 0.750 / 0.617 | 0.750 / 0.817 | 0.833 / 0.833 | 0.900 / 0.658 |
+| repo:studio | 0.724 / 0.650 | 0.667 / 0.724 | 0.688 / 0.771 | 0.781 / 0.625 |
+| repo:jpetstore | 0.639 / 0.649 | 0.592 / 0.829 | 0.650 / 0.830 | 0.650 / 0.830 |
+
+케이스별 recall@10:
+
+| 케이스 | needs_graph | vector_graph | hybrid | hybrid_tests | hybrid_tests_nokw |
+| --- | --- | --- | --- | --- | --- |
+| studio-01 | Y | 1.00 | 1.00 | 1.00 | 0.67 |
+| studio-02 | N | 1.00 | 1.00 | 1.00 | 1.00 |
+| studio-03 | Y | 0.50 | 0.75 | 0.75 | 1.00 |
+| studio-04 | Y | 1.00 | 0.25 | 0.25 | 0.25 |
+| studio-05 | Y | 1.00 | 1.00 | 1.00 | 1.00 |
+| studio-06 | Y | 0.25 | 0.75 | 0.75 | 1.00 |
+| studio-07 | N | 0.33 | 0.67 | 0.67 | 0.67 |
+| studio-08 | N | 0.67 | 0.67 | 0.67 | 0.67 |
+| studio-09 | Y | 0.67 | 0.33 | 0.33 | 0.67 |
+| studio-10 | N | 1.00 | 0.67 | 1.00 | 1.00 |
+| studio-11 | N | 0.33 | 0.67 | 0.67 | 0.67 |
+| studio-12 | N | 1.00 | 0.33 | 0.33 | 1.00 |
+| studio-13 | Y | 0.75 | 0.50 | 0.50 | 0.50 |
+| studio-14 | N | 0.67 | 1.00 | 1.00 | 1.00 |
+| studio-15 | Y | 0.75 | 0.75 | 0.75 | 0.75 |
+| studio-16 | Y | 0.67 | 0.33 | 0.33 | 0.67 |
+| petstore-01 | Y | 0.80 | 0.60 | 0.80 | 0.80 |
+| petstore-02 | Y | 0.50 | 0.25 | 0.25 | 0.25 |
+| petstore-03 | Y | 1.00 | 0.80 | 0.80 | 0.80 |
+| petstore-04 | Y | 1.00 | 0.83 | 0.83 | 0.83 |
+| petstore-05 | N | 0.50 | 0.50 | 1.00 | 1.00 |
+| petstore-06 | Y | 0.75 | 0.75 | 0.75 | 0.75 |
+| petstore-07 | N | 1.00 | 1.00 | 1.00 | 1.00 |
+| petstore-08 | Y | 0.33 | 0.33 | 0.33 | 0.33 |
+| petstore-09 | N | 1.00 | 1.00 | 1.00 | 1.00 |
+| petstore-10 | Y | 0.20 | 0.20 | 0.20 | 0.20 |
+| petstore-11 | Y | 0.25 | 0.50 | 0.50 | 0.50 |
+| petstore-12 | Y | 0.33 | 0.33 | 0.33 | 0.33 |
+
+판정: 세 변형 모두 recall@10 기준 미달 → **기본값 꺼짐 유지**(`SOURCE_HYBRID_RETRIEVAL=false`). 코드 기본값은 `DEMOTE_TESTS=True`, `FUSE_KEYWORD=True`로 둔다. `hybrid_tests_nokw`가 recall@10은 가장 높지만(0.725) MRR이 0.796 → 0.713으로 내려가고, 키워드를 빼면 임베딩 실패 시 `keyword_graph` fallback의 그래프 시드가 비어 동작 정의를 다시 해야 해서 기본값으로 바꾸지 않았다.
+
+관찰:
+- (a)는 jpetstore recall@10을 0.664 → 0.592로 낮췄다(MRR 0.778 → 0.829). JSP·XML이 그래프로 닿게 됐지만 상위 10개 안에서 다른 정답(서비스·매퍼 Java)과 자리를 다투고, 컨트롤러 하나가 뷰 여러 개와 연결돼 요청과 무관한 JSP도 함께 올라온다.
+- (b)는 모든 지표를 올렸다(recall@10 +0.037, MRR +0.027).
+- (c)는 studio recall@10을 0.688 → 0.781로 올렸지만 MRR을 0.771 → 0.625로 낮췄다. jpetstore는 키워드 일치가 없어 변화 없음.
+
+### PR2 남은 작업
+
+- Q25(미리보기에서 쓴 retrieval 경로를 생성에서 고정): 기본값이 꺼져 있어 적용하지 않았다. 켜기 전에 필요하다. 지금은 미리보기와 생성 사이에 임베딩 성공 여부가 바뀌면 근거·fingerprint가 달라져 409가 날 수 있다.
+- 켜려면 recall@10 기준을 다시 정하거나, 뷰 연결을 요청과 관련된 컨트롤러 메서드 단위로 좁히는 등 순위 결합을 개선해야 한다. 골든셋 28개에서 1케이스 차이는 recall 약 2~4%p다.

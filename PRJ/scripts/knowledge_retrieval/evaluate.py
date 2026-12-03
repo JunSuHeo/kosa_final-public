@@ -8,6 +8,8 @@ Strategies (add one by registering a function in STRATEGIES):
   keyword_graph  repositories.planning_context with the knowledge graph (-2 neighbour boost)
   vector_graph   source_knowledge.search (pgvector top hits + one graph hop), the knowledge search API path
   hybrid         planning_context with SOURCE_HYBRID_RETRIEVAL (keyword + pgvector RRF + weighted two-hop graph)
+  hybrid_tests   hybrid with test files after production code (DEMOTE_TESTS)
+  hybrid_tests_nokw  hybrid_tests without the keyword list in the fusion (FUSE_KEYWORD=False)
 Each strategy is also scored as "<name>:no_rules": the same ranking without RULE_FILES (README,
 AGENTS.md, package.json...), which planning_context always ranks first regardless of the request.
 
@@ -131,19 +133,33 @@ def vector_graph(ctx, request):
     return related
 
 
+def hybrid_variant(fuse_keyword, demote_tests):
+    def strategy(ctx, request):
+        from app import repositories
+        from app.config import settings
+        settings().source_hybrid_retrieval = True
+        repositories.FUSE_KEYWORD, repositories.DEMOTE_TESTS = fuse_keyword, demote_tests
+        return hybrid(ctx, request)
+    return strategy
+
+
 def hybrid(ctx, request):
-    from app.config import settings
     from app.repositories import planning_context
-    settings().source_hybrid_retrieval = True
     context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"])
     if context["retrieval"] != "hybrid":  # a silent fallback would understate the strategy
         raise RuntimeError("retrieval fell back to " + context["retrieval"])
     return [item["path"] for item in context["evidence"]]
 
 
-STRATEGIES = {"keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph, "hybrid": hybrid}
+STRATEGIES = {
+    "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
+    # knowledge-v4 graph (clusters + MyBatis statement / JSP view links); variants of planning_context's fusion
+    "hybrid": hybrid_variant(fuse_keyword=True, demote_tests=False),
+    "hybrid_tests": hybrid_variant(fuse_keyword=True, demote_tests=True),
+    "hybrid_tests_nokw": hybrid_variant(fuse_keyword=False, demote_tests=True),
+}
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
-HYBRID = {"hybrid"}
+HYBRID = {"hybrid", "hybrid_tests", "hybrid_tests_nokw"}
 
 
 # ---------- isolated setup ----------

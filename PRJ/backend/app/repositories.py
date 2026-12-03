@@ -440,7 +440,7 @@ def process_analysis(snapshot_id):
                 stage = "graph"
                 try:
                     graph = source_knowledge.build_graph(result["files"], settings().source_graphify_binary,
-                                                        cluster=settings().source_hybrid_retrieval)
+                                                        hybrid=settings().source_hybrid_retrieval)
                     try:
                         history = source_history(source, snapshot["commit_sha"], result["files"])
                     except (RepositoryError, OSError, KeyError, TypeError, ValueError):
@@ -466,6 +466,16 @@ RRF_K = 60
 GRAPH_WEIGHT = 0.5  # graph neighbours are indirect evidence; let direct matches lead
 RRF_DEPTH = 20  # only each retriever's top paths vote; long noisy tails would otherwise outvote strong single hits
 MAX_RULE_FILES = 3
+FUSE_KEYWORD = True  # False fuses only the vector and graph ranks; keyword scores still order chunks in a file
+DEMOTE_TESTS = True
+TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "e2e"}
+TEST_NAME = re.compile(r"^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$|(?:Test|Tests|IT)\.java$")
+TEST_REQUEST = re.compile(r"테스트|(?i:\btests?\b|\bspecs?\b)")
+
+
+def is_test(path):
+    parts = PurePosixPath(path).parts
+    return any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.search(parts[-1]))
 
 
 def evidence_item(snapshot, path, offset, quote, digest):
@@ -519,14 +529,15 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c):
                 vector = {}
     files = {path for path, *_ in chunks}
     semantic = [path for path in vector if path in files and path not in rule]
-    ranked = fuse(keyword, semantic)
+    voting = keyword if FUSE_KEYWORD else []
+    ranked = fuse(voting, semantic)
     graph = []
     if index:
         seeds = {path: 1 / (rank + 1) for rank, path in enumerate(ranked[:8])}
         reach = source_knowledge.expand(index["graph"], seeds)
         graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
                  if path in files and path not in rule]
-        ranked = fuse(keyword, semantic, graph, weights=[1, 1, GRAPH_WEIGHT])
+        ranked = fuse(voting, semantic, graph, weights=[1, 1, GRAPH_WEIGHT])
     order = {path: rank for rank, path in enumerate(ranked)}
     # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
     lines_before = {}
@@ -534,9 +545,12 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c):
         if path in files:
             content = snapshot["analysis"]["files"][path]
             lines_before[path] = content[:offset].count("\n") // 16 * 16
+    # Tests follow production code unless the request asks about tests.
+    demote = DEMOTE_TESTS and not TEST_REQUEST.search(request)
     def rank(chunk):
         path, offset, _, _, score = chunk
-        return (order.get(path, len(order)), lines_before.get(path) != offset, -score, offset, path)
+        return (demote and is_test(path), order.get(path, len(order)), lines_before.get(path) != offset,
+                -score, offset, path)
     rules = sorted((chunk for chunk in chunks if chunk[0] in rule and chunk[1] == 0),
                    key=lambda chunk: (-chunk[4], chunk[0].count("/"), chunk[0]))[:MAX_RULE_FILES]
     reserved, reserved_bytes = take_evidence(snapshot, [chunk[:4] for chunk in rules])

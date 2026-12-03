@@ -83,6 +83,46 @@ def graph_of(edges, communities=None):
     return {"nodes": nodes, "edges": [list(edge) for edge in edges]}
 
 
+def test_framework_links_need_one_unambiguous_target():
+    mapper = ('<mapper namespace="com.example.OrderMapper"><select id="find"/><insert id="save"/>'
+              '<update id="missing"/><delete id="twice"/></mapper>')
+    files = {
+        "src/OrderMapper.java": "package com.example;\ninterface OrderMapper {}",
+        "res/OrderMapper.xml": mapper,
+        "web/OrderController.java": ('@Controller\nclass OrderController {\n'
+                                     '  private static final String LIST = "order/List";\n'
+                                     '  String a() { return "order/View"; }\n'
+                                     '  String b() { return "redirect:/order"; }\n'
+                                     '  String c() { return "common/Error"; }\n}'),
+        "web/Api.java": '@RestController\nclass Api { String a() { return "order/List"; } }',
+        "jsp/order/List.jsp": "", "jsp/order/View.jsp": "",
+        "jsp/a/common/Error.jsp": "", "jsp/b/common/Error.jsp": "",
+    }
+    nodes = {
+        "mapper": ("src/OrderMapper.java", "OrderMapper.java"), "find": ("src/OrderMapper.java", ".find()"),
+        "save": ("src/OrderMapper.java", ".save()"), "twice1": ("src/OrderMapper.java", ".twice()"),
+        "twice2": ("src/OrderMapper.java", ".twice()"), "ctl": ("web/OrderController.java", "OrderController.java"),
+        "api": ("web/Api.java", "Api.java"),
+    }
+    graph = {"nodes": {k: {"path": p, "name": n, "kind": "code", "line": 1} for k, (p, n) in nodes.items()}, "edges": []}
+    source_knowledge.add_mybatis_links(graph, files)
+    source_knowledge.add_framework_links(graph, files)
+    links = {(graph["nodes"][a]["name"], graph["nodes"][b]["path"], kind) for a, b, kind in graph["edges"]
+             if kind in {"mybatis_statement", "view"}}
+    assert links == {
+        (".find()", "res/OrderMapper.xml", "mybatis_statement"), (".save()", "res/OrderMapper.xml", "mybatis_statement"),
+        ("OrderController.java", "jsp/order/List.jsp", "view"), ("OrderController.java", "jsp/order/View.jsp", "view"),
+    }
+
+
+def test_test_files_are_recognised():
+    tests = ["src/test/java/a/AppTest.java", "a/OrderIT.java", "backend/tests/x.py", "app/test_a.py", "pkg/a_test.go",
+             "web/a.spec.ts", "web/a.test.tsx", "frontend/e2e/flow.ts"]
+    production = ["src/main/java/a/Contest.java", "app/testing_tools.py", "web/spec_view.tsx", "latest.py"]
+    assert all(repositories.is_test(path) for path in tests)
+    assert not any(repositories.is_test(path) for path in production)
+
+
 def test_two_hop_expansion_weights_edge_kinds_and_decays():
     graph = graph_of([("ctl", "svc", "calls"), ("svc", "mapper", "calls"), ("mapper", "xml", "mybatis_mapper"),
                       ("ctl", "dto", "references"), ("ctl", "util", "indexes")])
@@ -170,6 +210,19 @@ def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
     hybrid = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
     assert hybrid["retrieval"] == "hybrid" and "src/other.py" in [item["path"] for item in hybrid["evidence"][:6]]
 
+    # Test files follow production code unless the request is about tests.
+    snapshot["analysis"]["files"]["tests/test_order.py"] = "def test_order(): pass\n"
+    snapshot["analysis"]["manifest"].append({"path": "tests/test_order.py", "sha256": "0" * 64, "bytes": 1})
+    monkeypatch.setattr(repositories, "DEMOTE_TESTS", True)
+    demoted = [item["path"] for item in repositories.planning_context(source, snapshot, "order")["evidence"]]
+    assert demoted.index("tests/test_order.py") > demoted.index("src/other.py")
+    asked = [item["path"] for item in repositories.planning_context(source, snapshot, "order 테스트")["evidence"]]
+    assert asked.index("tests/test_order.py") < asked.index("src/mapper.py")
+    # Without the keyword vote the vector hit leads; keyword scores still order chunks within a file.
+    monkeypatch.setattr(repositories, "FUSE_KEYWORD", False)
+    vector_led = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
+    assert vector_led["evidence"][0]["path"] == "src/other.py"
+
 
 def test_graph_process_gets_no_api_keys(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "fixture-secret")
@@ -186,7 +239,7 @@ echo '{{"nodes":[{{"id":"a","label":"a.py","file_type":"code","source_file":"a.p
     environment = (tmp_path / "env").read_text()
     assert "fixture-secret" not in environment and "GRAPHIFY_BACKEND=none" in environment
     assert "--code-only" in (tmp_path / "args").read_text() and "--no-cluster" in (tmp_path / "args").read_text()
-    source_knowledge.build_graph({"a.py": ""}, str(binary), cluster=True)
+    source_knowledge.build_graph({"a.py": ""}, str(binary), hybrid=True)
     assert "--no-cluster" not in (tmp_path / "args").read_text()
 
 

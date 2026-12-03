@@ -124,7 +124,7 @@
     {
       "id": "studio-08",
       "repo": "studio",
-      "request": "와이어프레임 화면 블록에 표(테이블) 형태를 새로 추가해 목록 화면을 더 정확히 그리고 싶습니다.",
+      "request": "와이어프레임 표 블록에 열 정렬과 페이지 표시를 추가하고 싶어요.",
       "expected_paths": [
         "PRJ/backend/app/schema.py",
         "PRJ/frontend/src/Wireframes.tsx",

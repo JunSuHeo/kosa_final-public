@@ -24,7 +24,9 @@ CHUNK_CHARS = 2000
 VECTOR_HITS = 40
 # Fixed before evaluation, not fitted to the golden set: explicit links first, loose references last.
 EDGE_WEIGHTS = {"mybatis_mapper": 1.0, "calls": 0.8, "implements": 0.8, "inherits": 0.8, "extends": 0.8,
-                "imports": 0.6, "imports_from": 0.6, "references": 0.5}
+                "imports": 0.6, "imports_from": 0.6, "references": 0.5,
+                # Added with the framework links, fixed before their only measurement.
+                "mybatis_statement": 1.0, "view": 0.8}
 OTHER_EDGE_WEIGHT = 0.3
 HOP_DECAY = 0.5
 MAX_MODULES = 10
@@ -85,7 +87,56 @@ def add_mybatis_links(graph, files):
     graph["edges"] = links + graph["edges"]
 
 
-def build_graph(files, binary, cluster=False):
+def mapper_root(content):
+    if "<!entity" in content.lower():
+        return None
+    try:
+        root = ElementTree.fromstring(content.lstrip("\ufeff"))
+    except (ElementTree.ParseError, ValueError):
+        return None
+    return root if root.tag == "mapper" else None
+
+
+def add_framework_links(graph, files):
+    """Static links Graphify cannot see; ambiguous names are left unlinked.
+
+    - MyBatis statement id -> the one same-named method of the mapper interface already linked to the XML.
+    - Spring MVC @Controller view name (`return "a/B"` or a static final String) -> the one JSP ending in /a/B.jsp.
+    """
+    nodes = graph["nodes"]
+    links = []
+    mapped = {edge[1]: nodes[edge[0]]["path"] for edge in graph["edges"] if edge[2] == "mybatis_mapper"}
+    for xml_id, interface in mapped.items():
+        root = mapper_root(files[nodes[xml_id]["path"]])
+        if root is None:
+            continue
+        for statement in root:
+            if statement.tag not in {"select", "insert", "update", "delete"} or not statement.get("id"):
+                continue
+            methods = [node_id for node_id, node in nodes.items()
+                       if node["path"] == interface and node["name"] == "." + statement.get("id") + "()"]
+            if len(methods) == 1:
+                links.append([methods[0], xml_id, "mybatis_statement"])
+    pages = [path for path in files if path.endswith(".jsp")]
+    anchors = {}
+    for node_id, node in nodes.items():
+        anchors.setdefault(node["path"], node_id)
+    for path, content in sorted(files.items()):
+        if not path.endswith(".java") or path not in anchors or not re.search(r"^\s*@Controller\b", content, re.MULTILINE):
+            continue
+        views = re.findall(r'\breturn\s+"([\w./-]+)"\s*;|\bstatic\s+final\s+String\s+\w+\s*=\s*"([\w./-]+)"\s*;', content)
+        for view in sorted({a or b for a, b in views}):
+            targets = [page for page in pages if page == view + ".jsp" or page.endswith("/" + view + ".jsp")]
+            if len(targets) != 1:
+                continue
+            node_id = "jsp:" + targets[0]
+            nodes.setdefault(node_id, {"path": targets[0], "name": PurePosixPath(targets[0]).name, "kind": "file", "line": 1})
+            links.append([anchors[path], node_id, "view"])
+    # Explicit framework links go first, like the mapper links, for related_paths' capped edge order.
+    graph["edges"] = links + graph["edges"]
+
+
+def build_graph(files, binary, hybrid=False):
     executable = Path(binary)
     if not executable.is_absolute():
         raise KnowledgeError("Graphify 실행 파일은 절대 경로여야 합니다.")
@@ -119,7 +170,7 @@ def build_graph(files, binary, cluster=False):
             raise KnowledgeError("지원하는 Graphify 버전과 일치하지 않습니다.")
         # One worker keeps extraction in this process, so a timeout leaves no children behind.
         # Clustering is local graph community detection; GRAPHIFY_BACKEND=none keeps it free of LLM calls.
-        run("extract", str(checkout), "--code-only", *([] if cluster else ["--no-cluster"]), "--no-gitignore",
+        run("extract", str(checkout), "--code-only", *([] if hybrid else ["--no-cluster"]), "--no-gitignore",
             "--max-workers", "1", "--out", str(root / "result"),
             stdout=subprocess.DEVNULL, timeout=60)
         with (root / "result/graphify-out/graph.json").open("rb") as output:
@@ -130,6 +181,8 @@ def build_graph(files, binary, cluster=False):
         if not graph["nodes"]:
             raise KnowledgeError("분석 가능한 Graphify 그래프 노드가 없습니다.")
         add_mybatis_links(graph, files)
+        if hybrid:
+            add_framework_links(graph, files)
         return graph
 
 
