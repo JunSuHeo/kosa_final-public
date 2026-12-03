@@ -1,0 +1,860 @@
+{
+  "version": 1,
+  "repo": {
+    "id": "realworld",
+    "url": "https://github.com/gothinkster/spring-boot-realworld-example-app.git",
+    "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a",
+    "analysis_paths": [],
+    "license": "MIT"
+  },
+  "description": "PR3 api_spec evidence pack 재측정용 대표 기획(RealWorld 블로그 서비스, Spring Boot @RestController + MyBatis). 한국어 요구사항·기능·흐름을 직접 작성했다. expected_routes는 고정 커밋에서 제품 route 추출기가 확인하는 기존 경로 중 이 기획이 재사용·수정해야 할 것(사전 등록, 결과를 보고 바꾸지 않음). expected_new는 새로 필요한 기능의 설명이며 채점하지 않는다.",
+  "cases": [
+    {
+      "id": "article-draft",
+      "request": "글을 쓰다가 임시 저장해 두고, 내 임시 글 목록에서 다시 열어 고친 뒤 발행할 수 있게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "POST",
+          "/articles"
+        ],
+        [
+          "GET",
+          "/articles/{slug}"
+        ],
+        [
+          "PUT",
+          "/articles/{slug}"
+        ]
+      ],
+      "expected_new": [
+        "임시 글 목록 조회"
+      ],
+      "plan": {
+        "prd": {
+          "title": "게시글 임시 저장과 발행",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "글을 쓰다가 임시 저장해 두고, 내 임시 글 목록에서 다시 열어 고친 뒤 발행할 수 있게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "회원"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "임시 저장",
+            "description": "작성 중인 글을 발행하지 않고 저장할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "임시 글 수정·발행",
+            "description": "임시 저장한 글을 다시 열어 수정하고 발행할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "글 작성·임시 저장",
+            "description": "제목, 설명, 본문, 태그를 입력하고 임시 저장 또는 발행을 고른다. 임시 저장한 글은 다른 사람에게 보이지 않는다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r2",
+            "title": "임시 글 목록",
+            "description": "내가 임시 저장한 글만 최신순으로 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r2",
+            "title": "글 수정·발행",
+            "description": "글을 열어 내용을 고치고 발행하면 전체 글 목록에 나타난다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "글 작성",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "내 임시 글",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "screen",
+              "title": "글 수정",
+              "section": "main",
+              "feature_ids": [
+                "f3"
+              ],
+              "x": 600,
+              "y": 0
+            },
+            {
+              "id": "n4",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 800,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "comment-moderation",
+      "request": "게시글 댓글에 욕설이 있으면 등록을 막고, 글쓴이가 자기 글의 댓글을 지울 수 있고, 다른 사람은 댓글을 신고할 수 있게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/articles/{slug}/comments"
+        ],
+        [
+          "POST",
+          "/articles/{slug}/comments"
+        ],
+        [
+          "DELETE",
+          "/articles/{slug}/comments/{id}"
+        ]
+      ],
+      "expected_new": [
+        "댓글 신고 접수"
+      ],
+      "plan": {
+        "prd": {
+          "title": "댓글 관리와 신고",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "게시글 댓글에 욕설이 있으면 등록을 막고, 글쓴이가 자기 글의 댓글을 지울 수 있고, 다른 사람은 댓글을 신고할 수 있게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "회원"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "댓글 등록 검사",
+            "description": "금칙어가 들어간 댓글은 등록하지 않고 이유를 알려야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "댓글 삭제",
+            "description": "댓글 작성자와 글 작성자는 댓글을 삭제할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r3",
+            "title": "댓글 신고",
+            "description": "다른 회원의 댓글을 신고할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "댓글 보기·작성",
+            "description": "게시글 아래에 댓글 목록을 보여 주고, 댓글을 쓰면 금칙어를 검사한 뒤 등록한다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r2",
+            "title": "댓글 삭제",
+            "description": "댓글 작성자 또는 글 작성자가 삭제를 누르면 댓글을 지운다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r3",
+            "title": "댓글 신고",
+            "description": "신고 사유를 골라 댓글을 신고하면 접수 결과를 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "게시글 상세",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "댓글 관리",
+              "section": "main",
+              "feature_ids": [
+                "f2",
+                "f3"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 600,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "follow-feed",
+      "request": "작가 프로필에서 팔로우하고, 내 피드에서 팔로우한 작가의 글만 태그별로 걸러 볼 수 있게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/profiles/{username}"
+        ],
+        [
+          "POST",
+          "/profiles/{username}/follow"
+        ],
+        [
+          "DELETE",
+          "/profiles/{username}/follow"
+        ],
+        [
+          "GET",
+          "/articles/feed"
+        ]
+      ],
+      "expected_new": [],
+      "plan": {
+        "prd": {
+          "title": "팔로우 피드 필터",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "작가 프로필에서 팔로우하고, 내 피드에서 팔로우한 작가의 글만 태그별로 걸러 볼 수 있게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "회원"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "작가 팔로우",
+            "description": "회원은 작가 프로필에서 팔로우와 팔로우 취소를 할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "피드 태그 필터",
+            "description": "내 피드에서 팔로우한 작가의 글을 태그로 걸러 볼 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "작가 프로필",
+            "description": "작가 이름, 소개, 사진과 팔로우 여부를 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r1",
+            "title": "팔로우·취소",
+            "description": "팔로우 버튼을 누르면 팔로우하고, 다시 누르면 취소한다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r2",
+            "title": "내 피드",
+            "description": "팔로우한 작가의 글을 최신순으로 보여 주고, 태그를 고르면 그 태그의 글만 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "작가 프로필",
+              "section": "main",
+              "feature_ids": [
+                "f1",
+                "f2"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "내 피드",
+              "section": "main",
+              "feature_ids": [
+                "f3"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 600,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "tag-explore",
+      "request": "인기 태그를 보여 주고 태그를 누르면 그 태그의 글 목록이 나오게 하고, 목록에서 바로 좋아요를 누르거나 취소할 수 있게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/tags"
+        ],
+        [
+          "GET",
+          "/articles"
+        ],
+        [
+          "POST",
+          "/articles/{slug}/favorite"
+        ],
+        [
+          "DELETE",
+          "/articles/{slug}/favorite"
+        ]
+      ],
+      "expected_new": [],
+      "plan": {
+        "prd": {
+          "title": "태그 탐색과 좋아요",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "인기 태그를 보여 주고 태그를 누르면 그 태그의 글 목록이 나오게 하고, 목록에서 바로 좋아요를 누르거나 취소할 수 있게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "회원"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "태그 탐색",
+            "description": "인기 태그 목록과 태그별 글 목록을 볼 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "좋아요",
+            "description": "글 목록에서 좋아요와 좋아요 취소를 할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "인기 태그",
+            "description": "많이 쓰인 태그를 목록으로 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r1",
+            "title": "태그별 글 목록",
+            "description": "태그를 고르면 그 태그가 붙은 글을 최신순으로 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r2",
+            "title": "좋아요·취소",
+            "description": "글 목록에서 하트를 누르면 좋아요하고 개수가 바뀐다. 다시 누르면 취소한다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "홈",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "태그별 글",
+              "section": "main",
+              "feature_ids": [
+                "f2",
+                "f3"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 600,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "account-settings",
+      "request": "회원가입 때 약관 동의를 받고, 설정 화면에서 비밀번호를 바꿀 때 현재 비밀번호를 한 번 더 확인하게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "POST",
+          "/users"
+        ],
+        [
+          "POST",
+          "/users/login"
+        ],
+        [
+          "GET",
+          "/user"
+        ],
+        [
+          "PUT",
+          "/user"
+        ]
+      ],
+      "expected_new": [],
+      "plan": {
+        "prd": {
+          "title": "회원가입 약관 동의와 설정 보안",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "회원가입 때 약관 동의를 받고, 설정 화면에서 비밀번호를 바꿀 때 현재 비밀번호를 한 번 더 확인하게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "회원"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "약관 동의",
+            "description": "회원가입 때 필수 약관 동의를 받아야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "설정 변경 확인",
+            "description": "비밀번호를 바꿀 때 현재 비밀번호를 확인해야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "회원가입",
+            "description": "이름, 이메일, 비밀번호와 약관 동의를 받아 가입시킨다. 동의하지 않으면 가입하지 않는다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r1",
+            "title": "로그인",
+            "description": "이메일과 비밀번호로 로그인한다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r2",
+            "title": "내 정보 보기",
+            "description": "설정 화면에 현재 이메일, 이름, 소개, 사진을 보여 준다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f4",
+            "requirement_id": "r2",
+            "title": "내 정보 수정",
+            "description": "정보를 수정해 저장한다. 비밀번호를 바꿀 때는 현재 비밀번호가 맞아야 저장한다.",
+            "actor": "회원",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "회원가입",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "로그인",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "screen",
+              "title": "설정",
+              "section": "main",
+              "feature_ids": [
+                "f3",
+                "f4"
+              ],
+              "x": 600,
+              "y": 0
+            },
+            {
+              "id": "n4",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 800,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    }
+  ]
+}

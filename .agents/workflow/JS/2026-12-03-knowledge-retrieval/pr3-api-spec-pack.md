@@ -147,3 +147,42 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 
 - 판정: 병합 기준 **미확인**(측정 장치 결함). `API_SPEC_EVIDENCE_PACK` 기본값 false 유지.
 - 재측정 필요: 확인기가 추출할 수 있는 JSON API가 있는 고정 저장소(예: `@RestController` 기반 Spring Boot 샘플, 또는 router 구성이 분석 상한 안에 있는 FastAPI 저장소)를 골라 기획·기대 경로를 새로 사전 등록하고, 드라이런 사전 점검이 통과한 뒤 같은 20회 설계로 다시 측정한다. 저장소 선정은 JS 결정 필요.
+
+## 재측정 저장소 선정 (Q34, JS 승인, 유료 호출 없음)
+
+조건: Spring Boot + `@RestController`(가능하면 MyBatis), 라이선스 명확, 핵심 파일이 분석 상한 안, 제품 route 추출기로 기대 경로 13개 이상 확인. 후보를 고정 커밋으로 실제 분석(제품 `process_analysis`, Graphify 0.9.124, Ollama embeddinggemma, 격리 pgvector `studio-apispec-pack-eval` 127.0.0.1:54351, knowledge-v4)하고 `EXTRACTORS`로 경로를 셌다.
+
+| 저장소 | 라이선스 | 커밋 | 분석 파일 | 추출 route | MyBatis | 크기·민감 제외 | 판정 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| gothinkster/spring-boot-realworld-example-app | MIT | ee17e31aafe733d98c4853c8b9a74d7f2f6c924a | 109 | **19** (spring_boot) | 예(XML 매퍼 11) | 크기 제외 0. 민감 내용 14개는 모두 `src/test`(테스트 픽스처 이메일) | **1순위** |
+| macrozheng/mall-tiny | Apache-2.0 | a81ec4740a0c7c99a06ebffb43a14168beadffc3 | 95 | **40** (spring_boot) | 예(MyBatis, XML 9) | `sql/mall_tiny.sql`(민감) | 2순위(관리자 권한 관리 도메인) |
+| spring-petclinic/spring-petclinic-rest | Apache-2.0 | 476026ae8bc519b197bc70d55f936b3c6449972d | 122 | 1 | 아니오(JPA/JDBC) | `openapi.yml` 67,354 bytes·postman 컬렉션(크기), `SwaggerConfig.java`·readme(민감) | 제외: 컨트롤러가 OpenAPI로 생성되는 인터페이스를 구현해 매핑이 저장소에 없음 |
+| newbee-ltd/newbee-mall-api | GPL-3.0 | 0879d5a1fac0c2a42c99eaf70d8b2f6e92aa05a4 | 113 | 0 | 예 | `@SpringBootApplication` 클래스와 관리자 API 7개 등 22개(민감, 저자 이메일 머리말), 스키마 SQL(크기) | 제외 |
+| (참고) mybatis/jpetstore-6 | Apache-2.0 | 20055b5b15e353bd8c91551589266136069993c3 | 86 | 0 | 예 | - | 제외: 화면 이름 반환 컨트롤러 |
+
+선택: realworld. 경로 수가 기준을 넘고, 순수 MyBatis XML 매퍼라 그래프의 MyBatis 연결이 쓰이며, 블로그 서비스 기능이 한국어 현업 기획으로 쓰기 쉽다. mall-tiny는 경로가 더 많지만 관리자 권한 관리 한 영역이라 기획 다양성이 낮아 2순위로 둔다.
+
+### 사전 등록 기획 (realworld, [api_spec_cases_realworld.json](../../../../PRJ/scripts/knowledge_retrieval/api_spec_cases_realworld.json))
+
+재사용·수정·신규가 섞이도록 썼다. `expected_routes` 18개(× 2 반복 = 36)는 추출기가 확인하는 19개 중 기획이 재사용·수정해야 할 기존 경로이고, `expected_new`는 새로 필요한 기능(채점하지 않음)이다. 결과를 본 뒤 바꾸지 않는다.
+
+| 케이스 | 요청 | 기대 기존 경로 | 신규 예상 |
+| --- | --- | --- | --- |
+| article-draft | 글을 쓰다가 임시 저장해 두고, 내 임시 글 목록에서 다시 열어 고친 뒤 발행할 수 있게 하고 싶어요. | `POST /articles`, `GET /articles/{slug}`, `PUT /articles/{slug}` | 임시 글 목록 조회 |
+| comment-moderation | 게시글 댓글에 욕설이 있으면 등록을 막고, 글쓴이가 자기 글의 댓글을 지울 수 있고, 다른 사람은 댓글을 신고할 수 있게 하고 싶어요. | `GET /articles/{slug}/comments`, `POST /articles/{slug}/comments`, `DELETE /articles/{slug}/comments/{id}` | 댓글 신고 접수 |
+| follow-feed | 작가 프로필에서 팔로우하고, 내 피드에서 팔로우한 작가의 글만 태그별로 걸러 볼 수 있게 하고 싶어요. | `GET /profiles/{username}`, `POST /profiles/{username}/follow`, `DELETE /profiles/{username}/follow`, `GET /articles/feed` | - |
+| tag-explore | 인기 태그를 보여 주고 태그를 누르면 그 태그의 글 목록이 나오게 하고, 목록에서 바로 좋아요를 누르거나 취소할 수 있게 하고 싶어요. | `GET /tags`, `GET /articles`, `POST /articles/{slug}/favorite`, `DELETE /articles/{slug}/favorite` | - |
+| account-settings | 회원가입 때 약관 동의를 받고, 설정 화면에서 비밀번호를 바꿀 때 현재 비밀번호를 한 번 더 확인하게 하고 싶어요. | `POST /users`, `POST /users/login`, `GET /user`, `PUT /user` | - |
+
+### 드라이런 (모델 호출 없음, [logs/pr3-pack-dryrun-realworld-2026-12-03.json](logs/pr3-pack-dryrun-realworld-2026-12-03.json))
+
+- preflight: 추출 route 19개, 확인 불가 기대 경로 0개 → 통과.
+- 기본 근거: 5 케이스 모두 `retrieval=hybrid`, 40개, `git-text.v1.knowledge-v4`.
+- 묶음: 5 케이스 모두 20개, `vector_graph`, 13,642~15,973 bytes.
+- 경로를 선언한 API 파일 포함 여부(기본 / 묶음): article-draft ArticleApi / ArticleApi·ArticlesApi, comment-moderation CommentsApi / +ArticleApi·CurrentUserApi·UsersApi, follow-feed ArticlesApi·ProfileApi·TagsApi / ArticleApi·ProfileApi, tag-explore ArticleFavoriteApi·ArticlesApi·TagsApi / ArticleApi·ArticleFavoriteApi, account-settings CurrentUserApi·UsersApi / +ArticleFavoriteApi·CommentsApi. 하이브리드 기본 근거가 이미 핵심 API 파일을 상당수 포함하므로 묶음 효과는 jpetstore 예상보다 작을 수 있다(사전 기록).
+- 하네스: `--cases` 옵션 추가(기본 realworld). 사례 파일이 저장소·커밋을 직접 고정한다. golden.json은 바꾸지 않았다.
+
+### 실행 대기 (JS 승인 후 메인 세션)
+
+- 예상 호출: 5 케이스 × 2 조건 × 2 반복 = **20회**. 다른 유료 호출 없음.
+- 격리 DB 컨테이너 `studio-apispec-pack-eval-db-1`(127.0.0.1:54351, tmpfs)에 realworld 분석·인덱스가 있어 다시 분석하지 않는다. 내려가 있으면 같은 명령이 다시 분석한다(Compose up 필요).

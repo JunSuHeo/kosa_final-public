@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import evaluate  # noqa: E402  (checkout, analyzed, BACKEND)
 
-CASES = HERE / "api_spec_cases.json"
+CASES = HERE / "api_spec_cases_realworld.json"  # api_spec_cases.json is the jpetstore set (no confirmable routes)
 OUT = HERE.parents[1] / ".research" / "knowledge-retrieval"
 LLM_KEYS = ("LLM_PROVIDER", "LLM_MODEL", "OPENROUTER_MODEL", "OPENAI_MODEL",
             "OPENROUTER_API_KEY", "OPENAI_API_KEY", "LLM_API_KEY")
@@ -96,9 +96,11 @@ def run(args):
     from app.repositories import planning_context
     from app.route_verification import EXTRACTORS
 
-    data = json.loads(CASES.read_text())
-    golden = json.loads(evaluate.GOLDEN.read_text())
-    repo = next(item for item in golden["repos"] if item["id"] == data["repo"])
+    data = json.loads(args.cases.read_text())
+    if isinstance(data["repo"], dict):  # pinned repository described in the cases file
+        repo = data["repo"]
+    else:
+        repo = next(item for item in json.loads(evaluate.GOLDEN.read_text())["repos"] if item["id"] == data["repo"])
     initialize()
     with connect() as c:
         c.autocommit = True
@@ -198,6 +200,7 @@ def main():
     parser.add_argument("--embedding-url", default="http://127.0.0.1:11434")
     parser.add_argument("--embedding-model", default="embeddinggemma")
     parser.add_argument("--llm-env", type=Path)
+    parser.add_argument("--cases", type=Path, default=CASES)
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--dry-run", action="store_true", help="build base evidence and packs only; no model calls")
