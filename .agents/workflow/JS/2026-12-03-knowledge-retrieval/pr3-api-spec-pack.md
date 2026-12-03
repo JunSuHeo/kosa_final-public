@@ -1,5 +1,7 @@
 # PR3: API 명세 근거 묶음 (evidence pack)
 
+> 로그 형식: `logs/pr3-*.json`은 요약 JSON(조건별 요약, 케이스별 입력 개수, 실행별 개수·토큰)이다. 근거 경로·엔드포인트 경로를 포함한 원본은 Git 제외 경로 `PRJ/.research/knowledge-retrieval/raw/`에 같은 파일명으로 둔다(코드 원문 없음). 아래 본문의 "원본"/"결과" 링크는 이 요약을 가리킨다.
+
 - 날짜: 2026-12-03 (Asia/Seoul)
 - 브랜치: `feat/knowledge-retrieval-api-spec-pack` (처음 a973e16 기반, 2026-12-03 JS 승인으로 `feat/knowledge-retrieval-hybrid` 271208b 위로 rebase)
 - 담당 팀원: JS
