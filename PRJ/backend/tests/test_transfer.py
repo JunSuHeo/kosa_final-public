@@ -91,3 +91,26 @@ def test_transfer_blocks_running_api_spec(client, repos, target):
     source_url, target_url = target
     with pytest.raises(ValueError, match='진행 중'):
         transfer(source_url, target_url, str(uuid4()), apply=True)
+
+
+@pytest.mark.parametrize('column,compatible', [('jsonb', True), ("text NOT NULL DEFAULT 'x'", False)])
+def test_transfer_into_a_target_with_a_later_column(client, repos, target, column, compatible):
+    # As 010 data into an 011 database: the target has a column the source does not.
+    from app.transfer import transfer
+    pid, *_ = setup_business(client, repos)
+    process(bundle(client, pid)['job']['id'])
+    initial = job(client, pid, 'generate')
+    approved = client.post(f"/api/projects/{pid}/proposals/{initial['proposal']['id']}/approve", json={'expected_version': 0, 'acknowledge_warnings': True})
+    assert approved.status_code == 200
+    with connect() as c:
+        c.execute("UPDATE studio_api_specs SET status='completed',result=%s WHERE project_id=%s", (Jsonb({'spec': {}, 'verification': {}}), pid))
+    source_url, target_url = target
+    with psycopg.connect(target_url) as c:
+        c.execute(f'ALTER TABLE studio_api_specs ADD COLUMN later_note {column}')
+    if not compatible:
+        with pytest.raises(ValueError, match='테이블 구조'):
+            transfer(source_url, target_url, str(uuid4()), apply=False)
+        return
+    assert transfer(source_url, target_url, str(uuid4()), apply=True)['verified']
+    with psycopg.connect(target_url) as c:
+        assert c.execute('SELECT count(*), count(later_note) FROM studio_api_specs').fetchone() == (1, 0)

@@ -29,3 +29,45 @@ def test_relative_paths_resolve_against_the_callers_directory(tmp_path, monkeypa
     assert args.llm_env == tmp_path.resolve().parent / ".env"
     assert args.out == tmp_path.resolve() / "out"
     assert pack_eval.parse_args(["--database-url", "x", "--repos-root", "r", "--graphify", "g", "--dry-run"]).cases == pack_eval.CASES
+
+
+def test_routes_compare_with_path_variables_normalized():
+    cases = [{"id": "c", "expected_routes": [["GET", "/articles/{slug}"], ["DELETE", "/articles/{slug}/comments/{id}"]]}]
+    endpoint = {"action": "reuse", "status": "confirmed", "reason": None}
+    runs = [{"case": "c", "condition": "pack", "error": None, "decision": "none", "usage": None, "endpoints": [
+        {**endpoint, "route": ["GET", "/articles/{articleSlug}"]},
+        {**endpoint, "route": ["DELETE", "/articles/{slug}/comments/{commentId}"]}]}]
+    summary = pack_eval.summarize(runs, cases)["pack"]
+    assert (summary["expected_found"], summary["expected_total"]) == (2, 2)
+
+
+def test_prepare_embeds_with_no_connection_open(monkeypatch):
+    from contextlib import contextmanager
+    from app import api_spec_evidence, db, repositories
+    state = {"open": 0, "seen": []}
+
+    @contextmanager
+    def connect():
+        state["open"] += 1
+        try:
+            yield object()
+        finally:
+            state["open"] -= 1
+
+    def planning_vector(snapshot_id, request):
+        state["seen"].append(state["open"])
+        return "[1]"
+
+    def build(connect_to, snapshot, plan):
+        assert connect_to is connect and state["open"] == 0
+        return {"evidence": []}
+
+    monkeypatch.setattr(db, "connect", connect)
+    monkeypatch.setattr(repositories, "planning_vector", planning_vector)
+    monkeypatch.setattr(repositories, "planning_context",
+                        lambda source, snapshot, request, c, vector: {"vector": vector, "open": state["open"]})
+    monkeypatch.setattr(api_spec_evidence, "build", build)
+    cases = [{"id": "a", "request": "r", "plan": {"prd": {}}}, {"id": "b", "request": "s", "plan": {"prd": {}}}]
+    plans, packs = pack_eval.prepare(cases, {}, {"id": "snap"})
+    assert state["seen"] == [0, 0]
+    assert plans["a"]["source_context"] == {"vector": "[1]", "open": 1} and set(packs) == {"a", "b"}

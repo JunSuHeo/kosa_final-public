@@ -564,10 +564,10 @@ def test_fallback_never_reuses_usage_that_just_failed(client, repos, monkeypatch
     with connect() as c:
         c.execute("UPDATE studio_api_specs SET status='running',attempts='[{\"status\":\"completed\",\"note\":\"keep\"},{\"status\":\"running\"}]' WHERE project_id=%s", (pid,))
     real = api_specs._save
-    def save(project_id, version, status, result, error, attempts):
+    def save(project_id, version, attempt, status, result, error, attempts):
         if rejects(attempts[-1].get("usage")):
             raise psycopg.errors.UntranslatableCharacter("test")
-        return real(project_id, version, status, result, error, attempts)
+        return real(project_id, version, attempt, status, result, error, attempts)
     monkeypatch.setattr(api_specs, "_save", save)
     calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), FULL_USAGE)
     assert len(calls) == 1 and row["status"] == "failed" and row["result"] is None and row["error"] == api_specs.SAVE_ERROR

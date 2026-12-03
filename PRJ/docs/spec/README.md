@@ -178,7 +178,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 `specs.read`는 DEVELOPER에게만 고정한다. DB 값이나 ADMIN 설정으로 바꿀 수 없다. 조회와 생성에는 `plans.read`와 현재 배정도 필요하다. 다른 역할은 리소스를 조회하기 전에 403이다. 작성자 API, 내보내기, 역할 검토에는 명세를 포함하지 않는다.
 
-- `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다.
+- `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다. 근거 위치는 확인본의 기본 근거와 명세 행에 고정 저장한 추가 근거 묶음(`API_SPEC_EVIDENCE_PACK`)을 함께 찾는다. 묶음을 써서 만든 결과에는 `result.retrieval`(`vector_graph`/`keyword_graph`/`keyword`, 추가 근거를 찾은 경로)이 있고, 묶음 없이 만든 결과(플래그 off로 생성, 011 이전 결과)에는 키가 없다. 저장된 묶음이 코드 기준과 맞지 않으면 그 묶음의 근거 위치는 반환하지 않는다. 묶음을 만들 때 기능 설명으로 만든 질의가 임베딩 서버(`SOURCE_EMBEDDING_URL`)로 전달될 수 있다.
 - `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 고정하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐거나 코드 전송 동의가 다르면 409다. 작성자의 현재 배정은 확인하지 않는다.
 
 ### API 경로 확인 결과

@@ -262,3 +262,21 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 
 - 판정: 묶음 전체 겹침률 0.694 < 0.9라서 기존 유료 측정 결과를 현재 검색기 결과로 유지하지 않는다. 기본 근거도 PR-A 변경으로 조금 달라졌다(0.958).
 - 제안한 유료 재측정(메인 세션 실행, 5 기획 × 2 조건 × 2 반복 = 20회): `PRJ/backend`에서 `api_spec_pack_eval.py --database-url postgresql://studio:studio@127.0.0.1:54351/studio_knowledge_eval --repos-root <scratch>/pack-eval-repos --graphify <scratch>/graphify/venv/bin/graphify --cases <worktree>/PRJ/scripts/knowledge_retrieval/api_spec_cases_realworld.json --llm-env <서비스 PRJ/.env> --repeats 2 --workers 4`. 격리 DB는 재측정을 위해 정리하지 않고 유지했다(tmpfs라 컨테이너를 내리면 사라짐).
+
+## PR-B 리뷰 반영 (gpt-reviewer #4–#10, 2026-12-04)
+
+| 번호 | 수정 | 회귀 테스트 |
+| --- | --- | --- |
+| #4 | 묶음·결과 저장 조건에 `status='running'` + 이 worker의 시도(시도 수, 마지막 `started_at`; 기존 `attempts` 열)를 추가. lock 세션을 잃은 이전 worker는 새 시도를 덮지 못한다 | `test_worker_that_lost_its_attempt_never_overwrites_a_newer_one[pack/result]` |
+| #5 | `transfer.py`: 대상 전용 열은 nullable·기본값 없음일 때만 허용하고 비교에서 NULL 확인 후 제외. 원본 열 누락·필수/기본값 열은 dry-run에서 중단 | `test_transfer_into_a_target_with_a_later_column[compatible/incompatible]` |
+| #6 | 하네스 기대 경로·모델 경로를 제품 `normalize_path`로 비교 | `test_routes_compare_with_path_variables_normalized` |
+| #7 | `api_spec_evidence.fixed`: 저장 전·재사용 시 발췌의 경로·파일 해시·줄 범위·원문·ID를 고정 스냅샷 분석에서 다시 만들어 대조. 불일치는 실패(코드 기준) | `test_stored_pack_must_match_the_code_snapshot_when_reused`(5개 필드), `test_pack_is_checked_before_it_is_stored` |
+| #8 | 하네스 `prepare`: 기획 근거·묶음 모두 연결 없이 임베딩 후 조회. `evaluate.index_options`로 인덱스 모델·Graphify 버전 검증, 보고서 `repo.index_embedding_model` | `test_prepare_embeds_with_no_connection_open`, 격리 DB dry-run(유료 호출 없음)에서 `index_embedding_model: embeddinggemma` 확인 |
+| #9 | `docs/spec/README.md`(`result.retrieval` 값·생략 조건, 묶음 질의의 임베딩 전송), `PRJ/README.md`(011 적용 순서·롤백 영향), `docs/supabase-transition.md`(이전 구조 검사), `rules/backend.md` | 문서 |
+| #10 | 010 완료 행을 011 적용 뒤 조회, 저장 묶음이 있는 실패 행을 실제 생성 API로 재시도 | `test_completed_row_from_010_reads_after_011`, `test_failed_spec_with_a_stored_pack_is_retried_through_the_api` |
+
+- 리뷰 #1–#3은 회수하지 못했다. `api_spec_evidence.py:149`(build의 검색 경로 결정) 주변을 점검해 아래 두 사례를 재현했고, 추정 수정은 하지 않았다(scratch 스크립트, DB·모델 없음).
+  1. 벡터 조회가 코드 후보 0개를 돌려주면(인덱스에 규칙 파일만 있거나 조회 결과 없음) `retrieval="vector_graph"`로 기록되고 키워드 후보가 있어도 빈 묶음이 된다. 재현: `vector_paths` → `{}`, 키워드로 찾히는 파일이 있는 기획 → `vector_graph []`. PR-A는 같은 상황을 `keyword_graph`로 기록하도록 고쳤다(515d9b5).
+  2. 기능이 없는 기획은 `embed([])`가 실패해 검색을 하지 않았는데도 `keyword_graph`로 기록된다(묶음은 빈 값).
+  - 추가 의심(미재현): 질의 전부를 한 번에 임베딩하며 `embed` 기본 timeout 5초를 쓴다. 기능이 많거나 임베딩 서버가 느리면 조용히 `keyword_graph`로 떨어질 수 있다.
+- 검증: 표준 446 passed·4 skipped, opt-in(+transfer) 104 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과. E2E(mock) 1회차 119 passed·1 failed: `shared-projects.spec.ts` 시작 fixture의 DB 초기화(TRUNCATE)가 다른 세션과 `DeadlockDetected`로 500(테스트 초기화 경쟁, 제품 요청 아님). 2회차 **120 passed**. 증거는 `PRJ/.research/e2e.f9yUtaUl`(Git 제외).

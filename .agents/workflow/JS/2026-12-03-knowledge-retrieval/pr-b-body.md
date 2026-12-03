@@ -32,16 +32,16 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 - 측정은 515d9b5 rebase 전 검색기(`source_knowledge.search`: 청크 상위 8개, 커밋 문서 경로 포함, 트랜잭션 안 임베딩)로 했다. 지금 검색기는 파일별 최고 청크·규칙 파일 제외로 후보가 달라질 수 있으며 재측정하지 않았다.
 - 현재 검색기 dry-run(Q45, 유료 호출 없음)에서 측정 당시 묶음과의 파일 겹침률은 전체 0.694(Jaccard 0.576), 기본 근거는 0.958였다. 0.9에 못 미쳐 위 결과를 현재 검색기 결과로 볼 수 없고, 유료 재측정(20회) 결과로 바꿀 예정이다([logs/q45-pack-overlap-2026-12-04.json](logs/q45-pack-overlap-2026-12-04.json)).
 
-## 검증 (2026-12-04, 515d9b5 위 rebase 후)
+## 검증 (2026-12-04, 515d9b5 위 rebase·리뷰 반영 후)
 
 | 위치 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 434 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 89 passed | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 446 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 104 passed(`tests/test_transfer.py` 포함) | 실제 Graphify·pgvector, 임베딩 fixture |
 | PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
-| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 22 passed | 단위 |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 24 passed | 단위 |
 | PRJ/frontend | `npm run build` | 통과 | - |
-| PRJ/ | `sh scripts/e2e.sh`(`SOURCE_HYBRID_RETRIEVAL=true`, `API_SPEC_EVIDENCE_PACK=true`) | 120 passed | mock AI, 격리 Compose |
+| PRJ/ | `sh scripts/e2e.sh`(`SOURCE_HYBRID_RETRIEVAL=true`, `API_SPEC_EVIDENCE_PACK=true`) | 1회차 119 passed·1 failed(fixture DB 초기화 deadlock), 2회차 120 passed | mock AI, 격리 Compose |
 | 515d9b5 분리 사본(`git archive`) | `sh scripts/e2e.sh`(PR-A 단독, 기본값 on) | 120 passed | 같은 조건, 동시 실행 |
 
 - 회귀 테스트 `test_worker_embeds_with_no_transaction_open`: worker 경로에서 임베딩 호출 시점에 `idle in transaction` 연결이 0개인지 `pg_stat_activity`로 확인한다.
@@ -49,9 +49,14 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 - 화면: `ApiSpecView`의 한 줄 문구 추가뿐이라 스크린샷은 첨부하지 않았다. 실제 브라우저 확인은 기존 `shared-api-spec.spec.ts`(E2E 통과)가 명세 화면을 다룬다. 새 줄 자체를 검사하는 E2E는 없다.
 - 미실행: live AI E2E(유료), 서비스 DB 마이그레이션 적용(011은 추가 전용 컬럼·트리거).
 
+## 리뷰 반영
+
+- 시도 식별자 조건(lock 세션 상실 시 덮어쓰기 방지), 저장 전·재사용 시 발췌 대조(`fixed`), 데이터 이전의 대상 전용 nullable 열 처리, 하네스 경로 정규화·임베딩 분리·인덱스 검증, 공개 계약·배포 문서. 각 항목 회귀 테스트는 [작업 기록](pr3-api-spec-pack.md#pr-b-리뷰-반영-gpt-reviewer-410-2026-12-04).
+- 미수정 의심(근거만 기록): 벡터 후보 0개일 때 `vector_graph`로 기록되는 빈 묶음, 기능 없는 기획의 `keyword_graph` 기록, 일괄 임베딩 5초 timeout.
+
 ## 배포 주의
 
-- 011 마이그레이션은 새 API·worker 시작 전에 적용한다(`evidence_pack` 컬럼을 읽음).
+- 011 마이그레이션은 새 API·worker 시작 전에 적용한다(`evidence_pack` 컬럼을 읽음). 롤백 시 열·트리거는 그대로 둔다(이전 코드는 무시). 순서·영향은 `PRJ/README.md` 롤아웃 절차.
 - 지식 인덱스가 없는 환경에서는 묶음이 `keyword`로 만들어진다. 끄려면 API·worker 모두 `API_SPEC_EVIDENCE_PACK=false`. 이미 저장된 묶음은 끈 뒤에도 재시도에서 쓰인다.
 
 ## 후속 작업 (이번 PR 범위 밖)

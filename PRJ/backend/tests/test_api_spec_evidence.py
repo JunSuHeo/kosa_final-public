@@ -192,3 +192,114 @@ def test_worker_embeds_with_no_transaction_open(client, repos, monkeypatch, pack
     row = rows(pid)[0]
     assert seen == [0]
     assert row["status"] == "completed" and row["evidence_pack"]["retrieval"] == "vector_graph"
+
+
+@pytest.mark.parametrize("stage", ["pack", "result"])
+def test_worker_that_lost_its_attempt_never_overwrites_a_newer_one(client, repos, monkeypatch, pack_on, stage):
+    pid, _ = approved_with_routes(client, repos)
+    def take_over():  # another worker started a newer attempt after this one's lock session was lost
+        with connect() as c:
+            c.execute("UPDATE studio_api_specs SET attempts = attempts || %s WHERE project_id=%s",
+                      (Jsonb([{"status": "running", "started_at": "newer"}]), pid))
+    build = api_spec_evidence.build
+    if stage == "pack":
+        monkeypatch.setattr(api_spec_evidence, "build", lambda *args: (take_over(), build(*args))[1])
+    else:
+        monkeypatch.setattr(api_specs, "generate_api_spec",
+                            lambda row, snapshot: (take_over(), api_specs.mock_api_spec(snapshot))[1:] + ({},))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "running" and row["result"] is None and row["error"] is None
+    assert row["attempts"][-1] == {"status": "running", "started_at": "newer"}
+    assert (row["evidence_pack"] is None) == (stage == "pack")
+
+
+def tampered(pack, field, value):
+    item = {**pack["evidence"][0], field: value}
+    evidence = [item, *pack["evidence"][1:]]
+    return {**pack, "evidence": evidence, "hash": api_spec_evidence.digest(evidence)}
+
+
+FIELDS = [("quote", "changed"), ("sha256", "0" * 64), ("start_line", 2), ("path", "missing.py"), ("id", "code-x")]
+
+
+@pytest.mark.parametrize("field,value", FIELDS)
+def test_stored_pack_must_match_the_code_snapshot_when_reused(client, repos, monkeypatch, pack_on, field, value):
+    pid, _ = approved_with_routes(client, repos)
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (_ for _ in ()).throw(ModelError("일시 오류")))
+    api_specs.process_api_spec(pid, 1)
+    pack = rows(pid)[0]["evidence_pack"]
+    assert api_spec_evidence.fixed(pack, code_snapshot(pid))
+    with connect() as c:  # same snapshot_id and a matching hash; only the excerpt differs from the code
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_api_specs SET status='queued',evidence_pack=%s WHERE project_id=%s",
+                  (Jsonb(tampered(pack, field, value)), pid))
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: pytest.fail("must not generate"))
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0]["status"] == "failed" and "코드 기준" in rows(pid)[0]["error"]
+
+
+def test_pack_is_checked_before_it_is_stored(client, repos, monkeypatch, pack_on):
+    pid, _ = approved_with_routes(client, repos)
+    build = api_spec_evidence.build
+    monkeypatch.setattr(api_spec_evidence, "build", lambda *args: tampered(build(*args), "quote", "changed"))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "failed" and row["evidence_pack"] is None
+
+
+def code_snapshot(pid):
+    with connect() as c:
+        return c.execute("SELECT s.id, s.analysis FROM studio_code_snapshots s JOIN studio_projects p "
+                         "ON p.code_snapshot_id=s.id WHERE p.id=%s", (pid,)).fetchone()
+
+
+def test_failed_spec_with_a_stored_pack_is_retried_through_the_api(client, repos, monkeypatch, pack_on):
+    from test_assignments import auth
+    pid, source = approved_with_routes(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (_ for _ in ()).throw(ModelError("일시 오류")))
+    api_specs.process_api_spec(pid, 1)
+    first = rows(pid)[0]
+    assert first["status"] == "failed" and first["evidence_pack"]
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    assert client.get(path, headers=auth("dev")).json()["can_generate"]
+    queued = client.post(path + "/generate", headers=auth("dev"))
+    assert queued.status_code == 200 and queued.json()["status"] == "queued"
+    monkeypatch.setattr(api_spec_evidence, "build", lambda *args: pytest.fail("must reuse the stored pack"))
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda row, snapshot: (reuse_citing_last(snapshot), {}))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "completed" and row["evidence_pack"] == first["evidence_pack"]
+    assert [a["status"] for a in row["attempts"]] == ["failed", "completed"]
+    value = client.get(path, headers=auth("dev")).json()
+    assert value["result"]["retrieval"] == first["evidence_pack"]["retrieval"]
+    assert value["result"]["spec"]["endpoints"][0]["evidence"][0]["evidence_id"] == first["evidence_pack"]["evidence"][-1]["id"]
+
+
+def test_completed_row_from_010_reads_after_011(client, repos, monkeypatch):
+    from pathlib import Path
+    import app.db as db
+    from test_assignments import auth
+    pid, source = approved_with_routes(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    monkeypatch.setattr(settings(), "api_spec_evidence_pack", False)
+    api_specs.process_api_spec(pid, 1)
+    done = rows(pid)[0]
+    migration = Path(db.__file__).parent.parent / "migrations/011_api_spec_evidence_pack.sql"
+    try:
+        with connect() as c:  # back to the 010 table, then the row as the 010 worker stored it
+            c.execute("DROP TRIGGER studio_api_spec_pack_immutable ON studio_api_specs")
+            c.execute("ALTER TABLE studio_api_specs DROP COLUMN evidence_pack")
+            c.execute("DELETE FROM studio_api_specs WHERE project_id=%s", (pid,))
+            c.execute("INSERT INTO studio_api_specs(project_id,version,status,result,attempts,provider,model,ai_mode,prompt_version) "
+                      "VALUES (%s,1,'completed',%s,%s,%s,%s,%s,%s)",
+                      (pid, Jsonb(done["result"]), Jsonb(done["attempts"]), done["provider"], done["model"],
+                       done["ai_mode"], done["prompt_version"]))
+    finally:
+        with connect() as c:
+            c.execute(migration.read_text())
+    row = rows(pid)[0]
+    assert row["status"] == "completed" and row["evidence_pack"] is None
+    value = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev")).json()
+    assert value["status"] == "completed" and set(value["result"]) == {"spec", "verification"}

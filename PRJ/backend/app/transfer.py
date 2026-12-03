@@ -25,6 +25,26 @@ def digest(records):
     return hashlib.sha256('\n'.join(normalized).encode()).hexdigest()
 
 
+def columns(c, table):
+    return {row['column_name']: row for row in c.execute(
+        "SELECT column_name,is_nullable,column_default FROM information_schema.columns WHERE table_schema='public' AND table_name=%s",
+        (table,)).fetchall()}
+
+
+def added_columns(source, target):
+    """Columns only the target has (a later migration). Each must be nullable without a default, so copied rows
+    get SQL NULL there; anything else, or a source column the target lacks, stops the transfer before writing."""
+    added = {}
+    for table in TABLES:
+        old, new = columns(source, table), columns(target, table)
+        extra = set(new) - set(old)
+        if set(old) - set(new) or any(new[name]['is_nullable'] != 'YES' or new[name]['column_default'] is not None
+                                      for name in extra):
+            raise ValueError('원본과 대상 DB의 테이블 구조가 호환되지 않습니다. 대상 DB의 migration을 확인해 주세요.')
+        added[table] = extra
+    return added
+
+
 def transfer(source_url, target_url, transfer_id, *, apply=False):
     transfer_id = UUID(str(transfer_id))
     if source_url == target_url:
@@ -41,6 +61,7 @@ def transfer(source_url, target_url, transfer_id, *, apply=False):
                 raise ValueError('진행 중인 작업을 마친 뒤 쓰기와 Worker를 중지해 주세요.')
         if source.execute('SELECT 1 FROM studio_sources GROUP BY kind,repository,ref HAVING count(*)>1 LIMIT 1').fetchone():
             raise ValueError('admin 소유권 통합 시 중복되는 저장소가 있습니다. 이전 전에 정리해 주세요.')
+        added = added_columns(source, target)
         data = {table: rows(source, table) for table in TABLES}
         manifest = {'tables': {table: {'count': len(records), 'hash': digest(records)} for table, records in data.items()},
                     'owners': sorted({row['owner_id'] for table in OWNED for row in data[table]}),
@@ -73,7 +94,11 @@ def transfer(source_url, target_url, transfer_id, *, apply=False):
         # their original owner fields are provenance, not current access grants.
         for table in TABLES:
             expected = [] if table == 'studio_source_assignments' else [dict(row, owner_id='demo-user') if table in OWNED else row for row in data[table]]
-            if digest(rows(target, table)) != digest(expected):
+            copied = rows(target, table)
+            if any(row[name] is not None for row in copied for name in added[table]):
+                raise ValueError('이전 결과가 원본과 일치하지 않습니다. 전체 이전을 취소합니다.')
+            copied = [{name: value for name, value in row.items() if name not in added[table]} for row in copied]
+            if digest(copied) != digest(expected):
                 raise ValueError('이전 결과가 원본과 일치하지 않습니다. 전체 이전을 취소합니다.')
         for table in TABLES:
             for column in source.execute("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=%s AND (column_default LIKE 'nextval(%%' OR is_identity='YES')", (table,)).fetchall():

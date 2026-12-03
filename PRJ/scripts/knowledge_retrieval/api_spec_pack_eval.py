@@ -62,14 +62,36 @@ def unverifiable(cases, routes):
                    if (method, normalize_path(path)) not in declared and (None, normalize_path(path)) not in declared})
 
 
+def route_key(method, path):
+    """Compare routes as the product verifier does: path variables match whatever their names ({id}, {slug})."""
+    from app.route_verification import normalize_path
+    return method, normalize_path(path)
+
+
+def prepare(cases, source, snapshot):
+    """Base evidence and pack per case as in the product: each embedding runs with no connection open."""
+    from app import api_spec_evidence
+    from app.db import connect
+    from app.repositories import planning_context, planning_vector
+    plans, packs = {}, {}
+    for case in cases:
+        plan = dict(case["plan"], implementation=None)
+        vector = planning_vector(snapshot["id"], case["request"])
+        with connect() as c:
+            plan["source_context"] = planning_context(source, snapshot, case["request"], c, vector)
+        plans[case["id"]] = plan
+        packs[case["id"]] = api_spec_evidence.build(connect, snapshot, plan)
+    return plans, packs
+
+
 def summarize(runs, cases):
     """Route pass rate = confirmed / reuse+modify endpoints; expected recall = expected routes confirmed."""
-    expected = {case["id"]: {tuple(route) for route in case["expected_routes"]} for case in cases}
+    expected = {case["id"]: {route_key(*route) for route in case["expected_routes"]} for case in cases}
     summary = {}
     for condition in dict.fromkeys(run["condition"] for run in runs):
         rows = [run for run in runs if run["condition"] == condition]
         checked = [e for run in rows for e in run["endpoints"] if e["action"] != "create"]
-        found = sum(len(expected[run["case"]] & {tuple(e["route"]) for e in run["endpoints"]
+        found = sum(len(expected[run["case"]] & {route_key(*e["route"]) for e in run["endpoints"]
                                                  if e["action"] != "create" and e["status"] == "confirmed"})
                     for run in rows)
         total = sum(len(expected[run["case"]]) for run in rows)
@@ -93,7 +115,7 @@ def run(args):
     from app.api_spec_schema import ApiSpec, ApiSpecError, validate_api_spec
     from app.config import settings
     from app.db import connect, initialize
-    from app.repositories import planning_context
+    from app import source_knowledge
     from app.route_verification import EXTRACTORS
 
     data = json.loads(args.cases.read_text())
@@ -119,13 +141,9 @@ def run(args):
     if missing and not args.dry_run:
         raise SystemExit("Expected routes are not confirmable by route_verification; no model calls were made.")
 
-    plans, packs = {}, {}
-    with connect() as c:
-        for case in data["cases"]:
-            plan = dict(case["plan"], implementation=None)
-            plan["source_context"] = planning_context(source, snapshot, case["request"], c)
-            pack = api_spec_evidence.build(connect, snapshot, plan)
-            plans[case["id"]], packs[case["id"]] = plan, pack
+    with connect() as c:  # a reused index must match this run's embedding model and Graphify version
+        index_model = evaluate.index_options(c, snapshot, args.embedding_model, source_knowledge.GRAPHIFY_VERSION)
+    plans, packs = prepare(data["cases"], source, snapshot)
     conditions = {"baseline": lambda case: plans[case],
                   "pack": lambda case: {**plans[case], "source_context": api_spec_evidence.merge(
                       plans[case]["source_context"], packs[case])}}
@@ -170,7 +188,7 @@ def run(args):
     report = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "repo": {"id": repo["id"], "commit": repo["commit"], "analysis_version": snapshot["analysis_version"],
-                 "files_analyzed": len(analysis["manifest"])},
+                 "files_analyzed": len(analysis["manifest"]), "index_embedding_model": index_model},
         "model": {"provider": s.llm_provider, "model": s.model, "prompt_version": pins["prompt_version"]},
         "repeats": args.repeats,
         "inputs": {case: {"base": len(plans[case]["source_context"]["evidence"]),

@@ -187,6 +187,24 @@ def matches(pack, source_context):
             and pack.get("hash") == digest(pack.get("evidence")))
 
 
+def fixed(pack, snapshot):
+    """Every pack excerpt is exactly the window of the pinned code snapshot it claims: path, file hash,
+    line range, quote and ID are rebuilt from the stored analysis and must be equal."""
+    analysis = snapshot["analysis"]
+    hashes = {entry["path"]: entry["sha256"] for entry in analysis["manifest"]}
+    try:
+        for item in pack["evidence"]:
+            path, offset = item["path"], item["start_line"] - 1
+            if path not in hashes or path not in analysis["files"] or not isinstance(offset, int) or offset < 0:
+                return False
+            quote = "\n".join(analysis["files"][path].split("\n")[offset:offset + WINDOW])
+            if evidence_item(snapshot, path, offset, quote, hashes[path]) != item:
+                return False
+    except (KeyError, TypeError, AttributeError):
+        return False
+    return True
+
+
 def merge(source_context, pack):
     """Base evidence followed by the pack's; the stored revision is not modified."""
     if not pack:
