@@ -21,7 +21,7 @@ from .role_reviews import (
 
 from .api_specs import enqueue_on_approval
 from .repositories import planning_vector
-from .source_api import router as source_router, owned_source, ready_basis, model_consent, require_code_consent, source_fingerprint, published_basis, require_project_source, project_source_access
+from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, published_basis, published_snapshot, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
@@ -262,8 +262,25 @@ def create_project(inp: ProjectInput, owner: User):
     )
     if len(idea) < 3:
         raise HTTPException(422, "아이디어를 세 글자 이상 입력해 주세요.")
-    # Embed before the project/source locks below; a failure falls back to keyword_graph evidence.
-    vector = planning_vector(inp.code_snapshot_id, idea) if inp.source_id else None
+    vector = None
+    if inp.source_id:
+        # Unlocked checks before the question goes to the embedding server: retries, ownership or assignment,
+        # the snapshot link. The locked transaction below checks everything again.
+        with connect() as c:
+            retry = c.execute("SELECT 1 FROM studio_projects WHERE id=%s", (inp.id,)).fetchone()
+            if not retry:
+                origin = project(c, inp.forked_from, owner) if inp.forked_from else None
+                if inp.start_mode == "conversation":
+                    *_, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
+                    if inp.code_snapshot_id != snapshot["id"]:
+                        raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
+                else:
+                    ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
+                if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
+                    raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
+        # Embed with no transaction open; a failure falls back to keyword_graph evidence.
+        if not retry:
+            vector = planning_vector(inp.code_snapshot_id, idea)
     with connect() as c:
         # Lock even an absent UUID so identical client retries serialize.
         c.execute(

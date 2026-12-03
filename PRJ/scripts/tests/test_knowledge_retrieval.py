@@ -76,3 +76,48 @@ def test_ai_perf_keyword_splits_identifiers_drops_zero_and_rescues_code_keywords
     assert [path for path, *_ in ai.planning_order(chunks)] == ["README.md", "a.py"]  # rule +3; b.py has no score
     chunks, seeds = ai.score_chunks(analysis, "Replace var", {"readme.md"}, re.compile("secret"))
     assert set(seeds) == {"a.py"}  # "var" is a stopword, scored only because nothing else matched
+
+
+def test_check_target_resolves_like_libpq_and_refuses_overrides():
+    ok = "postgresql://studio:studio@127.0.0.1:54341/studio_knowledge_eval"
+    assert ev.check_target(ok) == ("127.0.0.1", 54341)
+    for url in [
+        "postgresql://studio@db.example.com:5432/studio_knowledge_eval",
+        ok.replace("studio_knowledge_eval", "studio"),
+        ok + "?host=db.example.com",  # query parameters override the URL host in libpq
+        ok + "?hostaddr=10.0.0.5",
+        ok + "?dbname=postgres",
+        ok + "?service=prod",
+        "postgresql://studio@127.0.0.1/studio_knowledge_eval",  # port would come from PGPORT
+        "postgresql://studio@127.0.0.1,db.example.com:54341/studio_knowledge_eval",
+    ]:
+        with pytest.raises(SystemExit):
+            ev.check_target(url)
+
+
+def test_check_connection_compares_the_reached_server():
+    from types import SimpleNamespace
+    ev.check_connection(SimpleNamespace(host="127.0.0.1", port=54341, dbname="studio_knowledge_eval"), ("127.0.0.1", 54341))
+    for info in [SimpleNamespace(host="10.0.0.5", port=54341, dbname="studio_knowledge_eval"),
+                 SimpleNamespace(host="127.0.0.1", port=5432, dbname="studio_knowledge_eval"),
+                 SimpleNamespace(host="127.0.0.1", port=54341, dbname="studio")]:
+        with pytest.raises(SystemExit):
+            ev.check_connection(info, ("127.0.0.1", 54341))
+
+
+def test_reused_index_must_match_model_and_graph_version():
+    class Connection:
+        def __init__(self, row):
+            self.row = row
+
+        def execute(self, sql, params):
+            return type("Result", (), {"fetchone": lambda _: self.row})()
+
+    snapshot = {"id": "s", "analysis_version": "v"}
+    row = {"embedding_model": "embeddinggemma", "graph_version": "graphify 0.9.124"}
+    assert ev.index_options(Connection(row), snapshot, "embeddinggemma", "graphify 0.9.124") == "embeddinggemma"
+    assert ev.index_options(Connection(None), snapshot, "embeddinggemma", "graphify 0.9.124") is None
+    with pytest.raises(SystemExit):
+        ev.index_options(Connection(row), snapshot, "nomic-embed-text", "graphify 0.9.124")
+    with pytest.raises(SystemExit):
+        ev.index_options(Connection(row), snapshot, "embeddinggemma", "graphify 0.9.125")

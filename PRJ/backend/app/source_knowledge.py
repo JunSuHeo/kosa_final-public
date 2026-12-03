@@ -24,9 +24,7 @@ CHUNK_CHARS = 2000
 VECTOR_HITS = 40
 # Fixed before evaluation, not fitted to the golden set: explicit links first, loose references last.
 EDGE_WEIGHTS = {"mybatis_mapper": 1.0, "calls": 0.8, "implements": 0.8, "inherits": 0.8, "extends": 0.8,
-                "imports": 0.6, "imports_from": 0.6, "references": 0.5,
-                # Added with the framework links, fixed before their only measurement.
-                "mybatis_statement": 1.0}
+                "imports": 0.6, "imports_from": 0.6, "references": 0.5}
 OTHER_EDGE_WEIGHT = 0.3
 HOP_DECAY = 0.5
 MAX_MODULES = 10
@@ -87,37 +85,6 @@ def add_mybatis_links(graph, files):
     graph["edges"] = links + graph["edges"]
 
 
-def mapper_root(content):
-    if "<!entity" in content.lower():
-        return None
-    try:
-        root = ElementTree.fromstring(content.lstrip("\ufeff"))
-    except (ElementTree.ParseError, ValueError):
-        return None
-    return root if root.tag == "mapper" else None
-
-
-def add_framework_links(graph, files):
-    """Link each MyBatis statement id to the one same-named method of the mapper interface already linked
-    to the XML. Ambiguous or missing names stay unlinked. (A JSP view-name link was measured and dropped.)"""
-    nodes = graph["nodes"]
-    links = []
-    mapped = {edge[1]: nodes[edge[0]]["path"] for edge in graph["edges"] if edge[2] == "mybatis_mapper"}
-    for xml_id, interface in mapped.items():
-        root = mapper_root(files[nodes[xml_id]["path"]])
-        if root is None:
-            continue
-        for statement in root:
-            if statement.tag not in {"select", "insert", "update", "delete"} or not statement.get("id"):
-                continue
-            methods = [node_id for node_id, node in nodes.items()
-                       if node["path"] == interface and node["name"] == "." + statement.get("id") + "()"]
-            if len(methods) == 1:
-                links.append([methods[0], xml_id, "mybatis_statement"])
-    # Explicit statement links go first, like the mapper links, for related_paths' capped edge order.
-    graph["edges"] = links + graph["edges"]
-
-
 def build_graph(files, binary, hybrid=False):
     executable = Path(binary)
     if not executable.is_absolute():
@@ -150,21 +117,35 @@ def build_graph(files, binary, hybrid=False):
         version = run("--version", stdout=subprocess.PIPE, timeout=10).stdout.decode().strip()
         if version != GRAPHIFY_VERSION:
             raise KnowledgeError("지원하는 Graphify 버전과 일치하지 않습니다.")
+        def read(path):
+            with path.open("rb") as output:
+                data = output.read(MAX_GRAPH_BYTES + 1)
+            if len(data) > MAX_GRAPH_BYTES:
+                raise KnowledgeError("Graphify 결과가 분석 상한을 초과했습니다.")
+            return data
+
         # One worker keeps extraction in this process, so a timeout leaves no children behind.
-        # Clustering is local graph community detection; GRAPHIFY_BACKEND=none keeps it free of LLM calls.
-        run("extract", str(checkout), "--code-only", *([] if hybrid else ["--no-cluster"]), "--no-gitignore",
+        run("extract", str(checkout), "--code-only", "--no-cluster", "--no-gitignore",
             "--max-workers", "1", "--out", str(root / "result"),
             stdout=subprocess.DEVNULL, timeout=60)
-        with (root / "result/graphify-out/graph.json").open("rb") as output:
-            data = output.read(MAX_GRAPH_BYTES + 1)
-        if len(data) > MAX_GRAPH_BYTES:
-            raise KnowledgeError("Graphify 결과가 분석 상한을 초과했습니다.")
-        graph = parse_graph(json.loads(data), files)
+        data = read(root / "result/graphify-out/graph.json")
+        raw = json.loads(data)
+        if hybrid:
+            # Cluster a copy and keep only its communities: the stored edges stay in the unclustered order
+            # that related_paths (knowledge search) caps by. GRAPHIFY_BACKEND=none and --no-label: no LLM calls.
+            clustered = root / "clustered/graphify-out"
+            clustered.mkdir(parents=True)
+            (clustered / "graph.json").write_bytes(data)
+            run("cluster-only", str(root / "clustered"), "--no-viz", "--no-label",
+                stdout=subprocess.DEVNULL, timeout=60)
+            communities = {node["id"]: node.get("community")
+                           for node in json.loads(read(clustered / "graph.json"))["nodes"]}
+            for node in raw["nodes"]:
+                node["community"] = communities.get(node["id"])
+        graph = parse_graph(raw, files)
         if not graph["nodes"]:
             raise KnowledgeError("분석 가능한 Graphify 그래프 노드가 없습니다.")
         add_mybatis_links(graph, files)
-        if hybrid:
-            add_framework_links(graph, files)
         return graph
 
 
@@ -265,24 +246,22 @@ def related_paths(graph, paths):
     return [*paths, *related][:16]
 
 
-def vector_paths(c, snapshot_id, vector):
-    """Source paths ordered by their best chunk, with that chunk's character offset in the file."""
+def vector_paths(c, snapshot_id, vector, excluded_names=()):
+    """Source paths ranked by their best chunk, with that chunk's character offset in the file.
+
+    Files whose lower-case name is in excluded_names (rule files) are dropped before the cap."""
     with vector_query(c):
-        hits = c.execute(
-            "SELECT source_ref, ordinal FROM studio_source_knowledge_documents "
-            "WHERE snapshot_id=%s AND kind='source' ORDER BY embedding <=> %s::vector, ordinal LIMIT %s",
-            (snapshot_id, vector, VECTOR_HITS),
+        rows = c.execute(
+            "SELECT source_ref, ordinal - first AS chunk FROM ("
+            " SELECT source_ref, ordinal, distance, min(ordinal) OVER (PARTITION BY source_ref) AS first,"
+            " row_number() OVER (PARTITION BY source_ref ORDER BY distance, ordinal) AS best FROM ("
+            "  SELECT source_ref, ordinal, embedding <=> %s::vector AS distance FROM studio_source_knowledge_documents"
+            "  WHERE snapshot_id=%s AND kind='source' AND lower(regexp_replace(source_ref, '^.*/', '')) <> ALL(%s)"
+            " ) scored"
+            ") ranked WHERE best=1 ORDER BY distance, ordinal LIMIT %s",
+            (vector, snapshot_id, sorted(excluded_names), VECTOR_HITS),
         ).fetchall()
-        refs = list(dict.fromkeys(hit["source_ref"] for hit in hits))
-        first = {row["source_ref"]: row["first"] for row in c.execute(
-            "SELECT source_ref, min(ordinal) AS first FROM studio_source_knowledge_documents "
-            "WHERE snapshot_id=%s AND kind='source' AND source_ref = ANY(%s) GROUP BY source_ref",
-            (snapshot_id, refs),
-        ).fetchall()}
-    paths = {}
-    for hit in hits:
-        paths.setdefault(hit["source_ref"], (hit["ordinal"] - first[hit["source_ref"]]) * CHUNK_CHARS)
-    return paths
+    return {row["source_ref"]: row["chunk"] * CHUNK_CHARS for row in rows}
 
 
 def path_links(graph):

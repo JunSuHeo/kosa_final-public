@@ -12,7 +12,7 @@ from . import source_knowledge
 from .auth import current_user
 from .config import settings
 from .db import connect
-from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, resolve, schedule
+from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, planning_vector, resolve, schedule
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
 from .design import extract_design
@@ -73,11 +73,16 @@ def code_snapshot(c, source_id, snapshot_id):
     return result
 
 
-def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED):
+def ready_snapshot(c, source_id, snapshot_id, owner):
     source = owned_source(c, source_id, owner)
     snapshot = code_snapshot(c, source_id, snapshot_id)
     if snapshot["status"] != "ready":
         raise HTTPException(409, "코드 분석이 준비된 후 기획을 시작해 주세요.")
+    return source, snapshot
+
+
+def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED):
+    source, snapshot = ready_snapshot(c, source_id, snapshot_id, owner)
     return planning_context(source, snapshot, idea, c, vector)
 
 
@@ -145,8 +150,8 @@ def publication_preview(c, source, snapshot_id, profile=None):
             "scope": scope, "design_profile": profile}
 
 
-def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED):
-    source = accessible_source(c, source_id, owner, lock=True)
+def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
+    source = accessible_source(c, source_id, owner, lock=lock)
     publication = c.execute(
         "SELECT * FROM studio_source_publications WHERE id=%s AND source_id=%s",
         (publication_id, source_id),
@@ -157,7 +162,11 @@ def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED):
         raise HTTPException(409, "업무 기준이 변경되었습니다. 업무를 다시 선택해 주세요.")
     if publication["consent"] != model_consent():
         raise HTTPException(409, "AI 연결 설정이 변경되었습니다. 업무 연결 설정에서 다시 게시해 주세요.")
-    snapshot = code_snapshot(c, source_id, publication["snapshot_id"])
+    return source, publication, code_snapshot(c, source_id, publication["snapshot_id"])
+
+
+def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED):
+    source, publication, snapshot = published_snapshot(c, source_id, publication_id, owner, lock=True)
     return planning_context(source, snapshot, idea, c, vector), publication
 
 
@@ -335,10 +344,15 @@ def snapshot_detail(source_id: UUID, snapshot_id: UUID, owner: User):
 
 @router.post("/{source_id}/snapshots/{snapshot_id}/preview")
 def preview(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owner: User):
+    idea = inp.idea.strip()
+    # Check access, then embed the question with no transaction open; evidence is selected after re-checking.
     with connect() as c:
-        context = ready_basis(c, source_id, snapshot_id, owner, inp.idea.strip())
+        ready_snapshot(c, source_id, snapshot_id, owner)
+    vector = planning_vector(snapshot_id, idea)
+    with connect() as c:
+        context = ready_basis(c, source_id, snapshot_id, owner, idea, vector)
     consent = model_consent()
-    return {"context": context, "model": consent, "fingerprint": source_fingerprint(context, consent, inp.idea.strip())}
+    return {"context": context, "model": consent, "fingerprint": source_fingerprint(context, consent, idea)}
 
 
 @router.post("/{source_id}/snapshots/{snapshot_id}/knowledge/search")
@@ -374,6 +388,14 @@ def retry_analysis(source_id: UUID, snapshot_id: UUID, owner: User):
             c.execute("UPDATE studio_sources SET current_snapshot_id=%s,last_error=NULL WHERE id=%s",
                       (result["id"], source_id))
             return result
+        if snapshot["status"] == "failed" and snapshot["analysis_version"].split(".retry-", 1)[0] != analysis_version(source):
+            # An analysis queued under another version (e.g. v3 before hybrid retrieval) can never run again;
+            # schedule the current version for the same commit instead.
+            result = schedule(c, source, snapshot["commit_sha"], snapshot["dirty"])
+            if source["current_snapshot_id"] == snapshot_id:
+                c.execute("UPDATE studio_sources SET current_snapshot_id=%s,last_error=NULL WHERE id=%s",
+                          (result["id"], source_id))
+            return {"id": result["id"], "status": result["status"]}
         result = c.execute(
             "UPDATE studio_code_snapshots SET status='queued',error=NULL WHERE id=%s AND status='failed' RETURNING id,status",
             (snapshot_id,),

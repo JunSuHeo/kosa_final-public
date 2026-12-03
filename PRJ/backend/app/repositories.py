@@ -543,12 +543,13 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
                 if vector is EMBED:
                     vector = source_knowledge.embed(index["embedding_model"], [request])[0]
                 with c.transaction():
-                    hits = source_knowledge.vector_paths(c, snapshot["id"], vector)
-                retrieval = "hybrid"
+                    hits = source_knowledge.vector_paths(c, snapshot["id"], vector, RULE_FILES)
             except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
                 hits = {}
     files = {path for path, *_ in chunks}
     semantic = [path for path in hits if path in files and path not in rule]
+    if semantic:  # without a code candidate the evidence is keyword_graph, whatever the vector search returned
+        retrieval = "hybrid"
     voting = keyword if FUSE_KEYWORD else []
     ranked = fuse(voting, semantic)
     graph = []
@@ -571,8 +572,11 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
         path, offset, _, _, score = chunk
         return (demote and is_test(path), order.get(path, len(order)), lines_before.get(path) != offset,
                 -score, offset, path)
-    rules = sorted((chunk for chunk in chunks if chunk[0] in rule and chunk[1] == 0),
-                   key=lambda chunk: (-chunk[4], chunk[0].count("/"), chunk[0]))[:MAX_RULE_FILES]
+    first = {}
+    for chunk in chunks:  # each rule file's first usable window (an empty or oversized top window is skipped)
+        if chunk[0] in rule:
+            first.setdefault(chunk[0], chunk)
+    rules = sorted(first.values(), key=lambda chunk: (-chunk[4], chunk[0].count("/"), chunk[0]))[:MAX_RULE_FILES]
     reserved, reserved_bytes = take_evidence(snapshot, [chunk[:4] for chunk in rules])
     ordered = sorted((chunk for chunk in chunks if chunk[0] not in rule), key=rank)
     evidence, _ = take_evidence(snapshot, [chunk[:4] for chunk in ordered],

@@ -340,6 +340,7 @@ vector_graph / hybrid 하위집합:
 | hybrid_tests (JSP+statement) | 0.671 | 0.796 | 0.449 | 0.650 |
 | hybrid_tests + statement만 | 0.684 | 0.804 | 0.531 | 0.681 |
 
+- 정정(Q43 리뷰): statement 간선은 이미 `mybatis_mapper` 간선이 잇는 같은 파일 쌍(Java 매퍼 ↔ XML)에 같은 가중치 1.0으로 겹쳐 경로 단위 확장(`path_links`)에서 합쳐지므로 점수에 영향이 없다. 아래 개선은 JSP 뷰 간선을 뺀 효과다. statement 연결 코드는 Q43에서 제거했다.
 - 판정: statement만 남긴 구성이 모든 지표에서 나아 채택했다. 연결 없는 변형(조건부 측정)은 필요하지 않아 측정하지 않았다. 채택 구성은 Q26 기준 (1) 0.684/0.804 ≫ 0.025/0.060, (2) MRR 0.804 > 0.649, (3) recall@10 0.684 ≥ 0.658을 모두 통과한다. 구현을 빌드 시점 그래프(`add_framework_links`에서 JSP 연결 삭제)로 옮긴 뒤 같은 환경에서 다시 돌려 수치가 같음을 확인했다(동일성 확인용 1회, 조정 아님, [logs/adopted-hybrid-2026-12-03.json](logs/adopted-hybrid-2026-12-03.json)).
 - 기본값: `SOURCE_HYBRID_RETRIEVAL=true`, `DEMOTE_TESTS=True`, `FUSE_KEYWORD=True`. 측정용 간선 제외 설정은 제거했다.
 - Q25 적용: (1) 프로젝트 생성은 프로젝트 advisory lock·업무 행 잠금 전에 `repositories.planning_vector`로 질문을 임베딩하고, 잠금 안의 `ready_basis`/`published_basis`에는 미리 계산한 벡터(실패 시 None → `keyword_graph`)를 넘겨 잠금 중 임베딩 호출을 없앴다. (2) live 동의 확인에서 fingerprint가 다르고 생성 근거가 `hybrid`면 벡터 없이(`keyword_graph`) 다시 계산해 미리보기의 대체 근거와 맞으면 그대로 생성한다. 미리보기 `hybrid` → 생성 시 임베딩 실패는 확인한 근거를 재현할 수 없어 기존처럼 409다.
@@ -349,7 +350,7 @@ vector_graph / hybrid 하위집합:
 
 - 비교 대상: 브랜치 `feat/ai-perf-retrieval`(커밋 `c52744d`)의 `app/retrieval.py` DEFAULT. 식별자 분리·불용어 제거, IDF 가중, 무점수 발췌 제외, 규칙 파일 +3, 무적중 시 코드 키워드 복구. 그 브랜치 작업 기록: 그 브랜치의 `.agents/workflow/JS/2026-12-03-ai-perf-retrieval/README.md`(이 브랜치에는 없는 파일, `git show feat/ai-perf-retrieval:.agents/workflow/JS/2026-12-03-ai-perf-retrieval/README.md`). 그 브랜치·worktree는 읽기만 했다.
 - 옮긴 코드: `PRJ/scripts/knowledge_retrieval/ai_perf_keyword.py`(평가 전용, 제품은 import하지 않음). 원본 `retrieval.rank(DEFAULT)` + `drop_zero`와 같은 순서·시드를 내는지 PRJ 파일 178개·요청 30개(골든 28 + 코드 키워드·식별자 질의 2)로 대조해 불일치 0을 확인했다(scratch 대조, 커밋 안 함).
-- 전략: `ai_perf_keyword` = 그 브랜치 `planning_context`(v3 그래프 이웃 +2 포함). `hybrid_aiperf` = 채택 구성(`hybrid_tests`, statement 연결, v4)에서 키워드 목록과 파일 안 발췌 점수만 그 점수로 바꾼 것. 무점수 제외는 키워드 목록에만 적용(원래도 점수 0 경로는 목록에 없음), 벡터·그래프 후보는 그대로. 규칙 파일은 하이브리드에서 별도 몫이라 +3은 영향이 없다. `_fb_keyword`(인덱스 없음)·`_fb_keyword_graph`(질문 벡터 없음)는 각 구성의 fallback 경로를 강제한 것이다. 1회 측정, 조정 없음, 케이스 오류 0. 같은 실행의 `hybrid_tests`는 채택 기록과 같은 0.684 / 0.804. 요약 [logs/q33-ai-perf-2026-12-03.json](logs/q33-ai-perf-2026-12-03.json).
+- 전략: `ai_perf_keyword` = 그 브랜치 `planning_context`(v3 그래프 이웃 +2 포함). `hybrid_aiperf` = 채택 구성(`hybrid_tests`, v4. 당시 statement 연결 포함이었으나 점수 영향 없음, Q43 정정)에서 키워드 목록과 파일 안 발췌 점수만 그 점수로 바꾼 것. 무점수 제외는 키워드 목록에만 적용(원래도 점수 0 경로는 목록에 없음), 벡터·그래프 후보는 그대로. 규칙 파일은 하이브리드에서 별도 몫이라 +3은 영향이 없다. `_fb_keyword`(인덱스 없음)·`_fb_keyword_graph`(질문 벡터 없음)는 각 구성의 fallback 경로를 강제한 것이다. 1회 측정, 조정 없음, 케이스 오류 0. 같은 실행의 `hybrid_tests`는 채택 기록과 같은 0.684 / 0.804. 요약 [logs/q33-ai-perf-2026-12-03.json](logs/q33-ai-perf-2026-12-03.json).
 
 | 전략 (28 케이스) | recall@5 | recall@10 | MRR | needs_graph r@5 | studio r@10 / MRR | jpetstore r@10 / MRR |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -368,8 +369,48 @@ vector_graph / hybrid 하위집합:
 - 관찰: 차이는 studio에서만 났다(jpetstore는 한국어 요청이 영어 코드와 일치하지 않아 두 점수 모두 키워드 목록이 비어 같음). studio 9개 케이스가 달라졌고 recall@10은 studio-03만 올랐으며 studio-01·13·14가 내려갔다. MRR은 studio-10만 올랐고 studio-04·06·11·12·13·14가 내려갔다. IDF가 드문 한국어 UI 문자열·문서 단어에 큰 가중을 줘 키워드 1위가 정답이 아닌 파일로 바뀐 경우가 많았다. 단독 `ai_perf_keyword`는 규칙 파일 가산을 100에서 3으로 낮춘 효과로 기존 keyword_graph보다 높지만(0.146 / 0.094), 규칙 파일을 뺀 순위(`:no_rules`)는 0.158 / 0.128로 기존 `keyword_graph:no_rules` 0.230 / 0.193보다 낮다. jpetstore에서는 무점수 제외 때문에 근거가 README 1개만 남았다.
 - `feat/ai-perf-retrieval` 닫기 권장: (1) 이 브랜치의 기본 경로는 `hybrid_evidence`이고 그 키워드 점수를 얹으면 recall@10·MRR이 함께 내려간다. (2) 인덱스·벡터가 없는 fallback에서도 기존 점수보다 낮다. (3) 그 브랜치의 지표(합성셋 file_recall@40 개선)는 이 골든셋의 recall@10·MRR로 옮겨지지 않았다. (4) 무점수 제외는 키워드 일치가 없는 저장소(jpetstore)에서 근거를 규칙 파일만 남겨 벡터·그래프가 없는 환경 품질을 낮춘다. 그 브랜치 자체는 삭제·수정하지 않았다. 닫기는 JS 결정으로 남긴다.
 
+### Q43: 리뷰 지적 반영 (2026-12-03, JS 승인)
+
+gpt-reviewer 리뷰 지적을 반영했다. 수정마다 회귀 테스트를 붙였다.
+
+| 지적 | 수정 | 회귀 테스트 |
+| --- | --- | --- |
+| #2 생성 요청의 임베딩 순서 | `create_project`가 잠금 없는 읽기로 재요청·분기 원본·소유권 또는 배정·게시 스냅샷 연결을 확인한 뒤, 트랜잭션을 닫고 `planning_vector`를 호출한다. 잠금 트랜잭션은 모두 다시 검사한다. 재요청과 권한 없는 요청은 임베딩 0회 | 표준: 다른 사용자, 다른 스냅샷, 없는 분기 원본, 미배정 사용자, 게시 스냅샷 불일치에서 0회. 재요청·ID 재사용 409에서 추가 호출 없음. 호출 시점에 열린 트랜잭션 0 |
+| #3 미리보기 임베딩 | `preview`가 접근 확인 연결을 닫은 뒤 임베딩하고, 새 연결에서 다시 확인하며 근거를 계산한다. `docs/spec/README.md`에 질문 텍스트가 임베딩 서버로 전달됨(생성 모델 호출 없음)을 명시했다 | 표준: 권한 없는 미리보기 0회, 정상 미리보기는 열린 트랜잭션 0에서 1회 |
+| #4 대기 중 v3 분석 | `retry`에서 실패 스냅샷의 분석 버전이 현재와 다르면 같은 커밋으로 현재 버전 스냅샷을 예약하고 현재 스냅샷을 옮긴다 | 표준: v3 예약 → 기본값 전환 → 실패 → 재시도 시 v4 스냅샷 생성·처리 |
+| #5 벡터 후보 | `vector_paths`가 규칙 파일을 상한 전에 빼고 파일별 최고 청크로 순위를 매긴다(최대 40개 파일). 코드 벡터 후보가 없으면 `hybrid` 대신 `keyword_graph`로 기록한다. 규칙 발췌는 첫 유효 창을 쓴다 | opt-in: 실제 pgvector에서 상한 2개일 때 규칙 파일 제외, 파일별 최고 청크 위치. 표준: 규칙 파일만 맞은 벡터 결과는 `keyword_graph`, 빈 첫 창 다음 창 사용 |
+| #6 statement 간선 | 점수 영향이 없어 `add_framework_links`·`mapper_root`·`mybatis_statement` 가중치를 제거했다. 이 README·rules·PR 본문의 개선 서술을 JSP 간선 제거 효과로 정정했다 | 기존 statement 테스트 삭제 |
+| #8 지식 검색 간선 순서 | v4도 `--no-cluster`로 추출하고 복사본에 `graphify cluster-only --no-viz --no-label`을 실행해 커뮤니티만 붙인다. jpetstore에서 `cluster-only` 커뮤니티가 클러스터 추출과 833개 노드 모두 같음을 scratch에서 확인했다 | 표준: 가짜 Graphify로 간선 순서 보존·커뮤니티 병합. 측정: `vector_graph_v4` = `vector_graph` |
+| #1 평가 DB 대상 | `check_target`이 libpq와 같은 방식(`conninfo_to_dict`)으로 URL을 해석해 쿼리의 host/hostaddr/dbname/service 재정의, 다중 호스트, 포트 생략을 거부한다. `PGHOST` 등을 지우고, 연결 뒤 `c.info`의 host·port·DB를 다시 확인한다 | scripts: 재정의 URL 8종 거부, 실제 연결 정보 비교 |
+| #9 재사용 인덱스 | 인덱스의 임베딩 모델·Graphify 버전이 실행 옵션과 다르면 중단한다. 보고서 `repos`에 `index_embedding_model`을 남긴다 | scripts: 모델·버전 불일치 중단 |
+
+재측정(1회, 유료 호출 없음, 격리 DB 54341, 실제 Graphify·Ollama, 케이스 오류 0). 요약 [logs/q43-review-fixes-2026-12-03.json](logs/q43-review-fixes-2026-12-03.json).
+
+| 전략 (28 케이스) | recall@5 | recall@10 | MRR | needs_graph r@5 |
+| --- | --- | --- | --- | --- |
+| keyword_graph | 0.006 | 0.025 | 0.060 | 0.009 |
+| vector_graph (v3) | 0.451 | 0.688 | 0.649 | 0.401 |
+| vector_graph_v4 | 0.451 | 0.688 | 0.649 | 0.401 |
+| hybrid_tests (수정 전 채택 기록) | 0.556 | 0.684 | 0.804 | 0.531 |
+| **hybrid_tests (수정 후)** | 0.538 | **0.679** | **0.779** | 0.522 |
+| hybrid_tests_fb_keyword (인덱스 없음) | 0.202 | 0.311 | 0.361 | 0.185 |
+| hybrid_tests_fb_keyword_graph (벡터 없음) | 0.173 | 0.299 | 0.243 | 0.139 |
+
+- Q26 기준 유지: (1) 0.679 / 0.779로 keyword_graph 0.025 / 0.060보다 명확히 높다. (2) MRR 0.779 > 0.649. (3) recall@10 0.679 ≥ 0.658. 기본값은 그대로 켜 둔다.
+- 수정 전 대비 recall@10 −0.005, MRR −0.025. 9개 케이스가 달라졌다. recall@10은 studio-04·06·08, petstore-08이 오르고 studio-03·07, petstore-02·11이 내려갔다. 벡터 후보가 청크 40개에서 파일 40개로 바뀌고 규칙 파일이 빠진 영향이다(가중치 조정 없음).
+- `vector_graph_v4`가 v3와 같아 지식 검색 API의 v4 회귀(이전 측정 0.669)가 없어졌다.
+
+#7 지연 측정(수정하지 않음, 위 격리 DB의 v4 스냅샷, 골든 요청별 1회씩, 로컬 macOS, 밀리초 중앙값 / p95):
+
+| 저장소 | 그래프(노드/간선/JSON) | 인덱스 행 읽기 | 인접 목록 `path_links` | 2-hop `expand` | 모듈 지도 | 질문 임베딩 | 벡터 조회 | `planning_context`(벡터 제공) | 키워드만 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| studio (189 파일, 청크 706) | 1,473 / 3,401 / 655KB | 9.2 / 14.5 | 0.6 / 0.7 | 0.5 / 0.6 | 0.7 / 0.7 | 20.5 / 35.4 | 10.1 | 141.9 / 156.7 | 118.5 |
+| jpetstore (86 파일, 청크 179) | 463 / 1,339 / 350KB | 4.1 / 4.9 | 0.3 / 0.4 | 0.3 / 0.3 | 0.2 / 0.3 | 33.0 / 40.7 | 4.2 | 38.3 / 44.8 | 22.9 |
+
+- 그래프 로드·인접 목록·모듈 지도는 합쳐 studio 약 11ms로 작다. 지연은 대부분 전체 파일 키워드 채점(studio 118ms)이다. 큰 저장소에서는 인덱스 행(그래프 JSON)이 커지므로 후속에서 측정한다.
+
 ### PR2 남은 작업
 
-- 기존 knowledge-v3 스냅샷은 계속 쓸 수 있지만 클러스터·statement 연결이 없다. 새 근거 품질을 쓰려면 다시 분석하고 업무를 다시 게시한다. API·worker의 `SOURCE_HYBRID_RETRIEVAL`을 같게 맞춘다.
+- 기존 knowledge-v3 스냅샷은 계속 쓸 수 있지만 클러스터(모듈 지도)가 없다. 새 근거 품질을 쓰려면 다시 분석하고 업무를 다시 게시한다. API·worker의 `SOURCE_HYBRID_RETRIEVAL`을 같게 맞춘다.
 - 미리보기 `hybrid` → 생성 시 임베딩 장애는 409로 남는다(재시도 필요).
 - 골든셋 28개 기준이며 실제 업무 저장소 품질은 미확인.

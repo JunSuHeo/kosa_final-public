@@ -7,6 +7,7 @@ Strategies (add one by registering a function in STRATEGIES):
   keyword        repositories.planning_context without a DB connection (keyword ranking only)
   keyword_graph  repositories.planning_context with the knowledge graph (-2 neighbour boost)
   vector_graph   source_knowledge.search (pgvector top hits + one graph hop), the knowledge search API path
+  vector_graph_v4  the same on the knowledge-v4 snapshot (edges must keep the v3 order)
   hybrid         planning_context with SOURCE_HYBRID_RETRIEVAL (keyword + pgvector RRF + weighted two-hop graph)
   hybrid_tests   hybrid with test files after production code (DEMOTE_TESTS)
   hybrid_tests_nokw  hybrid_tests without the keyword list in the fusion (FUSE_KEYWORD=False)
@@ -34,7 +35,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parents[1] / "backend"
@@ -209,7 +209,9 @@ def fallback_variant(scoring, expect):
 
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
-    # knowledge-v4 graph (clusters + MyBatis statement links); hybrid_tests is the product default
+    # the knowledge search API on the knowledge-v4 snapshot; its related paths should match vector_graph (v3)
+    "vector_graph_v4": vector_graph,
+    # knowledge-v4 graph (unclustered edge order + Graphify communities); hybrid_tests is the product default
     "hybrid": hybrid_variant(fuse_keyword=True, demote_tests=False),
     "hybrid_tests": hybrid_variant(fuse_keyword=True, demote_tests=True),
     "hybrid_tests_nokw": hybrid_variant(fuse_keyword=False, demote_tests=True),
@@ -222,16 +224,43 @@ STRATEGIES = {
     "hybrid_aiperf_fb_keyword_graph": fallback_variant("ai_perf", "keyword_graph"),
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
-HYBRID = {"hybrid", "hybrid_tests", "hybrid_tests_nokw", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
+HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
           "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph"}
 
 
 # ---------- isolated setup ----------
 
+EVAL_DB = "studio_knowledge_eval"
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# libpq fills missing connection parameters from these; hostaddr/service would bypass the host check.
+PG_TARGET_ENV = ("PGHOST", "PGHOSTADDR", "PGPORT", "PGDATABASE", "PGSERVICE", "PGSERVICEFILE", "PGSYSCONFDIR")
+REFUSE = "Use the isolated loopback studio_knowledge_eval database (see compose.yaml)."
+
+
+def check_target(url):
+    """Parse the URL as libpq does and return its (host, port); refuse anything but the loopback eval DB."""
+    from psycopg.conninfo import conninfo_to_dict
+    try:
+        params = conninfo_to_dict(url)
+    except Exception:
+        raise SystemExit(REFUSE) from None
+    port = str(params.get("port", ""))
+    if (set(params) - {"user", "password", "host", "port", "dbname"} or params.get("host") not in LOOPBACK
+            or params.get("dbname") != EVAL_DB or not port.isdigit()):
+        raise SystemExit(REFUSE)
+    return params["host"], int(port)
+
+
+def check_connection(info, target):
+    """The server the driver actually reached must be the one check_target accepted."""
+    if info.host not in LOOPBACK or info.port != target[1] or info.dbname != EVAL_DB:
+        raise SystemExit(REFUSE)
+
+
 def configure(args):
-    url = urlsplit(args.database_url)
-    if url.hostname not in {"127.0.0.1", "localhost"} or url.path != "/studio_knowledge_eval":
-        raise SystemExit("Use the isolated loopback studio_knowledge_eval database (see compose.yaml).")
+    target = check_target(args.database_url)
+    for name in PG_TARGET_ENV:
+        os.environ.pop(name, None)
     os.environ.update(
         APP_ENV="local", AUTH_MODE="mock", AI_MODE="mock", DATABASE_URL=args.database_url,
         LOCAL_REPOSITORY_ROOT=str(args.repos_root), SOURCE_GRAPHIFY_BINARY=str(args.graphify),
@@ -240,6 +269,7 @@ def configure(args):
     # Settings reads ../.env relative to the working directory; keep the service .env out.
     os.chdir(HERE)
     sys.path[:0] = [str(BACKEND), str(HERE)]
+    return target
 
 
 def checkout(repo, root):
@@ -277,8 +307,18 @@ def analyzed(repo, hybrid=False):
     return source, snapshot
 
 
+def index_options(c, snapshot, model, version):
+    """A reused index must match this run's embedding model and Graphify version; return its stored model."""
+    row = c.execute("SELECT embedding_model, graph_version FROM studio_source_knowledge WHERE snapshot_id=%s",
+                    (snapshot["id"],)).fetchone()
+    if row and (row["embedding_model"], row["graph_version"]) != (model, version):
+        raise SystemExit(f"Index of {snapshot['analysis_version']} was built with {row['embedding_model']} / "
+                         f"{row['graph_version']}; recreate the evaluation database.")
+    return row["embedding_model"] if row else None
+
+
 def run(args):
-    configure(args)
+    target = configure(args)
     from app import source_knowledge
     from app.db import connect, initialize
     from app.repositories import RULE_FILES
@@ -290,6 +330,7 @@ def run(args):
     names = args.strategies.split(",") if args.strategies else list(STRATEGIES)
     initialize()
     with connect() as c:
+        check_connection(c.info, target)
         c.autocommit = True
         c.execute((BACKEND / "optional/source_knowledge.sql").read_text())
 
@@ -300,7 +341,10 @@ def run(args):
         source, snapshot = analyzed(repo, hybrid_snapshot)
         analysis = snapshot["analysis"] or {}
         key = repo["id"] + (":hybrid" if hybrid_snapshot else "")
+        with connect() as c:
+            index_model = index_options(c, snapshot, args.embedding_model, source_knowledge.GRAPHIFY_VERSION)
         environment[key] = {
+            "index_embedding_model": index_model,
             "commit": repo["commit"], "status": snapshot["status"], "error": snapshot["error"],
             "analysis_version": snapshot["analysis_version"], "files_analyzed": len(analysis.get("manifest", [])),
             "excluded": analysis.get("excluded"), "knowledge_status": analysis.get("knowledge_status"),
