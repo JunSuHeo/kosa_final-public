@@ -245,3 +245,20 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 | PRJ/frontend | `npm run build` | 통과 |
 | PRJ/ | `sh scripts/e2e.sh`(PR-B HEAD, 기본값 on, mock AI) | 120 passed |
 | 515d9b5 `git archive` 사본 | `sh scripts/e2e.sh`(PR-A 단독, 기본값 on, mock AI) | 120 passed |
+
+## 현재 검색기 근거 묶음 겹침률 (Q45, 2026-12-04, 유료 호출 없음)
+
+- 2bfa781 검색기로 realworld 기획 5개를 `--dry-run`(격리 DB `studio-apispec-pack-eval`, 127.0.0.1:54351, Ollama embeddinggemma)으로 만들고, 유료 측정 당시 묶음(raw `pr3-live-realworld`의 케이스별 `pack_paths`)과 파일 단위로 비교했다. 겹침률 = |교집합|/|측정 당시 파일 수|. 요약: [logs/q45-pack-overlap-2026-12-04.json](logs/q45-pack-overlap-2026-12-04.json).
+- 기본 근거 검색은 모두 `hybrid`, 묶음 검색은 모두 `vector_graph`로 만들어졌고 묶음은 케이스마다 20개였다.
+
+| 케이스 | 묶음 파일 수(측정 → 현재) | 교집합 | 묶음 겹침률 | 묶음 Jaccard | 기본 근거 겹침률 / Jaccard |
+| --- | --- | --- | --- | --- | --- |
+| article-draft | 10 → 8 | 6 | 0.6 | 0.5 | 0.9 / 0.818 |
+| comment-moderation | 9 → 9 | 6 | 0.667 | 0.5 | 0.944 / 0.895 |
+| follow-feed | 10 → 9 | 8 | 0.8 | 0.727 | 1 / 1 |
+| tag-explore | 10 → 9 | 8 | 0.8 | 0.727 | 1 / 1 |
+| account-settings | 10 → 9 | 6 | 0.6 | 0.462 | 0.952 / 0.909 |
+| 전체 | 49 → 44 | 34 | **0.694** | 0.576 | 0.958 / 0.92 |
+
+- 판정: 묶음 전체 겹침률 0.694 < 0.9라서 기존 유료 측정 결과를 현재 검색기 결과로 유지하지 않는다. 기본 근거도 PR-A 변경으로 조금 달라졌다(0.958).
+- 제안한 유료 재측정(메인 세션 실행, 5 기획 × 2 조건 × 2 반복 = 20회): `PRJ/backend`에서 `api_spec_pack_eval.py --database-url postgresql://studio:studio@127.0.0.1:54351/studio_knowledge_eval --repos-root <scratch>/pack-eval-repos --graphify <scratch>/graphify/venv/bin/graphify --cases <worktree>/PRJ/scripts/knowledge_retrieval/api_spec_cases_realworld.json --llm-env <서비스 PRJ/.env> --repeats 2 --workers 4`. 격리 DB는 재측정을 위해 정리하지 않고 유지했다(tmpfs라 컨테이너를 내리면 사라짐).
