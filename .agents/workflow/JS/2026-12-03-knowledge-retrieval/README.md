@@ -53,7 +53,7 @@
 
 JS 검수 반영: studio-10 `needs_graph=false`. studio-08에 `PRJ/docs/spec/snapshot.schema.json` 추가 요청은 반영하지 않았다. 블록 종류 enum(`heading…table`)이 실제로 그 파일에 정의돼 있지만 고정 커밋에서 40,913 bytes라 분석 상한(`MAX_FILE_BYTES` 40,000)으로 제외(`file_limit`)되기 때문이다. 같은 enum은 분석되는 `PRJ/backend/app/schema.py`에도 있다. 참고로 `table`은 이 커밋에 이미 있는 블록 종류라 studio-08 요청 문장은 "새로 추가"가 아니라 "개선"에 가깝다(문장 수정 여부는 검수자 판단). 첫 측정 대비 전체 수치는 같고 needs_graph/no_graph 하위집합만 바뀌었다. 첫 측정 원본은 Git 이력(커밋 4917f85)에 있다.
 
-28개 케이스, 각 지표는 케이스 평균. 원본 JSON: [logs/baseline-2026-12-03.json](logs/baseline-2026-12-03.json)(경로·지표만, 코드 원문 없음).
+28개 케이스, 각 지표는 케이스 평균. 요약 JSON: [logs/baseline-2026-12-03.json](logs/baseline-2026-12-03.json)(요약 지표와 케이스별 recall@5·recall@10·MRR만). `logs/`의 측정 JSON은 모두 이 형식이며, 케이스별 상위 경로 순위를 포함한 원본은 Git 제외 경로 `PRJ/.research/knowledge-retrieval/raw/`에 같은 파일명으로 둔다(코드 원문 없음).
 
 | 전략 | 범위 | n | recall@5 | recall@10 | MRR |
 | --- | --- | --- | --- | --- | --- |
@@ -226,7 +226,7 @@ vector_graph / hybrid 하위집합:
 | petstore-11 | Y | 0.25 / 1.00 | 0.75 / 1.00 |
 | petstore-12 | Y | 0.33 / 0.13 | 0.33 / 0.25 |
 
-원본: [logs/pr2-hybrid-2026-12-03.json](logs/pr2-hybrid-2026-12-03.json). DB를 새로 만든 재실행에서 케이스별 결과·요약이 같았다(클러스터링 포함 결정적).
+요약: [logs/pr2-hybrid-2026-12-03.json](logs/pr2-hybrid-2026-12-03.json). DB를 새로 만든 재실행에서 케이스별 결과·요약이 같았다(클러스터링 포함 결정적).
 
 ### 가중치·설정 조정 기록 (총 3회, 골든셋 과적합 방지)
 
@@ -270,7 +270,7 @@ vector_graph / hybrid 하위집합:
 - (a) 그래프 추출 보강(`source_knowledge.add_framework_links`, knowledge-v4 그래프에만 적용): MyBatis 매퍼 XML의 `select/insert/update/delete` id ↔ 이미 namespace로 연결된 Java 매퍼의 같은 이름 메서드 노드(정확히 하나일 때만, `mybatis_statement`). `@Controller` 파일의 `return "a/B";` 또는 `static final String X = "a/B";` 뷰 이름 ↔ `/a/B.jsp`로 끝나는 JSP(정확히 하나일 때만, `:` 포함 redirect/forward 제외, `view`). 기존 `add_mybatis_links` 원칙(정적·결정적·모호하면 미연결, 엔티티·구문 오류 XML 제외)을 따른다. jpetstore에서 statement 25개, view 18개가 연결됐다. 새 간선 가중치는 측정 전에 `mybatis_statement` 1.0, `view` 0.8로 정했다.
 - (b) 테스트 파일 감점(`DEMOTE_TESTS`, 하이브리드 경로): 디렉터리 `test/tests/__tests__/spec/specs/e2e` 또는 파일명 `test_*.py`, `*_test.py|go`, `*.test|spec.(j|t)s(x)`, `*Test|Tests|IT.java`는 운영 코드 근거 뒤로 보낸다. 요청에 "테스트", "test(s)", "spec(s)"가 있으면 감점하지 않는다.
 - (c) RRF에서 키워드 목록 제외 변형(`FUSE_KEYWORD=False`): 벡터·그래프 순위만 합치고 키워드 점수는 파일 안 발췌 순서에만 쓴다.
-- 측정: 변형별 1회, 추가 가중치 조정 없음. 원본 [logs/pr2b-2026-12-03.json](logs/pr2b-2026-12-03.json). 케이스 오류 0.
+- 측정: 변형별 1회, 추가 가중치 조정 없음. 요약 [logs/pr2b-2026-12-03.json](logs/pr2b-2026-12-03.json). 케이스 오류 0.
 
 | 전략 (28 케이스) | recall@10 (≥0.788) | MRR (≥0.649) | needs_graph r@5 (>0.401) | 판정 |
 | --- | --- | --- | --- | --- |
@@ -331,7 +331,7 @@ vector_graph / hybrid 하위집합:
 
 ### Q27·Q26·Q25 (2026-12-03, JS 승인)
 
-- Q27: JSP 뷰 연결을 끄고 MyBatis statement 연결만 남긴 변형(테스트 감점·키워드 RRF 포함)을 1회 측정했다. 비교 규칙은 측정 전에 정했다: `hybrid_tests`(JSP+statement)보다 recall@10이 높고 MRR이 기준을 유지하면 채택. 측정은 같은 v4 그래프에서 `view` 간선만 확장에서 뺀 방식(JSP 노드는 그 간선으로만 닿으므로 순위상 그래프에서 제거한 것과 같다). 원본 [logs/q27-statement-2026-12-03.json](logs/q27-statement-2026-12-03.json).
+- Q27: JSP 뷰 연결을 끄고 MyBatis statement 연결만 남긴 변형(테스트 감점·키워드 RRF 포함)을 1회 측정했다. 비교 규칙은 측정 전에 정했다: `hybrid_tests`(JSP+statement)보다 recall@10이 높고 MRR이 기준을 유지하면 채택. 측정은 같은 v4 그래프에서 `view` 간선만 확장에서 뺀 방식(JSP 노드는 그 간선으로만 닿으므로 순위상 그래프에서 제거한 것과 같다). 요약 [logs/q27-statement-2026-12-03.json](logs/q27-statement-2026-12-03.json).
 
 | 전략 | recall@10 | MRR | needs_graph r@5 | jpetstore recall@10 |
 | --- | --- | --- | --- | --- |
@@ -349,7 +349,7 @@ vector_graph / hybrid 하위집합:
 
 - 비교 대상: 브랜치 `feat/ai-perf-retrieval`(커밋 `c52744d`)의 `app/retrieval.py` DEFAULT. 식별자 분리·불용어 제거, IDF 가중, 무점수 발췌 제외, 규칙 파일 +3, 무적중 시 코드 키워드 복구. 그 브랜치 작업 기록: 그 브랜치의 `.agents/workflow/JS/2026-12-03-ai-perf-retrieval/README.md`(이 브랜치에는 없는 파일, `git show feat/ai-perf-retrieval:.agents/workflow/JS/2026-12-03-ai-perf-retrieval/README.md`). 그 브랜치·worktree는 읽기만 했다.
 - 옮긴 코드: `PRJ/scripts/knowledge_retrieval/ai_perf_keyword.py`(평가 전용, 제품은 import하지 않음). 원본 `retrieval.rank(DEFAULT)` + `drop_zero`와 같은 순서·시드를 내는지 PRJ 파일 178개·요청 30개(골든 28 + 코드 키워드·식별자 질의 2)로 대조해 불일치 0을 확인했다(scratch 대조, 커밋 안 함).
-- 전략: `ai_perf_keyword` = 그 브랜치 `planning_context`(v3 그래프 이웃 +2 포함). `hybrid_aiperf` = 채택 구성(`hybrid_tests`, statement 연결, v4)에서 키워드 목록과 파일 안 발췌 점수만 그 점수로 바꾼 것. 무점수 제외는 키워드 목록에만 적용(원래도 점수 0 경로는 목록에 없음), 벡터·그래프 후보는 그대로. 규칙 파일은 하이브리드에서 별도 몫이라 +3은 영향이 없다. `_fb_keyword`(인덱스 없음)·`_fb_keyword_graph`(질문 벡터 없음)는 각 구성의 fallback 경로를 강제한 것이다. 1회 측정, 조정 없음, 케이스 오류 0. 같은 실행의 `hybrid_tests`는 채택 기록과 같은 0.684 / 0.804. 원본 [logs/q33-ai-perf-2026-12-03.json](logs/q33-ai-perf-2026-12-03.json).
+- 전략: `ai_perf_keyword` = 그 브랜치 `planning_context`(v3 그래프 이웃 +2 포함). `hybrid_aiperf` = 채택 구성(`hybrid_tests`, statement 연결, v4)에서 키워드 목록과 파일 안 발췌 점수만 그 점수로 바꾼 것. 무점수 제외는 키워드 목록에만 적용(원래도 점수 0 경로는 목록에 없음), 벡터·그래프 후보는 그대로. 규칙 파일은 하이브리드에서 별도 몫이라 +3은 영향이 없다. `_fb_keyword`(인덱스 없음)·`_fb_keyword_graph`(질문 벡터 없음)는 각 구성의 fallback 경로를 강제한 것이다. 1회 측정, 조정 없음, 케이스 오류 0. 같은 실행의 `hybrid_tests`는 채택 기록과 같은 0.684 / 0.804. 요약 [logs/q33-ai-perf-2026-12-03.json](logs/q33-ai-perf-2026-12-03.json).
 
 | 전략 (28 케이스) | recall@5 | recall@10 | MRR | needs_graph r@5 | studio r@10 / MRR | jpetstore r@10 / MRR |
 | --- | --- | --- | --- | --- | --- | --- |
