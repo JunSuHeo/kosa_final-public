@@ -72,7 +72,12 @@ def question_cards(c, job):
         "WHERE project_id=%s AND kind='discuss' AND status='completed' ORDER BY created_at,id",
         (job["project_id"],),
     ).fetchall()
-    return [question for turn in discussions for question in turn["questions"] or []] + job["questions"]
+    clarification_rounds = job["partial"].get("decisions", [])
+    generation_questions = (
+        [question for round_ in clarification_rounds for question in round_["questions"]]
+        if clarification_rounds else job["questions"]
+    )
+    return [question for turn in discussions for question in turn["questions"] or []] + generation_questions
 
 
 def case_heading(proposal_id):

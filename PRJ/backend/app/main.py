@@ -669,7 +669,7 @@ def submit_question_feedback(project_id: UUID, proposal_id: UUID, inp: question_
         if not proposal:
             raise HTTPException(404, "수정안을 찾을 수 없습니다.")
         job = c.execute(
-            "SELECT id,project_id,kind,base_version,status,questions FROM studio_jobs "
+            "SELECT id,project_id,kind,base_version,status,questions,partial FROM studio_jobs "
             "WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
             (project_id,),
         ).fetchone()

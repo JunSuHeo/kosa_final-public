@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
+from psycopg.types.json import Jsonb
+
 from app import generation, worker
 from app.config import settings
 from app.db import connect
@@ -116,6 +118,26 @@ def test_regenerated_draft_is_not_surveyed(client, repos, tmp_path, monkeypatch)
     assert regenerated["question_feedback"] is None
     assert client.post(feedback_url(project_id, regenerated["proposal"]["id"]), json={"result": "appropriate"}).status_code == 409
     assert not (tmp_path / FILENAME).exists()
+
+
+def test_first_draft_feedback_includes_each_answered_policy_round_once(client, repos, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings(), "question_feedback_dir", tmp_path)
+    project_id, _, _, _ = setup_business(client, repos)
+    current = first_draft(client, project_id)
+    assert current["question_feedback"]["question_count"] == 1
+    rounds = [
+        [{"key": "first", "title": "승인 주체를 정해 주세요.", "options": ["팀장", "본부장"]}],
+        [{"key": "second", "title": "반려 사유가 필요한가요?", "options": ["필수", "선택"]}],
+    ]
+    with connect() as c:
+        c.execute(
+            "UPDATE studio_jobs SET questions=%s,partial=partial || %s WHERE id=%s",
+            (Jsonb(rounds[-1]), Jsonb({"decisions": [{"questions": questions} for questions in rounds]}), current["job"]["id"]),
+        )
+    assert bundle(client, project_id)["question_feedback"]["question_count"] == 3
+    assert client.post(feedback_url(project_id, current["proposal"]["id"]), json={"result": "appropriate"}).status_code == 200
+    document = (tmp_path / FILENAME).read_text(encoding="utf-8")
+    assert all(document.count(questions[0]["title"]) == 1 for questions in rounds)
 
 
 def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generation(client, repos, tmp_path, monkeypatch):

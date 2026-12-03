@@ -55,7 +55,7 @@
 }
 
 @media (max-width: 700px) {
-  .studio[data-wire-review="true"] :is(.workspace-source, .journey-stage, .export-guide, .version-bar) {
+  .studio[data-wire-review="true"] :is(.workspace-source, .journey-stage, .question-feedback, .export-guide, .version-bar) {
     display: none;
   }
   .studio[data-wire-review="true"] .review-document-bar {

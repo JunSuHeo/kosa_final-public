@@ -112,7 +112,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ### 첫 AI 초안의 질문 평가
 
-작성자용 프로젝트 상세의 `question_feedback`은 첫 AI 초안이 검토 대기 중이고 그 생성 job이 최신 작업일 때 `{proposal_id, question_count}`를 반환한다. 그 외에는 `null`이다. 질문 수는 저장된 구조화 질문 카드 기준이다.
+작성자용 프로젝트 상세의 `question_feedback`은 첫 AI 초안이 검토 대기 중이고 그 생성 job이 최신 작업일 때 `{proposal_id, question_count}`를 반환한다. 그 외에는 `null`이다. 질문 수에는 업무 대화의 카드와 초안 생성 중 받은 정책 확인 질문의 모든 회차가 포함된다.
 
 `POST /api/projects/{project_id}/proposals/{proposal_id}/question-feedback`은 작성자가 선택한 `{result, reasons?, other?}`를 받는다. `result`는 `appropriate` 또는 `inappropriate`다. 부적합이면 질문 카드 유무에 맞는 `reasons`를 하나 이상 고른다. `other` 사유를 선택한 경우 텍스트 입력이 필수다. 첫 정상 응답과 같은 초안에 대한 추가 요청은 `{status: "saved"}`를 반환하며, 파일에는 처음 제출한 사례 한 건을 유지한다. 사용자 입력, 질문 카드, 사유는 서버 전용 Markdown에 보관한다.
 
