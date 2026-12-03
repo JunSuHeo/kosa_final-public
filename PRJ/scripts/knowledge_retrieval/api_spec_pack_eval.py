@@ -54,6 +54,14 @@ def configure(args):
     sys.path.insert(0, str(evaluate.BACKEND))
 
 
+def unverifiable(cases, routes):
+    """Expected routes the product route verifier cannot confirm in this snapshot (method, path)."""
+    from app.route_verification import normalize_path
+    declared = {(method, normalize_path(route.path)) for route in routes for method in (route.methods or [None])}
+    return sorted({(method, path) for case in cases for method, path in case["expected_routes"]
+                   if (method, normalize_path(path)) not in declared and (None, normalize_path(path)) not in declared})
+
+
 def summarize(runs, cases):
     """Route pass rate = confirmed / reuse+modify endpoints; expected recall = expected routes confirmed."""
     expected = {case["id"]: {tuple(route) for route in case["expected_routes"]} for case in cases}
@@ -82,10 +90,11 @@ def summarize(runs, cases):
 def run(args):
     configure(args)
     from app import api_spec_evidence, api_specs
-    from app.api_spec_schema import ApiSpec, validate_api_spec
+    from app.api_spec_schema import ApiSpec, ApiSpecError, validate_api_spec
     from app.config import settings
     from app.db import connect, initialize
     from app.repositories import planning_context
+    from app.route_verification import EXTRACTORS
 
     data = json.loads(CASES.read_text())
     golden = json.loads(evaluate.GOLDEN.read_text())
@@ -100,6 +109,13 @@ def run(args):
     analysis = snapshot["analysis"]
     if snapshot["status"] != "ready" or analysis.get("knowledge_status") != "ready":
         raise SystemExit(f"analysis not ready: {snapshot['status']} {analysis and analysis.get('knowledge_status')}")
+
+    # Preflight: a route the verifier can never confirm makes the pass rate 0 in every condition.
+    routes = [route for extract in EXTRACTORS for route in extract(analysis["files"])]
+    missing = unverifiable(data["cases"], routes)
+    print(json.dumps({"verifiable_routes": len(routes), "unverifiable_expected": missing}, ensure_ascii=False))
+    if missing and not args.dry_run:
+        raise SystemExit("Expected routes are not confirmable by route_verification; no model calls were made.")
 
     plans, packs = {}, {}
     with connect() as c:
@@ -123,6 +139,7 @@ def run(args):
         basis = conditions[name](case)
         record = {"case": case, "condition": name, "repeat": repeat, "error": None, "decision": None,
                   "endpoints": [], "usage": None}
+        cited = {item["id"]: item["path"] for item in basis["source_context"]["evidence"]}
         try:
             output, record["usage"] = api_specs.generate_api_spec(pins, basis)
             spec = ApiSpec.model_validate(output).model_dump()
@@ -134,9 +151,12 @@ def run(args):
                 else [e["current"]["method"], e["current"]["path"]],
                 "status": checks.get(e["id"], {}).get("status"), "reason": checks.get(e["id"], {}).get("reason"),
                 "cited_pack": sum(item["evidence_id"] in {x["id"] for x in packs[case]["evidence"]} for item in e["evidence"]),
+                "cited_paths": sorted({cited[item["evidence_id"]] for item in e["evidence"] if item["evidence_id"] in cited}),
             } for e in spec["endpoints"]]
         except Exception as error:  # recorded as a failed run: type only, never model text or code
             record["error"] = type(error).__name__
+            if isinstance(error, ApiSpecError):  # fixed server messages naming the endpoint id, never code
+                record["error_detail"] = str(error)[:200]
             usage = getattr(error, "usage", None)
             record["usage"] = usage if usage is not None else record["usage"]
         return record
@@ -152,7 +172,7 @@ def run(args):
         "model": {"provider": s.llm_provider, "model": s.model, "prompt_version": pins["prompt_version"]},
         "repeats": args.repeats,
         "inputs": {case: {"base": len(plans[case]["source_context"]["evidence"]),
-                          "analysis_version": snapshot["analysis_version"],
+                          "analysis_version": snapshot["analysis_version"], "verifiable_routes": len(routes),
                           "base_paths": sorted({e["path"] for e in plans[case]["source_context"]["evidence"]}),
                           "base_retrieval": plans[case]["source_context"]["retrieval"],
                           "pack": len(packs[case]["evidence"]), "pack_retrieval": packs[case]["retrieval"],

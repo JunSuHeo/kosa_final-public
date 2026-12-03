@@ -104,3 +104,46 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 - 필요: 호스트 Ollama(127.0.0.1:11434, embeddinggemma — 기본 근거와 묶음의 질의 임베딩), scratch Graphify, 서비스 `PRJ/.env`의 공급자·모델·키(값은 출력하지 않음).
 - 예상 모델 호출: 5 케이스 × 2 조건 × 2 반복 = **20회**(서비스 .env 기준 `openai`/`gpt-6-luna`, `api_spec.v1`, max_tokens 16000, reasoning low). 다른 유료 호출 없음.
 - 측정 후 정리: `docker compose -p studio-apispec-pack-eval -f PRJ/scripts/knowledge_retrieval/compose.yaml down`.
+
+## 유료 측정 결과 (메인 세션 실행, 2026-12-03) 와 진단
+
+- 실행: 메인 세션에서 위 명령 1회. 결과 [logs/pr3-live-2026-12-03.json](logs/pr3-live-2026-12-03.json)(경로·판단·토큰만, 코드 원문 없음). 호출 20회(5 케이스 × 2 조건 × 2 반복), `openai`/`gpt-6-luna`, `api_spec.v1`.
+- 토큰: baseline 141,990(입력 127,384 / 출력 14,606), pack 188,977(입력 173,134 / 출력 15,843), 합계 330,967. 금액은 단가표를 확인하지 않아 산출하지 않았다.
+
+| 조건 | 실행 | 실패 | reuse+modify | confirmed | 통과율 | 기대 경로 | create |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline | 10 | 0 | 12 | 0 | 0.0 | 0/26 | 7 |
+| pack | 10 | 1 | 13 | 0 | 0.0 | 0/26 | 3 |
+
+미확인 이유는 전부 `not_found`(baseline 12, pack 13).
+
+### 진단 (유료 호출 없음, 격리 DB의 같은 스냅샷)
+
+1. **경로 확인기 버그 아님, 측정 저장소 선택 결함.** `spring_mvc` 추출기는 jpetstore를 정상 인식한다: web.xml의 `dispatcher`(`/`), `spring-mvc.xml`의 `mvc:annotation-driven`, component-scan `org.mybatis.jpetstore.web.controllers`, 컨트롤러 5개 등록, 클래스 접두사·배열 값(`{"", "/"}`) 포함 매핑 25개를 모두 읽는다. 그러나 모든 핸들러가 JSP 화면 이름(String)을 반환해 응답 종류가 `unknown`이고, `routes.v1`은 설계상 응답 본문(`@ResponseBody`/`@RestController`)이나 안전한 `jsonView`만 API 경로로 등록한다(rules/backend.md "API 경로 확인", `test_spring_mvc_routes.py`). 그래서 추출 경로 0개 → 모든 reuse/modify가 `not_found` → 두 조건 모두 구조적으로 0이다. 인용 파일 일치(`uncited_file`) 단계까지 가지 않았다.
+2. 정규화·매칭: 모델이 낸 reuse/modify 경로 25개는 전부 실제 선언된 핸들러(메서드 + 정규화 경로)와 일치했다. 확인기를 바꾸면 화면 핸들러를 API로 확인하게 되어 제품 의미가 바뀌므로 수정하지 않았다.
+3. 기대 경로 13개(× 2 반복 = 26): 13개 모두 고정 커밋에 선언돼 있고, 매칭은 `(method, path)` 일치(`modify`는 `current`)로 맞다. 다만 같은 이유로 확인기 기준으로는 하나도 확인될 수 없다.
+4. pack 실패 1건(cart-quantity, 반복 1): `ApiSpecError`(형식·근거 서버 검증 실패). 하네스가 예외 종류만 저장해 세부 원인(인용 원문 불일치, 경로 변수 등)은 확인할 수 없다. 재호출 없이 알 수 없다.
+5. studio 저장소(FastAPI)도 대안이 아니다: `main.py`(42,255 bytes)가 분석 상한으로 빠져 추출 경로가 0개다.
+6. 이 결함은 유료 호출 전에 드라이런에서 확인기 추출 수를 봤다면 막을 수 있었다(내 누락).
+
+### 재채점 (저장된 출력만, 유료 호출 없음)
+
+- 제품 지표(route 검증 통과율)는 같은 확인기로 재채점해도 baseline 0/12, pack 0/13으로 같다. **병합 기준은 이 측정으로 판정할 수 없다.**
+- 참고 지표(병합 기준 아님, 응답 종류·인용 파일 조건을 뺀 "선언된 핸들러와 일치"):
+
+| 조건 | reuse+modify | 선언 핸들러 일치 | 기대 경로 일치 | create | create인데 이미 선언된 경로 | 묶음 근거를 인용한 reuse/modify |
+| --- | --- | --- | --- | --- | --- | --- |
+| baseline | 12 | 12 | 12/26 | 7 | 1 | 0 |
+| pack | 13 | 13 | 13/26 | 3 | 1 | 10 |
+
+  묶음이 있으면 기존 경로를 새로 만드는(create) 제안이 7 → 3으로 줄고 reuse/modify의 10/13이 묶음 근거를 인용했다. 표본이 작고 인용 파일을 저장하지 않아 `uncited_file` 조건은 계산할 수 없다.
+
+### 하네스 수정
+
+- `api_spec_pack_eval.py`: 모델 호출 전 사전 점검(`unverifiable`) — 제품 추출기(`EXTRACTORS`)로 경로를 뽑아 기대 경로 중 확인 불가가 있으면 호출 없이 중단. jpetstore 드라이런에서 13개 모두 확인 불가로 보고됨. 엔드포인트별 `cited_paths`와 `ApiSpecError`의 고정 서버 문구(`error_detail`)를 기록해 다음 측정은 재호출 없이 재채점할 수 있다.
+- 회귀 테스트: `scripts/tests/test_api_spec_pack_eval.py`(경로 변수·메서드 무제한·빈 추출 결과). `uv run --frozen pytest ../scripts/tests -q` 17 passed.
+
+### 판정·다음 단계
+
+- 판정: 병합 기준 **미확인**(측정 장치 결함). `API_SPEC_EVIDENCE_PACK` 기본값 false 유지.
+- 재측정 필요: 확인기가 추출할 수 있는 JSON API가 있는 고정 저장소(예: `@RestController` 기반 Spring Boot 샘플, 또는 router 구성이 분석 상한 안에 있는 FastAPI 저장소)를 골라 기획·기대 경로를 새로 사전 등록하고, 드라이런 사전 점검이 통과한 뒤 같은 20회 설계로 다시 측정한다. 저장소 선정은 JS 결정 필요.
