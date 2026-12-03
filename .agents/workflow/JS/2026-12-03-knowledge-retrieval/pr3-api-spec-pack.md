@@ -1,7 +1,7 @@
 # PR3: API 명세 근거 묶음 (evidence pack)
 
 - 날짜: 2026-12-03 (Asia/Seoul)
-- 브랜치: `feat/knowledge-retrieval-api-spec-pack` (기반 `feat/knowledge-retrieval-hybrid` a973e16)
+- 브랜치: `feat/knowledge-retrieval-api-spec-pack` (처음 a973e16 기반, 2026-12-03 JS 승인으로 `feat/knowledge-retrieval-hybrid` 271208b 위로 rebase)
 - 담당 팀원: JS
 - 참여 AI 에이전트: Claude(dev-opus) — 구현·측정·기록
 - 상위 기록: [README.md](README.md) (전체 PR 계획). 이 파일은 PR3 전용이며 README는 수정하지 않는다.
@@ -73,3 +73,34 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 2. 드라이런에서 회원정보 수정 묶음에 AccountController, 배송지 묶음에 CartController가 빠졌다(테스트·JSP·도메인 클래스가 상위를 차지). 사전 등록 원칙에 따라 측정 전에는 조정하지 않았다. 측정 후 개선 후보: 테스트 파일 제외, 컨트롤러 우선 등.
 3. 기본 근거가 한국어 요청에서 키워드 시드를 못 찾아 각 파일 첫 16줄(라이선스 머리말 등)로 채워진다. 이 경우 기준선 모델도 컨트롤러 파일의 첫 발췌를 인용해 경로 확인이 통과할 수 있다(확인기는 파일 단위 일치).
 4. 마이그레이션 번호 011은 다른 브랜치와 겹칠 수 있다. 병합 순서에 따라 번호 조정이 필요할 수 있다.
+
+## Rebase (271208b) 후 갱신
+
+- 충돌: `config.py`, `.env.example`, `rules/infra.md`. 상위의 `SOURCE_HYBRID_RETRIEVAL=true`(기본 on)를 그대로 두고 `API_SPEC_EVIDENCE_PACK=false` 줄만 더했다. `rules/backend.md`는 자동 병합.
+- 함수 경계 확인: 상위에서 바뀐 것은 `build_graph(cluster→hybrid)`, `vector_paths(c, snapshot_id, vector)`, `hybrid_evidence`/`planning_context`의 `vector` 인자, 테스트 강등(`is_test`)이다. 이 PR이 쓰는 `source_knowledge.search`/`path_links`/`KnowledgeError`, `repositories.fuse`/`evidence_item`/`take_evidence`/`SECRET`/`RULE_FILES`/`MAX_MODEL_BYTES`, `evaluate.checkout`/`analyzed`는 시그니처가 같아 코드 수정이 필요 없었다. 근거 묶음에는 상위의 테스트 강등을 적용하지 않았다(측정 전 설계 고정).
+- 마이그레이션: 271208b의 마지막은 `010_api_specs.sql`이라 `011_api_spec_evidence_pack.sql` 번호를 유지했다.
+- 측정 기준선 변경: 제품 기본값이 하이브리드가 되어 `api_spec_pack_eval.py`가 knowledge-v4 스냅샷(`analyzed(repo, hybrid=True)`)을 분석하고, 기본 근거를 제품 기본 `planning_context`(하이브리드)로 만든다(위 사전 등록의 "하이브리드 꺼짐" 문구를 대체). 호출 수·조건·지표·판정은 같다.
+- 드라이런(v4, 모델 호출 없음, [logs/pr3-pack-dryrun-v4-2026-12-03.json](logs/pr3-pack-dryrun-v4-2026-12-03.json)): 5 케이스 모두 기본 근거 `retrieval=hybrid`, 38~40개, 분석 버전 `git-text.v1.knowledge-v4`. 묶음 20개·11,988~15,522 bytes·`vector_graph`. 이제 회원정보 수정 묶음에 AccountController가 들어간다. 배송지 묶음에는 여전히 CartController(`/cart/checkout`)가 없지만 기본 근거에 CartController가 있다.
+
+### Rebase 후 검증
+
+| 실행 위치 | 명령 | 결과 | 구분 |
+| --- | --- | --- | --- |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 428 passed, 3 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | opt-in(`studio-apispec-pack-optin`, 127.0.0.1:54352, tmpfs, scratch Graphify) `pytest tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 82 passed | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/backend | `check_contracts.py` | 4 contracts, 4 examples 통과 | 정적 |
+| PRJ/backend | `pytest ../scripts/tests -q` | 16 passed | 단위 |
+| PRJ/frontend | `npm run build` | 통과 | 빌드 |
+| PRJ/ | `sh scripts/e2e.sh` 1회차(이 브랜치) | 실패 1: `source-planning.spec.ts` "GitHub 승인 후 업무 연결 등록에서 비공개 저장소를 선택한다"(로그인 화면으로 튕김 "계정 설정이 변경되어 로그아웃") | mock AI, 격리 Compose(실행별 프로젝트·볼륨, 자동 정리) |
+| PRJ/ | `sh scripts/e2e.sh`, 기반 271208b(분리 체크아웃) | 실패 1: `app-journey-regressions.spec.ts`(로그아웃·저장 실패 계정 입력), source-planning은 통과 | 같은 조건 비교 |
+| PRJ/ | `sh scripts/e2e.sh` 2회차(이 브랜치) | **전체 통과**(exit 0) | 같은 조건 |
+
+- 판단: 실패한 두 테스트는 브랜치마다 달랐고, 같은 브랜치 재실행에서 통과했으며, 둘 다 로그인·세션 경로라 이 변경(플래그 off 기본)과 무관한 불안정 테스트로 본다. 실패 증거는 `PRJ/.research/e2e.0GlKMoRc`, `PRJ/.research/e2e.fDAy1VRg`(Git 제외)에 남겼다.
+- 1회차 worker 로그 끝부분에 `api_spec_failed ... type=TypeError` 1건이 있었다(예외 문구는 기록하지 않는 설계라 원인 미확인). 플래그 off에서 이 PR이 추가한 경로는 `row["evidence_pack"]`(None)과 `merge(…, None)`뿐이라 TypeError를 낼 수 없다. 가설: E2E가 테스트마다 DB를 초기화하는 사이 worker가 이미 집은 명세의 프로젝트 행이 사라져 `_check_pins`의 `project["code_snapshot_id"]`가 None 접근이 되는 기존 경쟁(미확인).
+
+## 유료 측정 준비 (실행하지 않음)
+
+- 격리 DB 컨테이너 `studio-apispec-pack-eval-db-1`(Compose 프로젝트 `studio-apispec-pack-eval`, 127.0.0.1:54351, tmpfs)를 정리하지 않고 남겨 두었다. jpetstore knowledge-v4 분석·Graphify 그래프·임베딩 인덱스가 들어 있어 다시 분석하지 않는다. 컨테이너를 내리면 tmpfs라 사라지고, 같은 명령이 다시 분석한다(약 15초).
+- 필요: 호스트 Ollama(127.0.0.1:11434, embeddinggemma — 기본 근거와 묶음의 질의 임베딩), scratch Graphify, 서비스 `PRJ/.env`의 공급자·모델·키(값은 출력하지 않음).
+- 예상 모델 호출: 5 케이스 × 2 조건 × 2 반복 = **20회**(서비스 .env 기준 `openai`/`gpt-6-luna`, `api_spec.v1`, max_tokens 16000, reasoning low). 다른 유료 호출 없음.
+- 측정 후 정리: `docker compose -p studio-apispec-pack-eval -f PRJ/scripts/knowledge_retrieval/compose.yaml down`.
