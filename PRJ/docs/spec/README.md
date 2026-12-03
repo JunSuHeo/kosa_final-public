@@ -108,7 +108,15 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 
 ### 현업 대화 질문 카드 (2026-11-17)
-새 업무 대화는 `business.v2`를 고정한다. discuss 결과는 기존 reply/brief/suggestions와 `questions`(0~1개: key/title/options 2~5개)를 반환한다. 질문이 필요하면 업무 선택지를 제공하고, 화면은 별도로 직접 입력을 제공한다. 선택 또는 직접 입력한 답변은 질문 제목과 함께 일반 discuss 요청으로 전송하며 산출물을 자동 생성하지 않는다. 질문/선택지도 assistant 기록에 저장하여 다음 대화의 맥락을 보존한다. 충분히 정리되면 질문 없이 작성 행동을 안내한다. 기존 business.v1 실행은 이전 schema/프롬프트를 유지하며 기존 awaiting_answers API도 유지한다.
+새 업무 대화는 `business.v2`를 고정한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.
+
+### 첫 AI 초안의 질문 평가
+
+작성자용 프로젝트 상세의 `question_feedback`은 첫 AI 초안이 검토 대기 중이고 그 생성 job이 최신 작업일 때 `{proposal_id, question_count}`를 반환한다. 그 외에는 `null`이다. 질문 수는 저장된 구조화 질문 카드 기준이다.
+
+`POST /api/projects/{project_id}/proposals/{proposal_id}/question-feedback`은 작성자가 선택한 `{result, reasons?, other?}`를 받는다. `result`는 `appropriate` 또는 `inappropriate`다. 부적합이면 질문 카드 유무에 맞는 `reasons`를 하나 이상 고른다. `other` 사유를 선택한 경우 텍스트 입력이 필수다. 첫 정상 응답과 같은 초안에 대한 추가 요청은 `{status: "saved"}`를 반환하며, 파일에는 처음 제출한 사례 한 건을 유지한다. 사용자 입력, 질문 카드, 사유는 서버 전용 Markdown에 보관한다.
+
+`business.v2`의 실제 모델 `discuss`는 같은 작성자·업무·공급자·모델·AI 모드의 최근 사례를 적합성과 부적합성별로 최대 2개씩 참고한다. 사례는 사용자 입력 데이터로 전달하며, 다른 기획 단계에서는 읽지 않는다. 사용할 수 있는 사례가 없으면 기본 판단 지침으로 대화를 진행한다.
 
 
 ### 문서를 보며 내용 확인 (2026-11-17)

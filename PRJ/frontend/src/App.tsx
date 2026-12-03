@@ -40,6 +40,7 @@ import type {
 } from "./types";
 import Chat, { busyStatuses } from "./Chat";
 import Review from "./Review";
+import QuestionFeedback from "./QuestionFeedback";
 import Login from "./Login";
 import AccountMenu from "./AccountMenu";
 import { useWorkspaceWidth } from "./WorkspaceDivider";
@@ -62,6 +63,12 @@ type EditorDraft = {
   candidate: boolean;
   snapshot: Snapshot;
 };
+
+function rememberFeedbackJob(accountId: string, projectId: string, job: Job) {
+  if (job.kind === "generate" && job.base_version === 0) {
+    writeTabDraft(tabDraftKey(accountId, "question-feedback", projectId), job.id);
+  }
+}
 
 const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
   { id: "prd", label: "기획 내용", icon: FileText },
@@ -160,6 +167,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [exportMenu, setExportMenu] = useState(false);
   const [title, setTitle] = useState("");
+  const [feedbackDraft, setFeedbackDraft] = useState<{ projectId: string; proposalId: string; jobId: string } | null>(null);
   const proposalRef = useRef<string | null>(null);
   const generationRequest = useRef(0);
   const logoutRef = useRef(logout);
@@ -237,6 +245,7 @@ export default function App() {
   ]);
   useEffect(() => {
     setBundle(null);
+    setFeedbackDraft(null);
     setHistorical(null);
     setEdit(null);
     setSelected(null);
@@ -468,6 +477,17 @@ export default function App() {
   const visibleVersion =
     historical?.version ?? bundle?.project.current_version ?? 0;
   const viewIsCandidate = !!bundle?.proposal && candidate && !historical;
+  const canGiveFeedback = allowed("plans.edit");
+  const feedbackTarget = bundle?.question_feedback;
+  useEffect(() => {
+    if (!identity || !projectId || bundle?.project.id !== projectId || !bundle.job || !canGiveFeedback) return;
+    const job = bundle.job;
+    if (!feedbackTarget || !viewIsCandidate || job.status !== "waiting_review") return;
+    const key = tabDraftKey(identity.account.id, "question-feedback", projectId);
+    if (readTabDraft(key, "") !== job.id) return;
+    removeTabDraft(key);
+    setFeedbackDraft({ projectId, proposalId: feedbackTarget.proposal_id, jobId: job.id });
+  }, [identity, projectId, bundle, canGiveFeedback, feedbackTarget, viewIsCandidate]);
   const hasAnyArtifact =
     snapshot && visibleTabs.some(({ id }) => hasArtifact(snapshot, id));
   const persistedArtifact = [bundle?.proposal?.candidate, bundle?.revision.snapshot]
@@ -585,7 +605,7 @@ export default function App() {
       : null;
   const submitAnswers = async (answers: Record<string, string>) =>
     !!(await run(async () => {
-      if (!bundle?.job) return;
+      if (!bundle?.job || !projectId || !identity) return;
       const owner = identity!.account.id;
       const id = projectId;
       const accepted = await api<Job>(`/api/projects/${projectId}/jobs/${bundle.job.id}/answers`, {
@@ -594,6 +614,7 @@ export default function App() {
         question_round: bundle.job.partial.question_round || null,
       });
       if (accountRef.current === owner && idRef.current === id) {
+        rememberFeedbackJob(owner, id, accepted);
         setBundle((previous) => previous && previous.project.id === id ? { ...previous, job: accepted } : previous);
         await refresh().catch(handleError);
       }
@@ -669,6 +690,7 @@ export default function App() {
       const accepted = await api<Job>(`/api/projects/${id}/jobs`, { id: operation.id, ...operation.payload });
       removeTabDraft(key);
       if (accountRef.current !== owner || idRef.current !== id) return;
+      rememberFeedbackJob(owner, id, accepted);
       setBundle((previous) => previous && previous.project.id === id ? { ...previous, job: accepted } : previous);
       setPanel("chat");
       setSideOpen(true);
@@ -697,6 +719,7 @@ export default function App() {
       const accepted = await api<Job>(`/api/projects/${id}/jobs`, { id: operation.id, ...operation.payload });
       removeTabDraft(key);
       if (accountRef.current !== owner || idRef.current !== id) return;
+      rememberFeedbackJob(owner, id, accepted);
       setBundle((previous) => previous && previous.project.id === id ? { ...previous, job: accepted } : previous);
       await refresh().catch(handleError);
     });
@@ -1291,6 +1314,17 @@ export default function App() {
                 viewIsCandidate ? "2 초안 확인 · 업무와 맞는지 살펴보고 확인본으로 저장하세요" :
                   "3 현업 확인본 · 내려받거나 새 수정안을 만들 수 있습니다"}
             </div>
+            {canGiveFeedback && viewIsCandidate && !edit && feedbackDraft && feedbackTarget &&
+              feedbackDraft.projectId === bundle.project.id && feedbackDraft.proposalId === feedbackTarget.proposal_id &&
+              feedbackDraft.jobId === bundle.job?.id && bundle.job.status === "waiting_review" && (
+                <QuestionFeedback
+                  key={feedbackDraft.proposalId}
+                  projectId={feedbackDraft.projectId}
+                  proposalId={feedbackDraft.proposalId}
+                  questionCount={feedbackTarget.question_count}
+                  onClose={() => setFeedbackDraft((current) => current?.proposalId === feedbackTarget.proposal_id ? null : current)}
+                />
+              )}
             <div
               className="workspace-tabs"
               role="tablist"

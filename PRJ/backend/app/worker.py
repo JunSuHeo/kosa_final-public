@@ -7,6 +7,7 @@ from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
 from .generation import generate
+from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
 from .planning import digest
@@ -127,6 +128,11 @@ def _process(job_id):
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
     if job["kind"] == "discuss":
+        if job["prompt_version"] == "business.v2" and job["ai_mode"] == "live":
+            with connect() as c:
+                cases = reference_cases(c, s.question_feedback_dir / FILENAME, project, job)
+            if cases:
+                context["question_feedback_examples"] = cases
         result, tokens = generate("discuss", context, job)
         with connect() as c:
             p = c.execute("SELECT * FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],)).fetchone()

@@ -9,6 +9,7 @@ x-backend: &backend
     APP_ENV: ${APP_ENV:-local}
     AUTH_MODE: ${AUTH_MODE:-mock}
     AI_MODE: ${AI_MODE:-mock}
+    QUESTION_FEEDBACK_DIR: /var/lib/hplanit/feedback
   depends_on:
     db: {condition: service_healthy}
   restart: unless-stopped
@@ -26,6 +27,7 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "app.proxy"]
+    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback"]
     networks:
       default: {}
       studio-proxy:
@@ -39,6 +41,7 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
+    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback:ro"]
   web:
     build: {context: ., dockerfile: infra/frontend.Dockerfile}
     networks: [studio-proxy]
@@ -67,6 +70,7 @@ services:
     command: ["uv", "run", "--frozen", "pytest", "-q"]
 volumes:
   studio-data:
+  studio-question-feedback:
 networks:
   default: {}
   studio-proxy: {}

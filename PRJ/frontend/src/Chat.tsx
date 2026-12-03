@@ -179,18 +179,21 @@ function Questions({
 }
 
 type DialogueQuestion = { key: string; title: string; options: string[] };
+type DialogueDraftState = { pending: boolean; failed: boolean; answer: string };
 function DialogueQuestionCard({
   question,
   onSend,
   working,
   draftKey,
   onDraftChange,
+  grouped,
 }: {
   draftKey: string;
-  onDraftChange: (key: string, pending: boolean, failed: boolean) => void;
+  onDraftChange: (key: string, state: DialogueDraftState) => void;
   question: DialogueQuestion;
   onSend: (text: string) => Promise<boolean>;
   working: boolean;
+  grouped: boolean;
 }) {
   const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
     draftKey, { choice: null as string | null, custom: "", sent: false },
@@ -198,12 +201,13 @@ function DialogueQuestionCard({
   const { choice, custom, sent } = draft;
   const setChoice = (choice: string) => setDraft({ ...draft, choice });
   const setCustom = (custom: string) => setDraft({ ...draft, custom });
+  const answer = choice === "custom" ? custom.trim() : choice === "undecided" ? "아직 미정이에요"
+    : choice === null ? "" : question.options[Number(choice)] || "";
   useEffect(() => {
     const pending = !sent && !!(choice || custom.trim());
-    onDraftChange(draftKey, pending, pending && saveFailed);
-  }, [draftKey, choice, custom, sent, saveFailed, onDraftChange]);
+    onDraftChange(draftKey, { pending, failed: pending && saveFailed, answer: sent ? "" : answer });
+  }, [draftKey, choice, custom, sent, saveFailed, answer, onDraftChange]);
   const [sending, setSending] = useState(false);
-  const answer = choice === "custom" ? custom.trim() : choice;
   if (sent) return null;
   return (
     <div
@@ -254,32 +258,30 @@ function DialogueQuestionCard({
       )}
       <div className="question-footer">
         {saveFailed && <span>{DRAFT_SAVE_FAILED}</span>}
-        <span>자유롭게 대화를 이어가도 좋아요</span>
-        <button
-          className="primary small"
-          disabled={!answer || working || sending}
-          onClick={async () => {
-            if (!answer || sending) return;
-            const value =
-              choice === "custom"
-                ? custom.trim()
-                : choice === "undecided"
-                  ? "아직 미정이에요"
-                  : question.options[Number(choice)];
-            setSending(true);
-            try {
-              if (await onSend(`${question.title}\n답변: ${value}`)) {
-                clearDraft();
-                setDraft({ choice: null, custom: "", sent: true });
-                onDraftChange(draftKey, false, false);
-              }
-            } finally {
-              setSending(false);
-            }
-          }}
-        >
-          답변 보내기
-        </button>
+        {!grouped && (
+          <>
+            <span>자유롭게 대화를 이어가도 좋아요</span>
+            <button
+              className="primary small"
+              disabled={!answer || working || sending}
+              onClick={async () => {
+                if (!answer || sending) return;
+                setSending(true);
+                try {
+                  if (await onSend(`${question.title}\n답변: ${answer}`)) {
+                    clearDraft();
+                    setDraft({ choice: null, custom: "", sent: true });
+                    onDraftChange(draftKey, { pending: false, failed: false, answer: "" });
+                  }
+                } finally {
+                  setSending(false);
+                }
+              }}
+            >
+              답변 보내기
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -317,11 +319,11 @@ export default function Chat({
   working: boolean;
 }) {
   const [text, setText, , textSaveFailed] = useTabDraft(tabDraftKey(draftScope, "chat", "input"), "");
-  const [pendingQuestions, setPendingQuestions] = useState<Record<string, { pending: boolean; failed: boolean }>>({});
+  const [pendingQuestions, setPendingQuestions] = useState<Record<string, DialogueDraftState>>({});
   const composing = useRef(false);
-  const questionDraftChanged = useRef((key: string, pending: boolean, failed: boolean) => {
-    setPendingQuestions((current) => current[key]?.pending === pending && current[key]?.failed === failed
-      ? current : { ...current, [key]: { pending, failed } });
+  const questionDraftChanged = useRef((key: string, draft: DialogueDraftState) => {
+    setPendingQuestions((current) => current[key]?.pending === draft.pending && current[key]?.failed === draft.failed
+      && current[key]?.answer === draft.answer ? current : { ...current, [key]: draft });
   }).current;
   const [stepsSaveFailed, setStepsSaveFailed] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -334,8 +336,11 @@ export default function Chat({
     | undefined;
   const currentQuestions = !locked && job?.kind === "discuss" && job.status === "completed"
     ? discussion?.questions || [] : [];
-  const questionState = (question: DialogueQuestion) =>
-    pendingQuestions[tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`)];
+  const dialogueKey = (question: DialogueQuestion) => tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`);
+  const questionState = (question: DialogueQuestion) => pendingQuestions[dialogueKey(question)];
+  const grouped = currentQuestions.length > 1;
+  const combinedReply = grouped && currentQuestions.every((question) => questionState(question)?.answer)
+    ? currentQuestions.map((question) => `${question.title}\n답변: ${questionState(question).answer}`).join("\n\n") : "";
   const unsent = !!text.trim() || currentQuestions.some((question) => questionState(question)?.pending);
   const unsentSaveFailed = (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
   useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
@@ -351,7 +356,7 @@ export default function Chat({
       const sent = text;
       const sentKey = tabDraftKey(draftScope, "chat", "input");
       // This send starts a new job, which replaces the questions shown now.
-      const replacedKeys = currentQuestions.map((question) => tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`));
+      const replacedKeys = currentQuestions.map(dialogueKey);
       // Clear them once the server accepts the send, even if the following refresh stalls.
       if (await onSend(sent.trim(), () => replacedKeys.forEach(removeTabDraft))) {
         const saved = readTabDraft<string | null>(sentKey, null);
@@ -410,13 +415,26 @@ export default function Chat({
         {currentQuestions.map((question) => (
           <DialogueQuestionCard
             key={`${job?.id}:${question.key}`}
-            draftKey={tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`)}
+            draftKey={dialogueKey(question)}
             onDraftChange={questionDraftChanged}
             question={question}
             onSend={onSend}
             working={working}
+            grouped={grouped}
           />
         ))}
+        {grouped && (
+          <div className="question-footer">
+            <span>{combinedReply.length > 8000 ? "답변을 합쳐 8,000자 이내로 줄여 주세요." : "두 질문에 답하거나 자유롭게 대화를 이어갈 수 있어요."}</span>
+            <button className="primary small" disabled={!combinedReply || combinedReply.length > 8000 || working}
+              onClick={() => {
+                const answeredKeys = currentQuestions.map(dialogueKey);
+                void onSend(combinedReply, () => answeredKeys.forEach(removeTabDraft));
+              }}>
+              답변 보내기
+            </button>
+          </div>
+        )}
         {bundle.proposal && (
           <button
             className="review-chat-card"

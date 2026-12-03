@@ -37,6 +37,8 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 ## 생성·승인 흐름
 
+첫 AI 초안 평가에서 `main.py`는 프로젝트 소유권과 첫 생성 proposal·최신 job을 검사한다. `question_feedback.py`는 완료된 대화의 질문 카드와 사용자 입력을 평가에 연결하고, PostgreSQL 트랜잭션 advisory lock으로 단일 Markdown에 대한 중복 검사와 원자적 파일 교체를 직렬화한다. 평가는 대화와 revision 밖에 보관한다. `worker.py`는 실제 `business.v2` 대화에서 동일 작성자·업무·모델 설정의 최근 사례를 골라 입력으로 전달한다. `generation.py`는 이 대화에 `requirement_evaluation.md`를 사용한다.
+
 1. `POST /api/projects`는 프로젝트·초기 revision 0·generate job을 한 트랜잭션으로 만든다.
 2. worker는 `questions` 결과를 저장하고 `awaiting_answers`로 반환한다. 답변 대기 중 worker를 점유하지 않는다.
 3. 답변 뒤 `prd → features → flow → wireframes → implementation → validation`으로 진행한다. 저장소 기준이 없으면 implementation은 건너뛴다.

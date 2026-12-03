@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     github_app_slug: str = ""
     github_token_encryption_key: str = ""
     local_screen_previews: dict[str, dict[str, str]] = {}
+    question_feedback_dir: Path = Path("../.research/question-feedback")
 
     @model_validator(mode="after")
     def valid_modes(self):
