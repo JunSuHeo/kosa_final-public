@@ -51,7 +51,7 @@
 | 평가 스크립트 단위 테스트 | `uv run --frozen pytest ../scripts/tests -q` | 실행, 20 passed | 같음 |
 | 평가 측정 | `evaluate.py` (격리 DB 54341, 실제 Graphify·Ollama, 유료 호출 없음) | 실행 1회, 위 수치, 케이스 오류 0 | 같음 |
 | 프런트엔드 빌드 | `npm ci && npm run build` | 실행, 통과 | 같음 |
-| E2E | `make e2e` | **미실행**. 기본값 변경과 생성 흐름(`main.py`) 수정이 있으므로 병합 전에 실행 필요 | - |
+| E2E | `sh scripts/e2e.sh` (mock AI, 격리 compose, 기본값 on) | 실행, 120 passed | 515d9b5 (`git archive` 사본) |
 | 실제 LLM 호출 | - | 미실행(mock). 근거 선택만 바꾸고 프롬프트는 바꾸지 않음 | - |
 
 ## 배포·운영 영향
