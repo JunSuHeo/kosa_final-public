@@ -10,6 +10,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 - [저장소 지식 인덱스](2026-12-01-source-knowledge/README.md)
 - [저장소 지식 검색 평가 기반 (PR1)](2026-12-03-knowledge-retrieval/README.md)
+- [저장소 지식 검색 후속 작업](2026-12-04-knowledge-followups/README.md)
 - [make up에 임베딩 준비 추가](2026-12-01-make-up-embedding/README.md)
 - [Studio vs 단독 LLM 비교 평가 하네스](2026-12-02-studio-vs-llm-comparison/README.md)
 - [역할 검토 상태 폴링 백오프](2026-12-02-polling-backoff/README.md)

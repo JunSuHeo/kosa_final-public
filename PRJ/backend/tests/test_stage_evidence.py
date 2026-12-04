@@ -71,9 +71,9 @@ def project_scope(pid, scope):
         c.execute("UPDATE studio_projects SET code_consent_scope=%s WHERE id=%s", (scope, pid))
 
 
-def test_implementation_pack_is_on_and_review_pack_off_by_default():
+def test_implementation_and_review_packs_are_on_by_default():
     from app.config import Settings
-    assert Settings().implementation_evidence_pack is True and Settings().review_evidence_pack is False
+    assert Settings().implementation_evidence_pack is True and Settings().review_evidence_pack is True
 
 
 def test_implementation_pack_is_bounded_cited_and_kept(client, repos, monkeypatch, stage_on):
@@ -333,9 +333,11 @@ def test_stored_review_pack_is_not_used_for_an_older_scope(client, repos, monkey
     monkeypatch.setattr(role_reviews, "run_agent", agent)
     role_reviews.process_review(row["id"])
     with connect() as c:
-        qa = c.execute("SELECT status, error FROM studio_review_agents WHERE review_id=%s AND role='qa'",
+        qa = c.execute("SELECT status, result FROM studio_review_agents WHERE review_id=%s AND role='qa'",
                        (row["id"],)).fetchone()
-    assert qa["status"] == "failed" and "근거" in qa["error"]
+    assert qa["status"] == "completed" and qa["result"]["findings"][0]["evidence"] == []
+    assert qa["result"]["evidence_removed"] == [{"finding": 0, "target_id": None, "reason": "unknown_evidence"}]
+    assert item["quote"][:200] not in json.dumps(qa["result"], ensure_ascii=False)
 
 
 def test_tampered_review_pack_is_never_used(client, repos, monkeypatch, stage_on):

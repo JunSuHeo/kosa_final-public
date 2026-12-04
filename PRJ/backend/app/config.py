@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     source_hybrid_retrieval: bool = True
     api_spec_evidence_pack: bool = True
     implementation_evidence_pack: bool = True
-    review_evidence_pack: bool = False
+    review_evidence_pack: bool = True
     github_local_token: str = ""
     github_user_tokens: dict[str, str] = {}
     github_app_client_id: str = ""

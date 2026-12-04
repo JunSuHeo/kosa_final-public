@@ -1,7 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import copy
 from uuid import uuid4
-import pytest
 from app.db import connect
 from app.role_reviews import (
     ROLES,
@@ -140,8 +139,8 @@ def test_partial_failure_retries_only_failed_role_and_retains_completed_results(
             )
 
 
-def test_fabricated_evidence_fails_role_and_superseded_review_is_not_reused(
-    client, monkeypatch
+def test_fabricated_evidence_is_removed_and_superseded_review_is_not_reused(
+    client, monkeypatch, caplog
 ):
     from app import role_reviews as module
 
@@ -152,12 +151,27 @@ def test_fabricated_evidence_fails_role_and_superseded_review_is_not_reused(
 
     def bad(role, report):
         result, usage = original(role, report)
-        result["findings"][0]["evidence"][0]["quote"] = "원문에는 존재하지 않는 근거"
+        finding = result["findings"][0]
+        finding["evidence"][0]["quote"] = "원문에는 존재하지 않는 근거"
+        finding["evidence"].append({"target_id": "absent", "quote": "없는 항목의 인용"})
+        finding["rationale"] += " 원문에는 존재하지 않는 근거"
         return result, usage
 
     monkeypatch.setattr(module, "run_agent", bad)
+    caplog.set_level("WARNING", logger="app.role_reviews")
     process_review(report["id"])
-    assert get_review(client, pid, prop)["status"] == "failed"
+    done = get_review(client, pid, prop)
+    assert done["status"] == "completed"
+    for agent in done["agents"]:
+        finding = agent["result"]["findings"][0]
+        assert finding["evidence"] == [] and finding["severity"] == "suggestion"
+        assert agent["result"]["evidence_removed"] == [
+            {"finding": 0, "target_id": prop["candidate"]["prd"]["sections"][0]["id"], "reason": "quote_mismatch"},
+            {"finding": 0, "target_id": None, "reason": "unknown_evidence"},
+        ]
+    assert "원문에는 존재하지 않는 근거" not in str(done) and "없는 항목의 인용" not in str(done)
+    assert caplog.text.count("role_review_evidence_removed") == len(ROLES)
+    assert "quote_mismatch=1 unknown_evidence=1" in caplog.text
     candidate = copy.deepcopy(prop["candidate"])
     candidate["prd"]["sections"][0]["content"] += " 새 결정"
     new = client.post(
@@ -201,16 +215,29 @@ def test_review_restart_skips_completed_roles(client, monkeypatch):
     assert get_review(client, pid, result["proposal"])["status"] == "completed"
 
 
-def test_role_schema_is_strict_and_nonexistent_target_is_rejected(client):
+def test_role_schema_is_strict_and_only_unbacked_evidence_is_removed(client):
     schema = strict_schema(AgentResult)
     assert schema["additionalProperties"] is False
     assert schema["$defs"]["Finding"]["additionalProperties"] is False
     _, result = generated(client)
-    with pytest.raises(RuntimeError):
-        validate_evidence(
-            {"findings": [{"evidence": [{"target_id": "absent", "quote": "abc"}]}]},
-            evidence_items(result["proposal"]["candidate"]),
-        )
+    items = evidence_items(result["proposal"]["candidate"])
+    target, item = next(iter(items.items()))
+    quote = next(v for k, v in item.items() if k != "id" and isinstance(v, str) and v)[:20]
+    output = {"summary": "요약", "reviewed_checks": [], "findings": [
+        {"title": "t", "rationale": "r", "recommendation": "p", "acceptance": [], "evidence": [
+            {"target_id": target, "quote": quote}, {"target_id": "absent", "quote": "abc"}, {"target_id": "a\x00b", "quote": "abc"}]},
+        {"title": "t", "rationale": "r", "recommendation": "p", "acceptance": [], "evidence": [
+            {"target_id": target, "quote": "  "}]},
+    ]}
+    removed = [
+        {"finding": 0, "target_id": None, "reason": "unknown_evidence"},
+        {"finding": 0, "target_id": None, "reason": "unknown_evidence"},
+        {"finding": 1, "target_id": target, "reason": "quote_mismatch"},
+    ]
+    assert validate_evidence(output, items) == removed and output["evidence_removed"] == removed
+    assert [f["evidence"] for f in output["findings"]] == [[{"target_id": target, "quote": quote}], []]
+    clean = {"findings": [{"evidence": [{"target_id": target, "quote": quote}]}]}
+    assert validate_evidence(clean, items) == [] and "evidence_removed" not in clean
 
 
 def test_changed_provider_fails_without_fallback(client):

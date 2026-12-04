@@ -167,8 +167,9 @@ def test_tampering_and_role_attempt_usage(client, repos, monkeypatch):
     def agent(role, report):
         calls.append(role)
         output, usage = original(role, report)
-        if role == "qa":
+        if role == "qa":  # a made-up quote is only removed; a malformed output still fails the role
             output["findings"][0]["evidence"] = [{"target_id": code_id, "quote": "made up quote"}]
+            output["findings"][0]["severity"] = "fatal"
             usage = {"tokens": {"cost": 0.02}}
         return output, usage
 

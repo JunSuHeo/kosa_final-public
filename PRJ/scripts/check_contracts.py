@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from app.api_spec_schema import ApiSpec, ApiSpecError, validate_api_spec
 from app.main import app
-from app.role_reviews import AgentResult, ReviewError, evidence_items, validate_evidence
+from app.role_reviews import AgentResult, evidence_items, validate_evidence
 from app.schema import Snapshot, validate_snapshot
 from pydantic import ValidationError
 
@@ -35,7 +35,8 @@ def verify():
     review = AgentResult.model_validate_json((SPEC / "example-role-review.json").read_text()).model_dump()
     if any(issue["severity"] == "blocking" for issue in validate_snapshot(snapshot)):
         errors.append("Example snapshot has blocking validation errors.")
-    validate_evidence(review, evidence_items(snapshot))
+    if validate_evidence(review, evidence_items(snapshot)):
+        errors.append("Example role review cites evidence the example snapshot does not back.")
     api_spec = ApiSpec.model_validate_json((SPEC / "example-api-spec.json").read_text()).model_dump()
     if any(validate_api_spec(api_spec, snapshot).values()):
         errors.append("Example API spec cites evidence the example snapshot does not back.")
@@ -46,7 +47,7 @@ def main():
     argparse.ArgumentParser(description=__doc__).parse_args()
     try:
         errors = verify()
-    except (OSError, ValueError, ValidationError, ReviewError, ApiSpecError) as exc:
+    except (OSError, ValueError, ValidationError, ApiSpecError) as exc:
         print(f"Contract check could not validate the stored files: {exc}", file=sys.stderr)
         return 1
     for error in errors:
