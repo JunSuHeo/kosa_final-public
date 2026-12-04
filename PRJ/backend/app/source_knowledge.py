@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import threading
 import tempfile
 import time
 from xml.etree import ElementTree
@@ -300,19 +301,22 @@ def expand(graph, seeds, hops=2, links=None):
 
 DERIVED = {}  # snapshot id -> (path_links, module_map); a stored graph is insert-only, so it never changes
 MAX_DERIVED = 16
+DERIVED_LOCK = threading.Lock()  # requests run in threads: lookup, store and eviction happen under it
 
 
-def derived(c, snapshot_id):
-    """path_links and module_map of a snapshot's graph, built once per process instead of per request."""
-    key = str(snapshot_id)
-    if key not in DERIVED:
-        row = c.execute("SELECT graph FROM studio_source_knowledge WHERE snapshot_id=%s", (snapshot_id,)).fetchone()
-        if not row:
-            return None
-        DERIVED[key] = path_links(row["graph"]), module_map(row["graph"])
+def cached_derived(snapshot_id):
+    with DERIVED_LOCK:
+        return DERIVED.get(str(snapshot_id))
+
+
+def derive(snapshot_id, graph):
+    """path_links and module_map of a snapshot's graph, cached per process instead of rebuilt per request."""
+    value = path_links(graph), module_map(graph)
+    with DERIVED_LOCK:
+        DERIVED[str(snapshot_id)] = value
         while len(DERIVED) > MAX_DERIVED:
-            DERIVED.pop(next(iter(DERIVED)))
-    return DERIVED[key]
+            DERIVED.pop(next(iter(DERIVED)), None)
+    return value
 
 
 def module_map(graph):

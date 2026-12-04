@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import selectors
 import subprocess
+import threading
 import time
 from urllib.parse import quote
 from uuid import uuid4
@@ -587,6 +588,7 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
 
 SECRET_EXCERPTS = {}  # snapshot -> (path, offset) of excerpts the SECRET filter drops; the scan is request independent
 MAX_SECRET_SNAPSHOTS = 64
+SECRET_LOCK = threading.Lock()  # requests run in threads: lookup, store and eviction happen under it
 
 
 def secret_key(snapshot):
@@ -610,7 +612,8 @@ def planning_context(source, snapshot, request, c=None, vector=EMBED):
     chunks = []
     seed_paths = {}
     secrets_key = secret_key(snapshot)
-    known_secrets = SECRET_EXCERPTS.get(secrets_key)
+    with SECRET_LOCK:
+        known_secrets = SECRET_EXCERPTS.get(secrets_key)
     found_secrets = set()
     for entry in analysis["manifest"]:
         path = entry["path"]
@@ -635,19 +638,21 @@ def planning_context(source, snapshot, request, c=None, vector=EMBED):
                 score += 100
             ranked.append((-score, offset, path, quote, entry["sha256"]))
     if known_secrets is None and secrets_key:
-        SECRET_EXCERPTS[secrets_key] = found_secrets
-        while len(SECRET_EXCERPTS) > MAX_SECRET_SNAPSHOTS:
-            SECRET_EXCERPTS.pop(next(iter(SECRET_EXCERPTS)))
+        with SECRET_LOCK:
+            SECRET_EXCERPTS[secrets_key] = found_secrets
+            while len(SECRET_EXCERPTS) > MAX_SECRET_SNAPSHOTS:
+                SECRET_EXCERPTS.pop(next(iter(SECRET_EXCERPTS)), None)
     index = None
     if c is not None and analysis.get("knowledge_status") == "ready" and (seed_paths or hybrid):
         with c.transaction():
             available = c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()
-            columns = "embedding_model" if hybrid else "graph, embedding_model"  # hybrid reads the graph via derived()
+            derived = source_knowledge.cached_derived(snapshot["id"]) if hybrid else None
+            columns = "embedding_model" if derived else "graph, embedding_model"  # one read, graph only on a cache miss
             index = c.execute(f"SELECT {columns} FROM studio_source_knowledge WHERE snapshot_id=%s",
                               (snapshot["id"],)).fetchone() if available["present"] else None
             if index and hybrid:
-                links_and_modules = source_knowledge.derived(c, snapshot["id"])
-                index = {**index, "links": links_and_modules[0], "modules": links_and_modules[1]} if links_and_modules else None
+                derived = derived or source_knowledge.derive(snapshot["id"], index["graph"])
+                index = {"embedding_model": index["embedding_model"], "links": derived[0], "modules": derived[1]}
     modules = None
     if hybrid:
         evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector)

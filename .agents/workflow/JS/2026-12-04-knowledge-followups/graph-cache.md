@@ -54,3 +54,10 @@
 
 - 프로세스별 캐시라 worker/API 프로세스마다 첫 요청은 느리다. 분석 시점 저장이 필요한지는 운영 지연을 본 뒤 판단.
 - 서비스 재시작·DB 변경 없음. 다른 PR과 `repositories.py` planning_context 부근에서 충돌할 수 있다.
+
+## 리뷰 반영 (gpt-reviewer)
+
+- 동시성: 두 캐시의 조회·저장·축출을 lock으로 보호, 축출은 `pop(key, None)`, 저장한 값을 그대로 반환. `derived(c, id)`는 `cached_derived`/`derive`로 나눴다.
+- 캐시 미스 때 graph·embedding_model을 한 쿼리로 읽는다(히트면 embedding_model만).
+- 테스트 추가: digest만 바뀐 재스캔, 동시 축출(스레드), 인덱스 없음 경로.
+- 재검증: 표준 474 passed/4 skipped, opt-in 128 passed, 골든셋·전체 출력 동일, 지연은 [pr-graph-cache-body.md](pr-graph-cache-body.md) 표.
