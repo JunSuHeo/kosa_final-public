@@ -311,7 +311,10 @@ export type SourceContext = {
   analysis_paths: string[];
   excluded: Record<string, number>;
   evidence: CodeEvidence[];
+  retrieval?: "hybrid" | "keyword_graph" | "keyword" | null;
+  modules?: SourceModule[] | null;
 };
+export type SourceModule = { name: string; path: string; paths: string[]; files: number };
 export type Source = {
   knowledge_status?: "ready" | "failed" | null;
   can_manage?: boolean;

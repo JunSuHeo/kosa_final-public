@@ -124,6 +124,13 @@ class CodeEvidence(StrictModel):
     quote: str
 
 
+class SourceModule(StrictModel):
+    name: str = Field(max_length=300)
+    path: str
+    paths: list[str] = Field(max_length=5)
+    files: int
+
+
 class SourceContext(StrictModel):
     source_id: str
     snapshot_id: str
@@ -136,6 +143,9 @@ class SourceContext(StrictModel):
     files_analyzed: int
     excluded: dict[str, int]
     evidence: list[CodeEvidence] = Field(max_length=40)
+    # Older revisions have neither field; they record how evidence was selected and the module map.
+    retrieval: Literal["hybrid", "keyword_graph", "keyword"] | None = None
+    modules: list[SourceModule] | None = Field(default=None, max_length=10)
 
 
 class AcceptanceCase(StrictModel):

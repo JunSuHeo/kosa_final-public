@@ -1,0 +1,13 @@
+# Isolated pgvector database for evaluate.py. tmpfs only: nothing persists after down.
+name: studio-knowledge-eval
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment: {POSTGRES_DB: studio_knowledge_eval, POSTGRES_USER: studio, POSTGRES_PASSWORD: studio}
+    ports: ["127.0.0.1:${KNOWLEDGE_EVAL_DB_PORT:-54341}:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio -d studio_knowledge_eval"]
+      interval: 1s
+      timeout: 3s
+      retries: 30

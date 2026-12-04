@@ -180,7 +180,8 @@ def resolve(source):
 def analysis_version(source):
     version = GITHUB_ANALYSIS_VERSION if source["kind"] == "github" else LOCAL_ANALYSIS_VERSION
     if settings().source_graphify_binary:
-        return version + ".knowledge-v3"
+        # v4 graphs carry Graphify communities for hybrid retrieval; v3 keeps the unclustered graph.
+        return version + (".knowledge-v4" if settings().source_hybrid_retrieval else ".knowledge-v3")
     return version
 
 
@@ -438,7 +439,8 @@ def process_analysis(snapshot_id):
             if settings().source_graphify_binary:
                 stage = "graph"
                 try:
-                    graph = source_knowledge.build_graph(result["files"], settings().source_graphify_binary)
+                    graph = source_knowledge.build_graph(result["files"], settings().source_graphify_binary,
+                                                        hybrid=settings().source_hybrid_retrieval)
                     try:
                         history = source_history(source, snapshot["commit_sha"], result["files"])
                     except (RepositoryError, OSError, KeyError, TypeError, ValueError):
@@ -460,11 +462,139 @@ def process_analysis(snapshot_id):
                           (Jsonb(result), snapshot_id))
 
 
-def planning_context(source, snapshot, request, c=None):
-    """Select bounded evidence deterministically; commit content never executes."""
+RRF_K = 60
+GRAPH_WEIGHT = 0.5  # graph neighbours are indirect evidence; let direct matches lead
+RRF_DEPTH = 20  # only each retriever's top paths vote; long noisy tails would otherwise outvote strong single hits
+MAX_RULE_FILES = 3
+FUSE_KEYWORD = True  # False fuses only the vector and graph ranks; keyword scores still order chunks in a file
+DEMOTE_TESTS = True
+TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "e2e"}
+TEST_NAME = re.compile(r"^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$|(?:Test|Tests|IT)\.java$")
+TEST_REQUEST = re.compile(r"테스트|(?i:\btests?\b|\bspecs?\b)")
+
+
+def is_test(path):
+    parts = PurePosixPath(path).parts
+    return any(part.lower() in TEST_DIRS for part in parts[:-1]) or bool(TEST_NAME.search(parts[-1]))
+
+
+def evidence_item(snapshot, path, offset, quote, digest):
+    end = offset + len(quote.split("\n"))
+    identity = f"{snapshot['id']}:{path}:{offset + 1}:{end}"
+    return {
+        "id": "code-" + hashlib.sha256(identity.encode()).hexdigest()[:24],
+        "path": path, "sha256": digest, "start_line": offset + 1,
+        "end_line": end, "quote": quote,
+    }
+
+
+def take_evidence(snapshot, chunks, budget=MAX_MODEL_BYTES, count=40):
+    """Keep chunks in order within the byte/count budget and at most three per file."""
+    evidence, total = [], 0
+    selected_paths = {}
+    for path, offset, quote, digest in chunks:
+        if selected_paths.get(path, 0) >= 3:
+            continue
+        item = evidence_item(snapshot, path, offset, quote, digest)
+        size = len(json.dumps(item, ensure_ascii=False).encode())
+        if total + size + 2 <= budget and len(evidence) < count:
+            evidence.append(item)
+            selected_paths[path] = selected_paths.get(path, 0) + 1
+            total += size + 2
+    return evidence, total
+
+
+def fuse(*rankings, weights=None):
+    """Weighted reciprocal rank fusion of path lists; ties keep path order."""
+    scores = {}
+    for ranking, weight in zip(rankings, weights or [1] * len(rankings)):
+        for rank, path in enumerate(ranking[:RRF_DEPTH]):
+            scores[path] = scores.get(path, 0) + weight / (RRF_K + rank + 1)
+    return sorted(scores, key=lambda path: (-scores[path], path))
+
+
+EMBED = object()  # planning_context embeds the request itself
+
+
+def planning_vector(snapshot_id, request):
+    """Embed the request before a locking transaction starts; None makes planning_context use keyword_graph."""
+    if not (settings().source_hybrid_retrieval and settings().source_embedding_url and snapshot_id):
+        return None
+    try:
+        with connect() as c:
+            if not c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()["present"]:
+                return None
+            index = c.execute("SELECT embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
+                              (snapshot_id,)).fetchone()
+        return source_knowledge.embed(index["embedding_model"], [request])[0] if index else None
+    except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
+        return None
+
+
+def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBED):
+    """Keyword + pgvector + weighted two-hop graph ranks fused by RRF; rule files get a separate share."""
+    rule = {path for path, *_ in chunks if PurePosixPath(path.lower()).name in RULE_FILES}
+    keyword = [path for path in sorted(seed_paths, key=lambda path: (-seed_paths[path], path)) if path not in rule]
+    hits, retrieval = {}, "keyword"
+    if index:
+        retrieval = "keyword_graph"
+        if settings().source_embedding_url and vector is not None:
+            try:
+                if vector is EMBED:
+                    vector = source_knowledge.embed(index["embedding_model"], [request])[0]
+                with c.transaction():
+                    hits = source_knowledge.vector_paths(c, snapshot["id"], vector, RULE_FILES)
+            except (source_knowledge.KnowledgeError, DatabaseError, httpx.HTTPError, KeyError, TypeError, ValueError):
+                hits = {}
+    files = {path for path, *_ in chunks}
+    semantic = [path for path in hits if path in files and path not in rule]
+    if semantic:  # without a code candidate the evidence is keyword_graph, whatever the vector search returned
+        retrieval = "hybrid"
+    voting = keyword if FUSE_KEYWORD else []
+    ranked = fuse(voting, semantic)
+    graph = []
+    if index:
+        seeds = {path: 1 / (rank + 1) for rank, path in enumerate(ranked[:8])}
+        reach = source_knowledge.expand(index["graph"], seeds)
+        graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
+                 if path in files and path not in rule]
+        ranked = fuse(voting, semantic, graph, weights=[1, 1, GRAPH_WEIGHT])
+    order = {path: rank for rank, path in enumerate(ranked)}
+    # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
+    lines_before = {}
+    for path, offset in hits.items():
+        if path in files:
+            content = snapshot["analysis"]["files"][path]
+            lines_before[path] = content[:offset].count("\n") // 16 * 16
+    # Tests follow production code unless the request asks about tests.
+    demote = DEMOTE_TESTS and not TEST_REQUEST.search(request)
+    def rank(chunk):
+        path, offset, _, _, score = chunk
+        return (demote and is_test(path), order.get(path, len(order)), lines_before.get(path) != offset,
+                -score, offset, path)
+    first = {}
+    for chunk in chunks:  # each rule file's first usable window (an empty or oversized top window is skipped)
+        if chunk[0] in rule:
+            first.setdefault(chunk[0], chunk)
+    rules = sorted(first.values(), key=lambda chunk: (-chunk[4], chunk[0].count("/"), chunk[0]))[:MAX_RULE_FILES]
+    reserved, reserved_bytes = take_evidence(snapshot, [chunk[:4] for chunk in rules])
+    ordered = sorted((chunk for chunk in chunks if chunk[0] not in rule), key=rank)
+    evidence, _ = take_evidence(snapshot, [chunk[:4] for chunk in ordered],
+                                MAX_MODEL_BYTES - reserved_bytes, 40 - len(reserved))
+    # Rule files are always-on project context, so they follow the ranked evidence instead of competing.
+    return evidence + reserved, retrieval
+
+
+def planning_context(source, snapshot, request, c=None, vector=EMBED):
+    """Select bounded evidence deterministically; commit content never executes.
+
+    vector: EMBED embeds the request here; a precomputed vector or None (no vector search) avoids
+    calling the embedding server inside a caller's locking transaction."""
     analysis = snapshot["analysis"]
+    hybrid = settings().source_hybrid_retrieval
     words = {word.casefold() for word in re.findall(r"[\w]+", request) if len(word) >= 2}
     ranked = []
+    chunks = []
     seed_paths = {}
     for entry in analysis["manifest"]:
         path = entry["path"]
@@ -478,41 +608,38 @@ def planning_context(source, snapshot, request, c=None):
             score = path_score * 4 + sum(word in quote.casefold() for word in words)
             if score:
                 seed_paths[path] = max(score, seed_paths.get(path, 0))
+            chunks.append((path, offset, quote, entry["sha256"], score))
             if rule and offset == 0:
                 score += 100
             ranked.append((-score, offset, path, quote, entry["sha256"]))
-    if c is not None and analysis.get("knowledge_status") == "ready" and seed_paths:
+    index = None
+    if c is not None and analysis.get("knowledge_status") == "ready" and (seed_paths or hybrid):
         with c.transaction():
             available = c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()
-            index = c.execute("SELECT graph FROM studio_source_knowledge WHERE snapshot_id=%s",
+            index = c.execute("SELECT graph, embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
                               (snapshot["id"],)).fetchone() if available["present"] else None
+    modules = None
+    if hybrid:
+        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector)
+        modules = source_knowledge.module_map(index["graph"]) if index else None
+    else:
+        retrieval = "keyword"
         if index:
+            retrieval = "keyword_graph"
             seeds = sorted(seed_paths, key=lambda path: (-seed_paths[path], path))[:8]
             neighbors = set(source_knowledge.related_paths(index["graph"], seeds)) - set(seeds)
             ranked = [(score - (2 if path in neighbors else 0), offset, path, quote, digest)
                       for score, offset, path, quote, digest in ranked]
-    evidence, total = [], 0
-    selected_paths = {}
-    for _, offset, path, quote, digest in sorted(ranked):
-        if selected_paths.get(path, 0) >= 3:
-            continue
-        end = offset + len(quote.split("\n"))
-        identity = f"{snapshot['id']}:{path}:{offset + 1}:{end}"
-        item = {
-            "id": "code-" + hashlib.sha256(identity.encode()).hexdigest()[:24],
-            "path": path, "sha256": digest, "start_line": offset + 1,
-            "end_line": end, "quote": quote,
-        }
-        size = len(json.dumps(item, ensure_ascii=False).encode())
-        if total + size + 2 <= MAX_MODEL_BYTES and len(evidence) < 40:
-            evidence.append(item)
-            selected_paths[path] = selected_paths.get(path, 0) + 1
-            total += size + 2
-    return {
+        evidence, _ = take_evidence(snapshot, [(path, offset, quote, digest)
+                                               for _, offset, path, quote, digest in sorted(ranked)])
+    context = {
         "source_id": str(source["id"]), "snapshot_id": str(snapshot["id"]),
         "name": source["name"], "repository": source["repository"], "ref": source["ref"],
         "commit_sha": snapshot["commit_sha"], "analysis_version": snapshot["analysis_version"],
         "files_analyzed": len(analysis["manifest"]), "excluded": analysis["excluded"],
         "analysis_paths": source.get("analysis_paths", []),
-        "evidence": evidence,
+        "evidence": evidence, "retrieval": retrieval,
     }
+    if modules:
+        context["modules"] = modules
+    return context

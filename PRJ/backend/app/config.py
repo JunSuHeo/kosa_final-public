@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     source_graphify_binary: str = ""
     source_embedding_url: str = ""
     source_embedding_model: str = ""
+    source_hybrid_retrieval: bool = True
     github_local_token: str = ""
     github_user_tokens: dict[str, str] = {}
     github_app_client_id: str = ""

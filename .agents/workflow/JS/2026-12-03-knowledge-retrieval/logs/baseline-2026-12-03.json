@@ -1,0 +1,50 @@
+{
+  "generated_at": "2026-12-03T12:43:51+00:00",
+  "graph_version": "graphify 0.9.124",
+  "embedding_model": "embeddinggemma",
+  "strategies": ["keyword","keyword_graph","vector_graph"],
+  "raw_copy": "PRJ/.research/knowledge-retrieval/raw/baseline-2026-12-03.json (Git 제외, 경로 순위 포함 원본)",
+  "metrics_order": ["recall@5","recall@10","mrr"],
+  "repos": {
+    "studio": {"commit":"a10cad247a490fcd3beb420cd8aca0f64432389f","status":"ready","analysis_version":"git-text.v1.knowledge-v3","files_analyzed":189,"knowledge_status":"ready"},
+    "jpetstore": {"commit":"20055b5b15e353bd8c91551589266136069993c3","status":"ready","analysis_version":"git-text.v1.knowledge-v3","files_analyzed":86,"knowledge_status":"ready"}
+  },
+  "summary": {
+    "keyword": {"all":{"n":28,"recall@5":0.006,"recall@10":0.025,"mrr":0.0617},"needs_graph":{"n":18,"recall@5":0.0093,"recall@10":0.0204,"mrr":0.0613},"no_graph":{"n":10,"recall@5":0,"recall@10":0.0333,"mrr":0.0625},"repo:studio":{"n":16,"recall@5":0,"recall@10":0,"mrr":0.0473},"repo:jpetstore":{"n":12,"recall@5":0.0139,"recall@10":0.0583,"mrr":0.081}},
+    "keyword:no_rules": {"all":{"n":28,"recall@5":0.1637,"recall@10":0.2304,"mrr":0.2044},"needs_graph":{"n":18,"recall@5":0.1435,"recall@10":0.2148,"mrr":0.192},"no_graph":{"n":10,"recall@5":0.2,"recall@10":0.2583,"mrr":0.2266},"repo:studio":{"n":16,"recall@5":0.2552,"recall@10":0.3438,"mrr":0.289},"repo:jpetstore":{"n":12,"recall@5":0.0417,"recall@10":0.0792,"mrr":0.0915}},
+    "keyword_graph": {"all":{"n":28,"recall@5":0.006,"recall@10":0.025,"mrr":0.0597},"needs_graph":{"n":18,"recall@5":0.0093,"recall@10":0.0204,"mrr":0.0648},"no_graph":{"n":10,"recall@5":0,"recall@10":0.0333,"mrr":0.0506},"repo:studio":{"n":16,"recall@5":0,"recall@10":0,"mrr":0.0438},"repo:jpetstore":{"n":12,"recall@5":0.0139,"recall@10":0.0583,"mrr":0.081}},
+    "keyword_graph:no_rules": {"all":{"n":28,"recall@5":0.1518,"recall@10":0.2304,"mrr":0.1934},"needs_graph":{"n":18,"recall@5":0.1435,"recall@10":0.2333,"mrr":0.2031},"no_graph":{"n":10,"recall@5":0.1667,"recall@10":0.225,"mrr":0.1758},"repo:studio":{"n":16,"recall@5":0.2344,"recall@10":0.3438,"mrr":0.2698},"repo:jpetstore":{"n":12,"recall@5":0.0417,"recall@10":0.0792,"mrr":0.0915}},
+    "vector_graph": {"all":{"n":28,"recall@5":0.4512,"recall@10":0.6875,"mrr":0.6494},"needs_graph":{"n":18,"recall@5":0.4009,"recall@10":0.6528,"mrr":0.6677},"no_graph":{"n":10,"recall@5":0.5417,"recall@10":0.75,"mrr":0.6167},"repo:studio":{"n":16,"recall@5":0.5573,"recall@10":0.724,"mrr":0.6496},"repo:jpetstore":{"n":12,"recall@5":0.3097,"recall@10":0.6389,"mrr":0.6493}},
+    "vector_graph:no_rules": {"all":{"n":28,"recall@5":0.5018,"recall@10":0.6994,"mrr":0.6932},"needs_graph":{"n":18,"recall@5":0.4333,"recall@10":0.6528,"mrr":0.7338},"no_graph":{"n":10,"recall@5":0.625,"recall@10":0.7833,"mrr":0.62},"repo:studio":{"n":16,"recall@5":0.6146,"recall@10":0.7448,"mrr":0.724},"repo:jpetstore":{"n":12,"recall@5":0.3514,"recall@10":0.6389,"mrr":0.6521}}
+  },
+  "cases": [
+    {"id":"studio-01","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0],"keyword_graph":[0,0,0],"vector_graph":[0.667,1,0.5]}},
+    {"id":"studio-02","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0.067],"keyword_graph":[0,0,0.067],"vector_graph":[1,1,0.5]}},
+    {"id":"studio-03","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0.077],"keyword_graph":[0,0,0.077],"vector_graph":[0.5,0.5,1]}},
+    {"id":"studio-04","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0.063],"keyword_graph":[0,0,0.063],"vector_graph":[0.5,1,0.25]}},
+    {"id":"studio-05","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0.071],"keyword_graph":[0,0,0.071],"vector_graph":[1,1,1]}},
+    {"id":"studio-06","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0.077],"keyword_graph":[0,0,0.077],"vector_graph":[0,0.25,0.143]}},
+    {"id":"studio-07","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0],"keyword_graph":[0,0,0],"vector_graph":[0.333,0.333,0.5]}},
+    {"id":"studio-08","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0],"keyword_graph":[0,0,0],"vector_graph":[0.333,0.667,1]}},
+    {"id":"studio-09","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0],"keyword_graph":[0,0,0],"vector_graph":[0.333,0.667,1]}},
+    {"id":"studio-10","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0.067],"keyword_graph":[0,0,0.059],"vector_graph":[0.667,1,0.5]}},
+    {"id":"studio-11","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0.077],"keyword_graph":[0,0,0.083],"vector_graph":[0.333,0.333,0.5]}},
+    {"id":"studio-12","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0.071],"keyword_graph":[0,0,0],"vector_graph":[1,1,1]}},
+    {"id":"studio-13","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0],"keyword_graph":[0,0,0.063],"vector_graph":[0.75,0.75,0.5]}},
+    {"id":"studio-14","repo":"studio","needs_graph":false,"metrics":{"keyword":[0,0,0.045],"keyword_graph":[0,0,0],"vector_graph":[0.667,0.667,0.5]}},
+    {"id":"studio-15","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0.083],"keyword_graph":[0,0,0.083],"vector_graph":[0.5,0.75,1]}},
+    {"id":"studio-16","repo":"studio","needs_graph":true,"metrics":{"keyword":[0,0,0.059],"keyword_graph":[0,0,0.059],"vector_graph":[0.333,0.667,0.5]}},
+    {"id":"petstore-01","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.053],"keyword_graph":[0,0,0.053],"vector_graph":[0.2,0.8,0.5]}},
+    {"id":"petstore-02","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.063],"keyword_graph":[0,0,0.063],"vector_graph":[0.25,0.5,0.25]}},
+    {"id":"petstore-03","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.056],"keyword_graph":[0,0,0.056],"vector_graph":[0.4,1,1]}},
+    {"id":"petstore-04","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0.167,0.167,0.2],"keyword_graph":[0.167,0.167,0.2],"vector_graph":[0.5,1,1]}},
+    {"id":"petstore-05","repo":"jpetstore","needs_graph":false,"metrics":{"keyword":[0,0,0.04],"keyword_graph":[0,0,0.04],"vector_graph":[0,0.5,0.167]}},
+    {"id":"petstore-06","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.045],"keyword_graph":[0,0,0.045],"vector_graph":[0.5,0.75,1]}},
+    {"id":"petstore-07","repo":"jpetstore","needs_graph":false,"metrics":{"keyword":[0,0,0.091],"keyword_graph":[0,0,0.091],"vector_graph":[0.75,1,1]}},
+    {"id":"petstore-08","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.05],"keyword_graph":[0,0,0.05],"vector_graph":[0.333,0.333,0.25]}},
+    {"id":"petstore-09","repo":"jpetstore","needs_graph":false,"metrics":{"keyword":[0,0.333,0.167],"keyword_graph":[0,0.333,0.167],"vector_graph":[0.333,1,0.5]}},
+    {"id":"petstore-10","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0.2,0.1],"keyword_graph":[0,0.2,0.1],"vector_graph":[0.2,0.2,1]}},
+    {"id":"petstore-11","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.045],"keyword_graph":[0,0,0.045],"vector_graph":[0.25,0.25,1]}},
+    {"id":"petstore-12","repo":"jpetstore","needs_graph":true,"metrics":{"keyword":[0,0,0.063],"keyword_graph":[0,0,0.063],"vector_graph":[0,0.333,0.125]}}
+  ]
+}
