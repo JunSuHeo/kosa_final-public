@@ -1,0 +1,40 @@
+{
+ "version": 1,
+ "cases_file": "api_spec_cases_realworld.json",
+ "description": "STAGE_EVIDENCE_PACKS 측정(2026-12-04 사전 등록). api_spec_cases_realworld.json의 기획 5개를 그대로 쓴다. expected_files는 고정 커밋(ee17e31)에서 이 기획을 구현하려면 수정해야 할 기존 Java 파일(사람이 저장소 구조만 보고 결과를 보기 전에 고정). 구현 계획 지표는 작업의 existing_targets 파일 경로가 이 목록을 얼마나 맞히는지다. 역할 검토는 기대 파일을 쓰지 않는다.",
+ "expected_files": {
+  "article-draft": [
+   "src/main/java/io/spring/api/ArticlesApi.java",
+   "src/main/java/io/spring/api/ArticleApi.java",
+   "src/main/java/io/spring/core/article/Article.java",
+   "src/main/java/io/spring/application/article/ArticleCommandService.java",
+   "src/main/java/io/spring/application/ArticleQueryService.java",
+   "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleReadService.java"
+  ],
+  "comment-moderation": [
+   "src/main/java/io/spring/api/CommentsApi.java",
+   "src/main/java/io/spring/core/service/AuthorizationService.java",
+   "src/main/java/io/spring/core/comment/Comment.java"
+  ],
+  "follow-feed": [
+   "src/main/java/io/spring/api/ProfileApi.java",
+   "src/main/java/io/spring/api/ArticlesApi.java",
+   "src/main/java/io/spring/application/ArticleQueryService.java",
+   "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleReadService.java"
+  ],
+  "tag-explore": [
+   "src/main/java/io/spring/api/TagsApi.java",
+   "src/main/java/io/spring/application/TagsQueryService.java",
+   "src/main/java/io/spring/infrastructure/mybatis/readservice/TagReadService.java",
+   "src/main/java/io/spring/api/ArticlesApi.java",
+   "src/main/java/io/spring/api/ArticleFavoriteApi.java"
+  ],
+  "account-settings": [
+   "src/main/java/io/spring/api/UsersApi.java",
+   "src/main/java/io/spring/application/user/RegisterParam.java",
+   "src/main/java/io/spring/application/user/UserService.java",
+   "src/main/java/io/spring/api/CurrentUserApi.java",
+   "src/main/java/io/spring/application/user/UpdateUserParam.java"
+  ]
+ }
+}

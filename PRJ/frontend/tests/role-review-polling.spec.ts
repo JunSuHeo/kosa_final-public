@@ -336,3 +336,27 @@ test("인증 갱신 대기 중 화면을 떠나면 갱신이 끝나도 그 조�
   expect((await rv(page)).starts.length).toBe(before);
   expect(state.gets).toBe(0);
 });
+
+test("검토 추가 근거는 인용문 대신 코드 위치로 보이고 위치 목록으로 이동한다", async ({ page }) => {
+  const state = await setup(page, "completed");
+  const location = { path: "src/order/OrderService.java", start_line: 17, end_line: 32 };
+  const finding = {
+    severity: "warning", title: "승인 상태 전이 확인", rationale: "근거", recommendation: "제안", acceptance: ["확인"],
+    evidence: [{ target_id: "goal", quote: "기존 업무" }, { target_id: "code-pack-1", ...location }],
+  };
+  const completed = {
+    ...report("completed"),
+    evidence_locations: [{ evidence_id: "code-pack-1", ...location }],
+    agents: [{ role: "developer", status: "completed", attempts: [], error: null, updated_at: null,
+               result: { summary: "요약", reviewed_checks: ["API 계약과 동시성"], findings: [finding] } }],
+  };
+  state.queue.push(async () => ({ status: 200, body: completed }));
+  await page.getByRole("button", { name: "IT 상세 검토", exact: true }).click();
+  const evidence = page.getByRole("button", { name: /src\/order\/OrderService\.java:17–32/ });
+  await expect(evidence).toBeVisible();
+  await expect(page.getByRole("button", { name: "기존 업무 goal" })).toBeVisible();
+  await evidence.click();
+  const target = page.getByRole("region", { name: "검토 추가 근거 위치" }).locator("#review-evidence-code-pack-1");
+  await expect(target).toBeFocused();
+  await expect(target).toContainText("src/order/OrderService.java:17–32");
+});

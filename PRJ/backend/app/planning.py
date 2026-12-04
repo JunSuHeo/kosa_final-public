@@ -93,7 +93,8 @@ def planning_issues(snapshot):
     artifact_ids = {x["id"] for group in [snapshot["prd"]["sections"], snapshot["requirements"], snapshot["features"], snapshot["flow"]["nodes"], snapshot["flow"]["edges"], snapshot["screens"]] for x in group} | set(blocks)
     source = snapshot.get("source_context") or {}
     implementation = snapshot.get("implementation") or {}
-    artifact_ids |= {x["id"] for x in source.get("evidence", []) + implementation.get("tasks", []) + implementation.get("acceptance", [])} | {"source-implementation"}
+    extra = (snapshot.get("implementation_evidence") or {}).get("evidence", [])
+    artifact_ids |= {x["id"] for x in source.get("evidence", []) + extra + implementation.get("tasks", []) + implementation.get("acceptance", [])} | {"source-implementation"}
     if policies & scenarios or (policies | scenarios) & artifact_ids:
         issue("planning", "정책·시나리오 ID는 다른 산출물 ID와 중복될 수 없습니다.")
 

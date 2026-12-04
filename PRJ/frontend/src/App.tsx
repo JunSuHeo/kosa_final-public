@@ -1140,6 +1140,9 @@ export default function App() {
                               current.source_context?.evidence.some(
                                 (x) => x.id === id,
                               ) ||
+                              current.implementation_evidence?.evidence.some(
+                                (x) => x.id === id,
+                              ) ||
                               current.implementation?.tasks.some(
                                 (x) => x.id === id,
                               ) ||

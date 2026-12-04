@@ -614,6 +614,51 @@
       "title": "Evidence",
       "type": "object"
     },
+    "EvidencePack": {
+      "additionalProperties": false,
+      "description": "Extra fixed excerpts stored once next to the base evidence (stage_evidence).",
+      "properties": {
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "retrieval": {
+          "enum": [
+            "vector_graph",
+            "keyword_graph",
+            "keyword",
+            "none"
+          ],
+          "title": "Retrieval",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/CodeEvidence"
+          },
+          "maxItems": 20,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "hash": {
+          "title": "Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "snapshot_id",
+        "retrieval",
+        "evidence",
+        "hash"
+      ],
+      "title": "EvidencePack",
+      "type": "object"
+    },
     "Feature": {
       "additionalProperties": false,
       "properties": {
@@ -1949,6 +1994,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/ImplementationPlan"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "implementation_evidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EvidencePack"
         },
         {
           "type": "null"

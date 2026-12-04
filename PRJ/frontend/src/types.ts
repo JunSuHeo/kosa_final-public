@@ -104,7 +104,16 @@ export type Snapshot = {
   screens: Screen[];
   source_context?: SourceContext;
   implementation?: Implementation;
+  implementation_evidence?: EvidencePack | null;
   design_profile?: DesignProfile;
+};
+/** Extra fixed excerpts for the implementation plan, stored once next to source_context.evidence. */
+export type EvidencePack = {
+  version: string;
+  snapshot_id: string;
+  retrieval: "vector_graph" | "keyword_graph" | "keyword" | "none";
+  evidence: CodeEvidence[];
+  hash: string;
 };
 export type Project = {
   id: string;
@@ -269,7 +278,8 @@ export type ReviewRole = "developer" | "planner" | "security" | "ux" | "qa";
 export type ReviewFinding = {
   severity: "critical" | "warning" | "suggestion";
   title: string;
-  evidence: { target_id: string; quote: string }[];
+  /** Review pack citations come as a location (path and lines) or only the ID, never a quote. */
+  evidence: { target_id: string; quote?: string; path?: string; start_line?: number; end_line?: number }[];
   rationale: string;
   recommendation: string;
   acceptance: string[];
@@ -283,6 +293,7 @@ export type RoleReport = {
   status: string;
   ai_mode: string;
   model: string;
+  evidence_locations?: { evidence_id: string; path: string; start_line: number; end_line: number }[];
   agents: {
     role: ReviewRole;
     status: string;

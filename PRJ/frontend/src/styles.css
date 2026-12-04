@@ -3300,6 +3300,7 @@ a {
 .finding-evidence { display: flex; flex-direction: column; text-align: left; width: 100%; gap: 8px; padding: 10px; margin: 12px 0; border-left: 2px solid #9170a7; background: #ad87c209; color: #bba8ca; font-size: 10px; overflow-wrap: anywhere; }
 .finding-evidence span { display: flex; align-items: center; gap: 4px; color: #8e769f; font-size: 9px; }.finding-label { display: block; margin-top: 14px; color: #bca4ca; font-weight: 500; font-size: 10px; }
 .role-finding ul { padding-left: 16px; }.role-note { color: #81768c; font-size: 10px; margin: 22px 0 0; }.role-waiting { color: #a897b8; padding: 20px 0; }.role-error, .role-failure { color: #dda29f; }.role-failure { padding: 14px; background: #d9988d08; border: 1px solid #d9988d20; border-radius: 7px; }.role-failure button { font-size: 10px; }
+.review-evidence-locations ul { padding-left: 16px; font-size: 10px; }.review-evidence-locations li:focus { outline: 1px solid #9170a7; }
 
 .source-picker {
   display: grid;

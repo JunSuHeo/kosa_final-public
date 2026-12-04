@@ -5,8 +5,9 @@ from uuid import uuid4
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-from app import api_spec_evidence, api_specs, source_knowledge
+from app import api_spec_evidence, api_specs, source_knowledge, stage_evidence
 from app.config import settings
+from app.source_api import CONSENT_SCOPE
 from app.db import connect
 from app.generation import ModelError
 from test_api_specs import confirmed, ready, rows
@@ -72,7 +73,8 @@ def test_pack_evidence_counts_for_citations_routes_and_public_view(client, repos
     row = rows(pid)[0]
     pack = row["evidence_pack"]["evidence"]
     assert row["status"] == "completed", row["error"]
-    assert seen["context"]["evidence"] == confirmed(pid)["source_context"]["evidence"] + pack
+    # The base includes the implementation pack when the plan has one (stage_evidence.base).
+    assert seen["context"]["evidence"] == stage_evidence.base(confirmed(pid), CONSENT_SCOPE)["evidence"] + pack
     cited = row["result"]["spec"]["endpoints"][0]["evidence"][0]["evidence_id"]
     assert cited == pack[-1]["id"]
     from test_assignments import auth
@@ -349,7 +351,7 @@ def test_consent_scope_is_recorded_and_part_of_the_fingerprint(client, repos):
     from app.source_api import CONSENT_SCOPE
     from test_business_planning import setup_business
     pid, source, snapshot, _ = setup_business(client, repos)
-    assert project_row(pid)["code_consent_scope"] == CONSENT_SCOPE == "plan+api_spec_pack.v1"
+    assert project_row(pid)["code_consent_scope"] == CONSENT_SCOPE == "plan+stage_packs.v2"
     with connect() as c:
         assert c.execute("SELECT consent_scope FROM studio_source_publications WHERE source_id=%s",
                          (source,)).fetchone()["consent_scope"] == CONSENT_SCOPE

@@ -144,8 +144,11 @@ def digest(evidence):
                                      separators=(",", ":")).encode()).hexdigest()
 
 
-def build(connect, snapshot, plan):
+def build(connect, snapshot, plan, texts=None, version=PACK_VERSION):
     """Select at most MAX_ITEMS excerpts within MAX_BYTES, three per file, none already in the base evidence.
+
+    texts are the search texts (default: one per feature, queries) and version is recorded on the pack, so the
+    implementation plan and role review packs (stage_evidence) reuse this retriever, limits and fallbacks.
 
     vector_graph needs the knowledge index, the embedding server and at least one code candidate; otherwise
     keyword_graph (with the index), then keyword. A plan without features is not searched: "none", empty pack.
@@ -154,9 +157,9 @@ def build(connect, snapshot, plan):
     base_ids = {item["id"] for item in base}
     base_paths = list(dict.fromkeys(item["path"] for item in base))
     excerpts = windows(snapshot["analysis"])
-    texts = list(queries(plan))
+    texts = list(queries(plan)) if texts is None else texts
     if not texts:
-        return {"version": PACK_VERSION, "snapshot_id": str(snapshot["id"]), "retrieval": "none",
+        return {"version": version, "snapshot_id": str(snapshot["id"]), "retrieval": "none",
                 "evidence": [], "hash": digest([])}
     normalized = folded(excerpts)
     scores = [keyword_scores(normalized, text) for text in texts]
@@ -200,7 +203,7 @@ def build(connect, snapshot, plan):
             if evidence_item(snapshot, path, offset, quote, sha)["id"] not in base_ids:
                 ordered.append((path, offset, quote, sha))
     evidence, _ = take_evidence(snapshot, ordered, MAX_BYTES, MAX_ITEMS)
-    return {"version": PACK_VERSION, "snapshot_id": str(snapshot["id"]), "retrieval": retrieval,
+    return {"version": version, "snapshot_id": str(snapshot["id"]), "retrieval": retrieval,
             "evidence": evidence, "hash": digest(evidence)}
 
 

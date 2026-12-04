@@ -95,8 +95,10 @@ def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED):
 
 
 # What a code-transfer confirmation covers. Recorded on each project (and publication); "plan+api_spec_pack.v1"
-# adds the extra API spec excerpts from the same snapshot. Older rows (NULL) covered planning evidence only.
-CONSENT_SCOPE = "plan+api_spec_pack.v1"
+# adds the extra API spec excerpts from the same snapshot, "plan+stage_packs.v2" also those of the implementation
+# plan and role reviews. Older rows (NULL) covered planning evidence only.
+CONSENT_SCOPE = "plan+stage_packs.v2"
+API_SPEC_SCOPES = ("plan+api_spec_pack.v1", CONSENT_SCOPE)
 
 
 def source_fingerprint(context, consent, idea):

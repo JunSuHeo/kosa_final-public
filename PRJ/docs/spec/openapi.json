@@ -3500,6 +3500,51 @@
         ],
         "title": "Evidence"
       },
+      "EvidencePack": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "snapshot_id": {
+            "type": "string",
+            "title": "Snapshot Id"
+          },
+          "retrieval": {
+            "type": "string",
+            "enum": [
+              "vector_graph",
+              "keyword_graph",
+              "keyword",
+              "none"
+            ],
+            "title": "Retrieval"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/CodeEvidence"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Evidence"
+          },
+          "hash": {
+            "type": "string",
+            "title": "Hash"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "snapshot_id",
+          "retrieval",
+          "evidence",
+          "hash"
+        ],
+        "title": "EvidencePack",
+        "description": "Extra fixed excerpts stored once next to the base evidence (stage_evidence)."
+      },
       "Feature": {
         "properties": {
           "id": {
@@ -5163,6 +5208,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ImplementationPlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "implementation_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidencePack"
               },
               {
                 "type": "null"

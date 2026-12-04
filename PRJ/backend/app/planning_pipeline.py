@@ -5,6 +5,7 @@ import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
 from .planning import digest, validate_evidence
+from . import stage_evidence
 
 
 def messages_for(job):
@@ -120,16 +121,24 @@ def prepare(job, context, persist, generate):
     return True
 
 
+def model_candidate(candidate):
+    """The candidate as model input: the stored one keeps its implementation pack, which only the implementation stage
+    may send (consent scope); excerpts of it copied into the plan's free text are masked too."""
+    return stage_evidence.without_pack(candidate)
+
+
 def enrich(candidate, context, job, persist, generate, key="experience"):
     partial, usage = job["partial"], job["usage"]
-    experience = call("experience", {**context, "candidate": candidate}, job, partial, usage, persist, generate, key)
+    experience = call("experience", {**context, "candidate": model_candidate(candidate)}, job, partial, usage, persist,
+                      generate, key)
     candidate["planning"] = {"version": "planning.v1", "policies": copy.deepcopy(context["planning_policies"]),
                              "gaps": partial["policy_basis"]["gaps"], **experience}
     return candidate
 
 
 def evaluate(candidate, context, job, persist, generate, key):
-    result = call("semantic_review", {**context, "candidate": candidate}, job, job["partial"], job["usage"], persist, generate, key)
+    result = call("semantic_review", {**context, "candidate": model_candidate(candidate)}, job, job["partial"], job["usage"],
+                  persist, generate, key)
     ids = {p["id"] for p in context["planning_policies"]}
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("의미 검토의 정책 연결을 확인할 수 없습니다.")

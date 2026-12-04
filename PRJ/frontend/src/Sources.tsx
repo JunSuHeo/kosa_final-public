@@ -229,9 +229,12 @@ export function Evidence({ evidence, selected }: { evidence: CodeEvidence[]; sel
 
 export const API_SPEC_SCOPE = "API 명세를 만들 때 같은 코드 기준에서 관련 발췌가 추가로 전송될 수 있습니다.";
 export const API_SPEC_SCOPE_MOCK = "API 명세를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다.";
+export const STAGE_SCOPE = "API 명세·구현 계획·역할 검토를 만들 때 같은 코드 기준에서 관련 발췌가 추가로 전송될 수 있습니다. 코드 발췌와, 이를 바탕으로 AI가 작성한 구현 계획·검토 결과는 같은 AI 공급자의 이후 단계 호출(기획 보강·검토·수정)에 포함될 수 있습니다.";
+export const STAGE_SCOPE_MOCK = "API 명세·구현 계획·역할 검토를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다. 코드 발췌와, 이를 바탕으로 AI가 작성한 구현 계획·검토 결과는 이후 단계(기획 보강·검토·수정)에 함께 사용될 수 있습니다.";
 
-/** The API spec sentence for the scope a preview response reports; nothing for a scope this screen does not know. */
+/** The extra-excerpt sentence for the scope a preview response reports; nothing for a scope this screen does not know. */
 export function scopeSentence(preview: { model: unknown; consent_scope?: string }) {
+  if (preview.consent_scope === "plan+stage_packs.v2") return preview.model ? STAGE_SCOPE : STAGE_SCOPE_MOCK;
   if (preview.consent_scope !== "plan+api_spec_pack.v1") return "";
   return preview.model ? API_SPEC_SCOPE : API_SPEC_SCOPE_MOCK;
 }
@@ -301,6 +304,10 @@ export function ImplementationDocument({ snapshot, selected, update }: {
       ) : <p>초안이 준비되면 현재 동작과 구현·검수 계획을 볼 수 있습니다.</p>}
       <h3>고정 코드 근거</h3>
       <Evidence evidence={source.evidence} selected={selected} />
+      {!!snapshot.implementation_evidence?.evidence.length && <>
+        <h3>구현 계획 추가 근거</h3>
+        <Evidence evidence={snapshot.implementation_evidence.evidence} selected={selected} />
+      </>}
     </article>
   );
 }
