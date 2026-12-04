@@ -16,7 +16,7 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/Documents.tsx` | PRD, 기능명세, React Flow Canvas, Inspector |
 | `frontend/src/Wireframes.tsx` | 화면 목록·단일 화면·블록 편집, `WirePage` 미리보기 |
 | `frontend/src/Review.tsx` | diff·경고, 수정안 승인·거절, 역할 검토 연결 |
-| `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling |
+| `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling. 결과 `evidence_removed`가 있는 지적에는 서버가 제외한 근거 수 한 줄, 근거가 모두 빠지면 "근거 없음" 한 줄(ApiSpecView 제외 안내와 같은 방식, E2E `role-review-polling.spec.ts`) |
 | `frontend/src/SharedProjects.tsx` | 홈의 배정 프로젝트별 기획 목록 |
 | `frontend/src/SharedProject.tsx` | 공유 기획 읽기 전용 화면, 보기(버전)·탭 주소 |
 | `frontend/src/useSharedResource.ts` | 공유 API 조회, 재확인, 취소와 접근 거부 처리 |

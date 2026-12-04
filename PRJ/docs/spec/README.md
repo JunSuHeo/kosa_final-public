@@ -64,7 +64,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 보고서에는 대상 ID/버전, snapshot_hash, 모드·공급자·모델·prompt_version, 역할별 상태·결과·오류·usage를 저장한다. 모델/공급자/모드와 프롬프트 버전을 고정하며 설정 변경 시 조용히 다른 모델로 전환하지 않는다. 역할 출력 계약은 [JSON schema](role-review.schema.json), 예시는 [fixture](example-role-review.json)다.
 
-지적의 심각도는 critical/warning/suggestion이다. 근거의 target_id는 기획에 실재해야 하며 quote는 해당 항목의 문자열 값에 연속해서 나타나야 한다. summary와 검토 기준, 지적별 근거·이유·수정 제안·관찰 가능한 수용 기준을 반환한다. 입력 문서 안의 명령은 지시가 아닌 검토 데이터로 취급하도록 프롬프트에 명시한다.
+지적의 심각도는 critical/warning/suggestion이다. 근거의 target_id는 기획에 실재해야 하며 quote는 해당 항목의 문자열 값에 연속해서 나타나야 한다. 이를 어긴 근거(입력에 없는 ID `unknown_evidence`, 원문에 없거나 공백뿐인 인용 `quote_mismatch`)는 역할을 실패시키지 않고 그 근거만 제거한다. 저장·조회 결과의 `evidence_removed`에 `{finding(지적 순번), target_id, reason}`만 남기고 인용문은 남기지 않으며, 제거한 인용문은 자유 텍스트에서 `[제외된 근거]`로 가린다. 근거가 모두 빠진 지적은 심각도를 유지한 채 `evidence: []`로 남고 화면은 "근거 없음"으로 표시한다. 출력 형식 오류는 기존처럼 역할 실패다. summary와 검토 기준, 지적별 근거·이유·수정 제안·관찰 가능한 수용 기준을 반환한다. 입력 문서 안의 명령은 지시가 아닌 검토 데이터로 취급하도록 프롬프트에 명시한다.
 
 검토 대상의 복사본과 해시를 고정한다. 새 proposal이나 다른 revision에는 이전 검토를 표시하지 않는다. 직접 편집 중에는 저장을 먼저 안내한다. 검토는 확정본/수정안을 변경하지 않으며 심각도는 기존 구조 검사와 승인 정책에 영향을 주지 않는다. 모델 판단은 실제 구현에 대한 보안 감사나 품질 보증이 아니다.
 

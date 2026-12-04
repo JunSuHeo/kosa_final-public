@@ -4,15 +4,19 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
+import logging
 from pathlib import Path
 from typing import Literal
 from pydantic import Field
 from psycopg.types.json import Jsonb
+from .api_spec_schema import REMOVAL_REASONS
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .schema import StrictModel
 from . import stage_evidence
+
+log = logging.getLogger(__name__)
 
 
 class ReviewError(RuntimeError):
@@ -146,20 +150,33 @@ def strings(value):
 
 
 def validate_evidence(result, items):
-    for finding in result["findings"]:
+    """Remove, in place, evidence that cites an ID the role was not given (unknown_evidence) or a quote that is blank
+    or not in that item (quote_mismatch), as planning.validate_evidence and the API spec do, instead of failing the
+    role. A finding left with no evidence keeps its severity (shown as a finding without evidence). The removals are
+    stored in result["evidence_removed"] as finding index, target ID and reason, never quotes; the removed quotes are
+    masked in the free-text fields (stage_evidence.mask). Returns the removals."""
+    removed, quotes = [], []
+    for index, finding in enumerate(result["findings"]):
+        kept = []
         for evidence in finding["evidence"]:
             item = items.get(evidence["target_id"])
             quote = evidence["quote"]
-            if (
-                item is None
-                or not quote.strip()
-                or not any(
-                    quote in s for k, v in item.items() if k != "id" for s in strings(v)
-                )
+            if item is None:
+                reason = "unknown_evidence"
+            elif not quote.strip() or not any(
+                quote in s for k, v in item.items() if k != "id" for s in strings(v)
             ):
-                raise ReviewError(
-                    "검토 근거가 기획 내용과 일치하지 않습니다. 해당 역할을 재시도해 주세요."
-                )
+                reason = "quote_mismatch"
+            else:
+                kept.append(evidence)
+                continue
+            removed.append({"finding": index, "target_id": evidence["target_id"], "reason": reason})
+            quotes.append(quote)
+        finding["evidence"] = kept
+    if removed:
+        result["evidence_removed"] = removed
+        stage_evidence.mask(result, quotes, stage_evidence.REVIEW_TEXT)
+    return removed
 
 
 def run_agent(role, report):
@@ -326,7 +343,10 @@ def process_role(report, role):
         output, usage = run_agent(role, report)
         output = AgentResult.model_validate(output).model_dump()
         pack = report.get("evidence_pack")
-        validate_evidence(output, evidence_items(report["snapshot"], pack, report.get("consent_scope")))
+        removed = validate_evidence(output, evidence_items(report["snapshot"], pack, report.get("consent_scope")))
+        if removed:  # IDs and counts only, never model text or code
+            log.warning("role_review_evidence_removed review=%s role=%s %s", report["id"], role,
+                        " ".join(f"{reason}={sum(r['reason'] == reason for r in removed)}" for reason in REMOVAL_REASONS))
         # Stored without review pack quotes, so no reader (including an older API after a rollback) can show them.
         items = (pack or {}).get("evidence", [])
         result = conceal(output, set(evidence_items(report["snapshot"], None, report.get("consent_scope"))), items,

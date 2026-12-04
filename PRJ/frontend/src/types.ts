@@ -302,6 +302,8 @@ export type RoleReport = {
       summary: string;
       reviewed_checks: string[];
       findings: ReviewFinding[];
+      /** Evidence the server removed (finding index, ID, reason; never quotes). */
+      evidence_removed?: { finding: number; target_id: string; reason: "unknown_evidence" | "quote_mismatch" }[];
     } | null;
     error: string | null;
   }[];

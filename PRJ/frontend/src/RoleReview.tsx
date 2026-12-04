@@ -91,6 +91,18 @@ function getReport(url: string, outer: AbortSignal) {
   });
 }
 
+// 서버가 기획·코드 발췌와 맞지 않는 인용을 제외한 지적에 한 줄로 안내한다(ApiSpecView의 제외 안내와 같은 방식).
+function removedNotice(kept: number, removed: number) {
+  if (!removed) return null;
+  return (
+    <p className="subtle">
+      {kept
+        ? `AI가 인용한 근거 ${removed}개가 기획·코드 발췌와 맞지 않아 제외했습니다.`
+        : "근거 없음: AI가 인용한 근거가 기획·코드 발췌와 맞지 않아 모두 제외했습니다."}
+    </p>
+  );
+}
+
 export type RoleReviewProps = {
   projectId: string;
   proposalId: string | null;
@@ -335,6 +347,7 @@ export default function RoleReview({
                 </span>
                 <h4>{f.title}</h4>
                 <p>{f.rationale}</p>
+                {removedNotice(f.evidence.length, agent.result!.evidence_removed?.filter((r) => r.finding === i).length || 0)}
                 {f.evidence.map((e, j) => (
                   <button
                     className="finding-evidence"

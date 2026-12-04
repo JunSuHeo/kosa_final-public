@@ -333,9 +333,11 @@ def test_stored_review_pack_is_not_used_for_an_older_scope(client, repos, monkey
     monkeypatch.setattr(role_reviews, "run_agent", agent)
     role_reviews.process_review(row["id"])
     with connect() as c:
-        qa = c.execute("SELECT status, error FROM studio_review_agents WHERE review_id=%s AND role='qa'",
+        qa = c.execute("SELECT status, result FROM studio_review_agents WHERE review_id=%s AND role='qa'",
                        (row["id"],)).fetchone()
-    assert qa["status"] == "failed" and "근거" in qa["error"]
+    assert qa["status"] == "completed" and qa["result"]["findings"][0]["evidence"] == []
+    assert qa["result"]["evidence_removed"] == [{"finding": 0, "target_id": item["id"], "reason": "unknown_evidence"}]
+    assert item["quote"][:200] not in json.dumps(qa["result"], ensure_ascii=False)
 
 
 def test_tampered_review_pack_is_never_used(client, repos, monkeypatch, stage_on):

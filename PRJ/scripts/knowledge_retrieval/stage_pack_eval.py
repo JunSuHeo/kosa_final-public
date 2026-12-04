@@ -10,8 +10,11 @@ source prompt). Primary metric: expected-file recall of the tasks' existing_targ
 runs with blocking source_issues, tasks citing pack excerpts, tokens.
 Role review: cases x 2 conditions x --roles calls of the product run_agent, after the implementation calls, on the plan
 with the baseline repeat-0 implementation (it cites base excerpts only, so it is valid in both conditions).
-Primary metric: findings with at least one valid code excerpt citation / findings. Secondary: role outputs passing the
-product validate_evidence, valid evidence entries, findings citing the review pack, tokens.
+Primary metric: findings with at least one valid code excerpt citation / findings. Secondary: role outputs the product
+validate_evidence left untouched (valid_output_rate, the pre-registered definition) and outputs completed without an
+error (completed_output_rate; validate_evidence now removes unbacked evidence instead of failing), removed and valid
+evidence entries, findings citing the review pack, tokens.
+--review-only runs only the baseline repeat-0 implementation call per case (the review target) and the role reviews.
 Model calls cost money: their number is printed before any call; --dry-run builds the packs and stops.
 
 Run from PRJ/backend against an isolated pgvector DB (never the service DB), as api_spec_pack_eval.py:
@@ -97,17 +100,22 @@ def summarize_implementation(runs, expected):
 
 
 def summarize_review(runs):
+    from app.api_spec_schema import REMOVAL_REASONS
+
     summary = {}
     for condition in CONDITIONS:
         rows = [run for run in runs if run["condition"] == condition]
         done = [run for run in rows if run["error"] is None]
         total = lambda key: sum(run["scores"][key] for run in done)  # noqa: E731
+        removed = {reason: sum(run["removed"][reason] for run in done) for reason in REMOVAL_REASONS}
         summary[condition] = {
             "runs": len(rows), "failed_runs": len(rows) - len(done),
             "valid_outputs": sum(run["valid"] for run in done),
             "valid_output_rate": ratio(sum(run["valid"] for run in done), len(rows)),
+            "completed_output_rate": ratio(len(done), len(rows)),
             "findings": total("findings"), "entries": total("entries"), "valid_entries": total("valid_entries"),
             "valid_entry_rate": ratio(total("valid_entries"), total("entries")),
+            "removed_entries": removed, "removed_entry_rate": ratio(sum(removed.values()), total("entries")),
             "code_findings": total("code_findings"), "code_finding_rate": ratio(total("code_findings"), total("findings")),
             "pack_findings": total("pack_findings"),
             "tokens": tokens(rows),
@@ -118,6 +126,7 @@ def summarize_review(runs):
 def run(args):
     pack_eval.configure(args)
     from app import role_reviews, source_knowledge, stage_evidence
+    from app.api_spec_schema import REMOVAL_REASONS
     from app.config import settings
     from app.db import connect, initialize
     from app.generation import generate
@@ -159,10 +168,13 @@ def run(args):
     s = settings()
     pins = {"provider": s.llm_provider, "model": s.model, "ai_mode": s.ai_mode, "prompt_version": "studio.v1"}
     roles = args.roles
-    calls = {"implementation": len(cases) * len(CONDITIONS) * args.repeats,
-             "review": len(cases) * len(CONDITIONS) * len(roles)}
+    impl_jobs = [(case["id"], condition, repeat) for case in cases for condition in CONDITIONS
+                 for repeat in range(args.repeats)
+                 if not args.review_only or (condition, repeat) == ("baseline", 0)]
+    calls = {"implementation": len(impl_jobs), "review": len(cases) * len(CONDITIONS) * len(roles)}
     print(json.dumps({"model_calls": 0 if args.dry_run else calls, "provider": s.llm_provider, "model": s.model,
-                      "cases": len(cases), "repeats": args.repeats, "roles": list(roles)}, ensure_ascii=False))
+                      "cases": len(cases), "repeats": args.repeats, "roles": list(roles),
+                      "review_only": args.review_only}, ensure_ascii=False))
 
     requests = {case["id"]: case["request"] for case in cases}
 
@@ -197,8 +209,6 @@ def run(args):
             record["tokens"] = (getattr(error, "usage", None) or {}).get("tokens")
         return record
 
-    impl_jobs = [(case["id"], condition, repeat) for case in cases for condition in CONDITIONS
-                 for repeat in range(args.repeats)]
     impl_runs = []
     if not args.dry_run:
         with ThreadPoolExecutor(args.workers) as pool:
@@ -221,7 +231,7 @@ def run(args):
         report = {**{k: pins[k] for k in ("provider", "model", "ai_mode")}, "snapshot": target, "evidence_pack": pack,
                   "consent_scope": CONSENT_SCOPE}
         record = {"case": case, "condition": condition, "role": role, "error": None, "valid": False,
-                  "scores": None, "tokens": None}
+                  "removed": None, "scores": None, "tokens": None}
         try:
             output, usage = role_reviews.run_agent(role, report)
             record["tokens"] = (usage or {}).get("tokens")
@@ -229,11 +239,9 @@ def run(args):
             items = role_reviews.evidence_items(target, pack, CONSENT_SCOPE)
             code_ids = {item["id"] for item in stage_evidence.merge(target["source_context"], pack)["evidence"]}
             record["scores"] = finding_scores(output, items, code_ids, {item["id"] for item in (pack or {"evidence": []})["evidence"]})
-            try:
-                role_reviews.validate_evidence(output, items)
-                record["valid"] = True
-            except role_reviews.ReviewError:
-                pass
+            removed = role_reviews.validate_evidence(output, items)
+            record["valid"] = not removed
+            record["removed"] = {reason: sum(r["reason"] == reason for r in removed) for reason in REMOVAL_REASONS}
         except Exception as error:
             record["error"] = type(error).__name__
             record["tokens"] = (getattr(error, "usage", None) or {}).get("tokens")
@@ -271,10 +279,11 @@ def run(args):
                  "files_analyzed": len(analysis["manifest"]), "index_embedding_model": index_model},
         "model": {"provider": s.llm_provider, "model": s.model, "prompt_version": pins["prompt_version"],
                   "review_prompt_version": role_reviews.SOURCE_REVIEW_PROMPT_VERSION},
-        "repeats": args.repeats, "roles": list(roles), "inputs": inputs,
+        "repeats": args.repeats, "roles": list(roles), "review_only": args.review_only, "inputs": inputs,
         "implementation_runs": [{k: v for k, v in run.items() if k != "implementation"} for run in impl_runs],
         "review_runs": review_runs,
-        "summary": {"implementation": summarize_implementation(impl_runs, expected),
+        # review-only runs no pack implementation calls, so there is no implementation comparison.
+        "summary": {"implementation": None if args.review_only else summarize_implementation(impl_runs, expected),
                     "review": summarize_review(review_runs)} if impl_runs else None,
     }
     args.out.mkdir(parents=True, exist_ok=True)
@@ -300,6 +309,8 @@ def parse_args(argv=None):
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--roles", nargs="+", choices=ROLES, default=list(ROLES))
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--review-only", action="store_true",
+                        help="implementation only for the review target (baseline repeat 0), then the role reviews")
     parser.add_argument("--dry-run", action="store_true", help="build base evidence and packs only; no model calls")
     parser.add_argument("--out", type=absolute, default=pack_eval.OUT)
     args = parser.parse_args(argv)
