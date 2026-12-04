@@ -645,8 +645,11 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s",
             (project_id, inp.base_version),
         ).fetchone()["snapshot"]
-        issues, diff = review(before, candidate)
         basis = pending["candidate"] if pending else before
+        if basis.get("implementation_evidence") and "implementation_evidence" not in candidate:
+            # A snapshot from before the pack (e.g. restoring revision 0) keeps the plan's pack.
+            candidate["implementation_evidence"] = basis["implementation_evidence"]
+        issues, diff = review(before, candidate)
         if candidate.get("planning") and not basis.get("planning"):
             raise HTTPException(422, "정책·모의 실행 정의는 초안 생성으로 준비해 주세요.")
         if basis.get("planning"):

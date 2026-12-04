@@ -36,7 +36,8 @@ class Settings(BaseSettings):
     source_embedding_model: str = ""
     source_hybrid_retrieval: bool = True
     api_spec_evidence_pack: bool = True
-    stage_evidence_packs: bool = False
+    implementation_evidence_pack: bool = True
+    review_evidence_pack: bool = False
     github_local_token: str = ""
     github_user_tokens: dict[str, str] = {}
     github_app_client_id: str = ""

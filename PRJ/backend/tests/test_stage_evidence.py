@@ -21,7 +21,8 @@ V1 = "plan+api_spec_pack.v1"
 
 @pytest.fixture
 def stage_on(monkeypatch):
-    monkeypatch.setattr(settings(), "stage_evidence_packs", True)
+    monkeypatch.setattr(settings(), "implementation_evidence_pack", True)
+    monkeypatch.setattr(settings(), "review_evidence_pack", True)
     # Mock plans do not mention the fixture; search for its words so the packs have candidates.
     monkeypatch.setattr(api_spec_evidence, "queries", lambda plan: iter(["order handler"]))
 
@@ -61,9 +62,9 @@ def project_scope(pid, scope):
         c.execute("UPDATE studio_projects SET code_consent_scope=%s WHERE id=%s", (scope, pid))
 
 
-def test_stage_packs_are_off_by_default():
+def test_implementation_pack_is_on_and_review_pack_off_by_default():
     from app.config import Settings
-    assert Settings().stage_evidence_packs is False
+    assert Settings().implementation_evidence_pack is True and Settings().review_evidence_pack is False
 
 
 def test_implementation_pack_is_bounded_cited_and_kept(client, repos, monkeypatch, stage_on):
@@ -100,7 +101,7 @@ def test_implementation_pack_needs_the_flag_and_the_stage_scope(client, repos, m
     routes_fixture(repos)
     pid, _, _, _ = setup_business(client, repos)
     if case == "flag_off":
-        monkeypatch.setattr(settings(), "stage_evidence_packs", False)
+        monkeypatch.setattr(settings(), "implementation_evidence_pack", False)
     else:
         project_scope(pid, None if case == "older_scope" else V1)
     monkeypatch.setattr(stage_evidence, "implementation_pack", lambda *args: pytest.fail("must not build a pack"))
@@ -140,8 +141,7 @@ def test_manual_edit_cannot_add_or_change_the_implementation_pack(client, repos,
     body = {"base_version": 0, "base_proposal_id": proposal["id"]}
     other = {**pack, "evidence": pack["evidence"][:1], "hash": api_spec_evidence.digest(pack["evidence"][:1])}
     assert client.post(path, json={**body, "snapshot": {**candidate, "implementation_evidence": other}}).status_code == 422
-    assert client.post(path, json={**body, "snapshot": {k: v for k, v in candidate.items()
-                                                        if k != "implementation_evidence"}}).status_code == 422
+    assert client.post(path, json={**body, "snapshot": {**candidate, "implementation_evidence": None}}).status_code == 422
     candidate["prd"]["title"] = "직접 편집"
     edited = client.post(path, json={**body, "snapshot": candidate})
     assert edited.status_code == 201, edited.text
@@ -184,6 +184,18 @@ def test_api_spec_scope_projects_keep_the_api_spec_pack(client, repos, monkeypat
     api_specs.process_api_spec(pid, 1)
     row = rows(pid)[0]
     assert row["status"] == "completed" and row["evidence_pack"] and row["result"]["retrieval"] == "keyword"
+
+
+
+def test_restoring_a_revision_from_before_the_pack_keeps_the_pack(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    pack = confirmed(pid)["implementation_evidence"]
+    zero = client.get(f"/api/projects/{pid}/revisions/0").json()["snapshot"]
+    assert "implementation_evidence" not in zero
+    restored = client.post(f"/api/projects/{pid}/proposals", json={"base_version": 1, "snapshot": zero, "summary": "복원"})
+    assert restored.status_code == 201, restored.text
+    assert restored.json()["candidate"]["implementation_evidence"] == pack
 
 
 # ---- role review pack ----
@@ -279,7 +291,7 @@ def test_review_pack_needs_the_flag_and_the_stage_scope(client, repos, monkeypat
     pid, _, proposal = drafted(client, repos)
     assert approve(client, pid, proposal).status_code == 200
     if case == "flag_off":
-        monkeypatch.setattr(settings(), "stage_evidence_packs", False)
+        monkeypatch.setattr(settings(), "review_evidence_pack", False)
     else:
         project_scope(pid, None if case == "older_scope" else V1)
     monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("must not build a pack"))

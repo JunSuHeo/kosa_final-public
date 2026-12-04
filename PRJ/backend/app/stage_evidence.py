@@ -12,10 +12,12 @@ IMPLEMENTATION_VERSION = "implementation_pack.v1"
 REVIEW_VERSION = "review_pack.v1"
 
 
-def enabled(scope):
-    """Built only with the flag on and a code-transfer consent that covers these stages."""
+def enabled(scope, review=False):
+    """Built only with the stage's flag (IMPLEMENTATION_EVIDENCE_PACK, or REVIEW_EVIDENCE_PACK for reviews) on and a
+    code-transfer consent that covers these stages."""
     from .source_api import CONSENT_SCOPE
-    return settings().stage_evidence_packs and scope == CONSENT_SCOPE
+    s = settings()
+    return (s.review_evidence_pack if review else s.implementation_evidence_pack) and scope == CONSENT_SCOPE
 
 
 def base(snapshot):

@@ -24,7 +24,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/app/role_reviews.py` | 독립 검토, snapshot hash·근거 ID·원문 검증, 실패 역할 재시도. 근거 항목은 기획 항목 + 기본 근거 ∪ 구현 묶음 ∪ 검토 묶음. 검토 묶음은 역할 실행 전 트랜잭션 없이 만들어 `evidence_pack` 열에 저장하고(snapshot·`snapshot_hash`는 그대로), 재시도는 저장된 묶음을 다시 대조(`usable`)해 쓴다. 동의 범위가 `plan+stage_packs.v2`가 아니면 저장된 묶음도 쓰지 않는다. 저장된 묶음이 대조에 실패하면 대기 중인 역할을 고정 문구(`PACK_MISMATCH`)로 `failed` 처리한다(무한 재시도 없음). 조회(`read_report`)는 검토 묶음 인용을 인용문 없이 `{target_id, path, start_line, end_line}`로 바꾸고 `evidence_locations`를 붙인다(API 명세 `_public_result`와 같이 묶음이 아직 맞을 때만 위치, 아니면 ID만) |
 | `backend/app/repositories.py` | 고정 커밋의 읽기 전용 로컬 Git / GitHub 분석·상한·제외 규칙 |
 | `backend/app/source_review.py` | 코드 근거·구현 지침 검증과 Markdown 인계. 근거 ID는 기본 근거 ∪ `implementation_evidence`. 이전 확정본·초안에 있던 묶음을 바꾸거나 지우면, 또는 새 묶음의 버전·snapshot_id·hash가 맞지 않으면 blocking(`implementation_evidence`). 인계 Markdown의 코드 근거에도 묶음 발췌를 포함 |
-| `backend/app/stage_evidence.py` | 구현 계획·역할 검토 근거 묶음(`STAGE_EVIDENCE_PACKS`, 기본 false). `api_spec_evidence.build`(검색기·상한·fallback)를 질의와 버전만 바꿔 쓰고 저장 전 `fixed`로 대조한다. 구현 계획: 같은 job이 만든 요구사항·기능·흐름으로 기능별 질의, 묶음 `implementation_pack.v1`을 job `partial.implementation_evidence`에 checkpoint한 뒤 초안·확정본 snapshot의 `implementation_evidence`로 저장(한 번 쓰면 이후 job·직접 편집은 그대로 유지). 역할 검토: 기능 질의 + 구현 작업별 질의(작업 설명·기존·신규 대상), 기본 근거 ∪ 구현 묶음과 ID가 겹치지 않는 `review_pack.v1`을 `studio_reviews.evidence_pack`에 한 번 저장. 두 묶음 모두 프로젝트 `code_consent_scope`가 `plan+stage_packs.v2`일 때만 만든다 |
+| `backend/app/stage_evidence.py` | 구현 계획·역할 검토 근거 묶음(구현 계획 `IMPLEMENTATION_EVIDENCE_PACK` 기본 true, 역할 검토 `REVIEW_EVIDENCE_PACK` 기본 false. [측정](../../.agents/workflow/JS/2026-12-04-knowledge-followups/stage-packs.md)). `api_spec_evidence.build`(검색기·상한·fallback)를 질의와 버전만 바꿔 쓰고 저장 전 `fixed`로 대조한다. 구현 계획: 같은 job이 만든 요구사항·기능·흐름으로 기능별 질의, 묶음 `implementation_pack.v1`을 job `partial.implementation_evidence`에 checkpoint한 뒤 초안·확정본 snapshot의 `implementation_evidence`로 저장(한 번 쓰면 이후 job·직접 편집은 그대로 유지). 역할 검토: 기능 질의 + 구현 작업별 질의(작업 설명·기존·신규 대상), 기본 근거 ∪ 구현 묶음과 ID가 겹치지 않는 `review_pack.v1`을 `studio_reviews.evidence_pack`에 한 번 저장. 두 묶음 모두 프로젝트 `code_consent_scope`가 `plan+stage_packs.v2`일 때만 만든다 |
 | `backend/migrations/001_studio.sql` | 프로젝트·불변 revision·job·proposal·message |
 | `backend/migrations/002_role_reviews.sql` | review·review_agent |
 | `backend/migrations/003_source_planning.sql` | 기준 저장소·코드 snapshot·프로젝트 기준 고정 |
@@ -115,7 +115,7 @@ docker compose --profile test run --build --rm test
 | `test_studio.py` | 생성·답변·편집·승인·export·멱등성 |
 | `test_auth_and_recovery.py` | 인증·소유권·중단/재개 |
 | `test_role_reviews.py` | 대상 고정·근거·독립 검토·재시도 |
-| `test_stage_evidence.py` | 구현 계획·역할 검토 근거 묶음: 상한·불변·인용·직접 편집 422·동의 범위·플래그·검토 묶음 재사용·변조 거부·트랜잭션 밖 임베딩, API 명세의 구현 묶음 기본 근거 처리 |
+| `test_stage_evidence.py` | 구현 계획·역할 검토 근거 묶음: 상한·불변·인용·직접 편집 422·묶음 이전 revision 복원 시 유지·동의 범위·플래그·검토 묶음 재사용·변조 거부·트랜잭션 밖 임베딩, API 명세의 구현 묶음 기본 근거 처리 |
 | `test_source_planning.py` | 분석·제외·기준 고정·전송 확인·인계 |
 
 live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 사용자 요청 범위를 확인하고 mock 결과와 구분해 기록한다.

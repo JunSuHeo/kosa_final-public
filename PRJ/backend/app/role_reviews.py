@@ -332,7 +332,7 @@ def review_evidence(report):
         scope = c.execute("SELECT code_consent_scope FROM studio_projects WHERE id=%s",
                           (report["project_id"],)).fetchone()["code_consent_scope"]
         pack = report["evidence_pack"]
-        if scope != CONSENT_SCOPE or (pack is None and not stage_evidence.enabled(scope)):
+        if scope != CONSENT_SCOPE or (pack is None and not stage_evidence.enabled(scope, review=True)):
             return None
         code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
                          (report["code_snapshot_id"],)).fetchone()

@@ -5,7 +5,7 @@
 
 ## 요약
 
-API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 역할 검토에도 둔다. 검색기·상한·fallback·고정 대조는 `api_spec_evidence`를 그대로 쓰고, 질의와 버전만 바꾼다. 플래그 `STAGE_EVIDENCE_PACKS`는 기본 false이며, 사전 등록한 유료 측정 결과를 보고 기본값을 정한다.
+API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 역할 검토에도 둔다. 검색기·상한·fallback·고정 대조는 `api_spec_evidence`를 그대로 쓰고, 질의와 버전만 바꾼다. 사전 등록한 유료 측정 결과에 따라 플래그를 나눴다. 구현 계획 `IMPLEMENTATION_EVIDENCE_PACK`은 기본 true, 역할 검토 `REVIEW_EVIDENCE_PACK`은 기본 false다(Q61).
 
 ## 변경
 
@@ -17,8 +17,9 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
   - 질의는 기능 질의와 구현 작업별 질의(설명·기존·신규 대상)다. 묶음 `review_pack.v1`을 `studio_reviews.evidence_pack`에 한 번 저장하며, 이후 변경은 트리거가 막는다. snapshot hash의 의미는 그대로 둔다.
   - 저장된 묶음이 고정 기준과 맞지 않으면 모델을 호출하지 않는다. 대기 중인 역할은 고정 문구로 `failed` 처리한다(Q56).
   - 조회 응답의 묶음 인용은 인용문 대신 위치(`path`·줄)로 바꾸고 `evidence_locations`를 추가한다. 화면에서는 "검토 추가 근거 위치"로 이동할 수 있다(Q58).
+- 직접 편집 snapshot에 `implementation_evidence` 키가 없으면(묶음 이전 revision 복원) 현재 묶음을 붙인다. 명시적 `null`이나 다른 묶음은 422다. 구현 묶음을 기본 on으로 바꾸면서 드러난 복원 422를 고친 것이다.
 - 근거 ID 검증은 기본 근거 ∪ 묶음 기준이다. API 명세는 구현 묶음을 기본 근거로 취급한다(`with_implementation`).
-- 동의 범위: `plan+stage_packs.v2`(현재 `CONSENT_SCOPE`)로 올린다. v2 프로젝트만 구현·검토 묶음을 쓴다. `plan+api_spec_pack.v1`은 API 명세 묶음만, 이전 범위(NULL)는 기본 근거만 쓴다. 409·fingerprint 규칙은 기존과 같다. 동의 문구는 범위별로 하나로 합친 문장을 쓴다.
+- 동의 범위: `plan+stage_packs.v2`(현재 `CONSENT_SCOPE`)로 올린다. v2 프로젝트만 구현·검토 묶음을 쓴다. `plan+api_spec_pack.v1`은 API 명세 묶음만, 이전 범위(NULL)는 기본 근거만 쓴다. 409·fingerprint 규칙은 기존과 같다. 동의 문구는 범위별로 하나로 합친 문장을 쓴다. v2 문구는 역할 검토 발췌 전송을 포함하므로, 검토 묶음이 꺼진 동안에는 실제 동작보다 넓다(미래 사용 포괄, 의도된 결정).
 - 계약·문서: `snapshot.schema.json`, `openapi.json`(`EvidencePack`), `docs/spec/README.md`, `rules/backend.md`·`frontend.md`·`infra.md`, `PRJ/README.md`(012 적용 순서), `.env.example`.
 - 평가 하네스: `scripts/knowledge_retrieval/stage_pack_eval.py`(preflight, `--dry-run`)와 기대 파일 `stage_pack_cases_realworld.json`.
 
@@ -29,27 +30,57 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
 - 두 동작은 `test_removal_rules_treat_the_implementation_pack_as_given_evidence`로 고정했다.
 - **차이(고치지 않음):** `role_reviews.validate_evidence`는 여전히 전체 실패 방식이다. 지적 하나의 근거라도 없는 ID이거나 인용문이 맞지 않으면 그 역할 출력 전체가 `ReviewError`가 되고 역할 재시도로 넘어간다. 검토 묶음 근거도 같은 규칙을 따른다. 제거 방식으로 맞출지는 별도 결정이 필요하다.
 
-## 측정 (실행 예정)
+## 측정 (2026-12-04, live, 70회)
 
-- 사전 등록: realworld 기획 5개를 baseline(기본 근거)과 pack(기본 근거 + 단계 묶음)으로 비교한다. 구현 계획은 기대 파일 재현율, 역할 검토는 코드 근거 지적 비율을 본다. 판정 기준은 기록에 있다.
-- 무료 dry-run(rebase 후, 모델 호출 0회): preflight를 통과했다(기대 파일 23개 모두 분석 manifest에 있음). 묶음은 5개 기획 모두 20개, 14,151~15,896 bytes, `vector_graph`다. 기대 파일은 기본 근거에 20/23개, 묶음 포함 시 23/23개 들어 있다(article-draft 3/6 → 6/6). 천장 효과가 있을 수 있다.
-- 유료 측정: 구현 계획 20회 + 역할 검토 50회, **70회 실행 예정**(메인 세션). 결과가 나오기 전까지 `STAGE_EVIDENCE_PACKS=false`로 둔다.
+- 실행: 2026-12-04 메인 세션, 70회(구현 계획 20 + 역할 검토 50), 모델 호출 실패 0회, 토큰 합계 약 1.19M. 결과 파일은 `PRJ/.research/knowledge-retrieval/stage-pack-2026-12-04T035844+0000.json`이고 Git에서 제외된다.
 
-## 검증 (2026-12-04, 684f6ba 위 rebase 후)
+| 단계 | 지표 | baseline | pack |
+| --- | --- | --- | --- |
+| 구현 계획(각 10회) | 기대 파일 재현율(주) | 0.826 (38/46) | **0.891** (41/46) |
+| | 대상 정밀도 | 0.481 | 0.540 |
+| | blocking 있는 실행 / blocking 건수 | 10 / 15 | 9 / **22** |
+| | 근거 없는 작업 / 묶음 인용 작업 | 0 / 0 | 2 / 18 |
+| | 토큰 | 151k | 199k |
+| 역할 검토(각 25회) | 코드 근거 지적 비율(주) | 0.100 (8/80) | **0.211** (19/90) |
+| | 인용 유효율(`validate_evidence` 통과 출력) | 0.84 (21/25) | **0.60** (15/25) |
+| | 유효 근거 항목 비율 | 0.971 | 0.880 |
+| | 검토 묶음 인용 지적 | 0 | 4 |
+| | 토큰 | 388k | 454k |
+
+- 사전 등록 판정:
+  - **구현 계획은 통과.** 재현율이 올랐고(pack > baseline), blocking 실행 수도 9 ≤ 10이다.
+  - **역할 검토는 미달.** 코드 근거 지적 비율은 올랐지만 인용 유효율이 0.60으로 baseline 0.84보다 낮다.
+- 검토 미달 원인: `role_reviews.validate_evidence`가 전체 실패 방식이다. 인용 하나만 틀려도 그 역할 출력 전체가 실패한다. 묶음이 근거를 늘리면 인용 수(173 → 191)와 틀린 인용(5 → 23)이 함께 늘어, 출력 단위 유효율이 떨어졌다. #51처럼 틀린 인용만 제거하는 방식이면 판정이 달라질 수 있지만, 이번 측정으로는 확인하지 않았다(Q62 재측정 예정).
+- 주의(blocking 건수 증가): blocking 실행 수는 줄었지만 건수는 15 → 22로 늘었다.
+  - 근거 ID 불일치("이 코드 스냅샷에 없는 근거 ID", 적용 목록 포함)가 2 → 7건으로 늘었다.
+  - 요구사항·수용 기준 ID 불일치가 3 → 6건으로 늘었다.
+  - 근거 없는 작업도 0 → 2개가 생겼다.
+  - 묶음으로 입력이 길어지면서 ID를 잘못 옮겨 적는 경우가 늘어난 것으로 보인다(추정). 기본 on 이후 승인 차단 빈도를 지켜봐야 한다.
+- 천장 효과: 기대 파일 23개 중 20개가 이미 기본 근거에 있다. 묶음이 새 파일을 더하는 기획은 article-draft 하나뿐이다. 재현율 향상 폭(+0.065)은 이 조건에서 나온 값이라 다른 저장소에 일반화하기 어렵다.
+
+- 사전 등록과 dry-run 내용은 [stage-packs.md](stage-packs.md)에 있다.
+
+## 검증 (2026-12-04, 684f6ba 위 rebase, Q61 반영 후)
 
 | 변경 범위 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 514 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 518 passed | 실제 Graphify·pgvector |
+| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 515 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 519 passed | 실제 Graphify·pgvector |
 | 계약 | `(cd PRJ/backend && APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py)` | 4 contracts, 4 examples 통과 | mock |
 | 평가 스크립트 | `uv run --frozen pytest ../scripts/tests -q` | 31 passed | 단위 |
 | 프런트엔드 | `(cd PRJ/frontend && npm run build)` | 통과 | 빌드 |
-| UI·API 연동 | `sh scripts/e2e.sh` | 121 passed | mock AI, 격리 Compose |
+| UI·API 연동 | `sh scripts/e2e.sh`(구현 묶음 기본 on) | 121 passed | mock AI, 격리 Compose |
 | 역할 검토 화면 | `sh scripts/e2e.sh tests/role-review-polling.spec.ts` | 10 passed | mock AI, 격리 Compose |
-| 측정 하네스 | `stage_pack_eval.py --dry-run`(격리 DB 54373) | 통과(위 수치) | 모델 호출 없음 |
+| 측정 | `stage_pack_eval.py` dry-run 후 live 70회(메인 세션) | 위 측정 표 | 격리 DB 54373 |
 
+- 회귀 테스트(`test_stage_evidence.py`):
+  - 기본값: 구현 on, 검토 off.
+  - 단계별 플래그·동의 범위 조건.
+  - 묶음 이전 revision 복원 시 묶음 유지(수정을 되돌리면 실패함을 확인).
+  - 근거 제거 규칙과의 관계, 변조 묶음 실패, 위치 노출.
+- E2E 실행 중 구현 묶음이 실제로 만들어졌는지는 로그를 남기지 않아 확인하지 못했다.
 - 미실행 항목:
-  - 유료 측정: 메인 세션이 실행한다.
+  - 검토 묶음 on 재측정: Q62 예정.
   - live AI E2E: 유료 호출이 필요하다.
   - 서비스 DB 012 적용: 서비스 DB에 손대지 않는다는 지시에 따랐다.
 - 화면: 동의 문구와 검토 근거 위치 버튼·목록이 추가된다. E2E가 문구와 이동을 확인한다. 스크린샷은 첨부하지 않았다.

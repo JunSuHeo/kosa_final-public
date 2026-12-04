@@ -5,7 +5,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
-from app import api_spec_evidence, api_specs, source_knowledge
+from app import api_spec_evidence, api_specs, source_knowledge, stage_evidence
 from app.config import settings
 from app.db import connect
 from app.generation import ModelError
@@ -72,7 +72,8 @@ def test_pack_evidence_counts_for_citations_routes_and_public_view(client, repos
     row = rows(pid)[0]
     pack = row["evidence_pack"]["evidence"]
     assert row["status"] == "completed", row["error"]
-    assert seen["context"]["evidence"] == confirmed(pid)["source_context"]["evidence"] + pack
+    # The base includes the implementation pack when the plan has one (stage_evidence.base).
+    assert seen["context"]["evidence"] == stage_evidence.base(confirmed(pid))["evidence"] + pack
     cited = row["result"]["spec"]["endpoints"][0]["evidence"][0]["evidence_id"]
     assert cited == pack[-1]["id"]
     from test_assignments import auth

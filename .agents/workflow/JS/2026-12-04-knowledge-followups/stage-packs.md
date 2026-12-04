@@ -153,3 +153,57 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
   - E2E 기본: 121 passed. `role-review-polling`: 10 passed.
   - dry-run(54373): preflight 통과, 묶음 수치가 rebase 전과 같다.
 - 유료 측정 명령과 예상 호출 수(70회)는 위 "유료 측정 명령"과 같다. PR 본문: [pr-stage-packs-body.md](pr-stage-packs-body.md).
+
+## 유료 측정 결과와 JS 결정 (Q61, 2026-12-04)
+
+- 실행: 2026-12-04 메인 세션, 70회(구현 계획 20 + 역할 검토 50), 모델 호출 실패 0회, 토큰 합계 약 1.19M. 결과 파일은 `PRJ/.research/knowledge-retrieval/stage-pack-2026-12-04T035844+0000.json`이고 Git에서 제외된다.
+
+| 단계 | 지표 | baseline | pack |
+| --- | --- | --- | --- |
+| 구현 계획(각 10회) | 기대 파일 재현율(주) | 0.826 (38/46) | **0.891** (41/46) |
+| | 대상 정밀도 | 0.481 | 0.540 |
+| | blocking 있는 실행 / blocking 건수 | 10 / 15 | 9 / **22** |
+| | 근거 없는 작업 / 묶음 인용 작업 | 0 / 0 | 2 / 18 |
+| | 토큰 | 151k | 199k |
+| 역할 검토(각 25회) | 코드 근거 지적 비율(주) | 0.100 (8/80) | **0.211** (19/90) |
+| | 인용 유효율(`validate_evidence` 통과 출력) | 0.84 (21/25) | **0.60** (15/25) |
+| | 유효 근거 항목 비율 | 0.971 | 0.880 |
+| | 검토 묶음 인용 지적 | 0 | 4 |
+| | 토큰 | 388k | 454k |
+
+- 사전 등록 판정:
+  - **구현 계획은 통과.** 재현율이 올랐고(pack > baseline), blocking 실행 수도 9 ≤ 10이다.
+  - **역할 검토는 미달.** 코드 근거 지적 비율은 올랐지만 인용 유효율이 0.60으로 baseline 0.84보다 낮다.
+- 검토 미달 원인: `role_reviews.validate_evidence`가 전체 실패 방식이다. 인용 하나만 틀려도 그 역할 출력 전체가 실패한다. 묶음이 근거를 늘리면 인용 수(173 → 191)와 틀린 인용(5 → 23)이 함께 늘어, 출력 단위 유효율이 떨어졌다. #51처럼 틀린 인용만 제거하는 방식이면 판정이 달라질 수 있지만, 이번 측정으로는 확인하지 않았다(Q62 재측정 예정).
+- 주의(blocking 건수 증가): blocking 실행 수는 줄었지만 건수는 15 → 22로 늘었다.
+  - 근거 ID 불일치("이 코드 스냅샷에 없는 근거 ID", 적용 목록 포함)가 2 → 7건으로 늘었다.
+  - 요구사항·수용 기준 ID 불일치가 3 → 6건으로 늘었다.
+  - 근거 없는 작업도 0 → 2개가 생겼다.
+  - 묶음으로 입력이 길어지면서 ID를 잘못 옮겨 적는 경우가 늘어난 것으로 보인다(추정). 기본 on 이후 승인 차단 빈도를 지켜봐야 한다.
+- 천장 효과: 기대 파일 23개 중 20개가 이미 기본 근거에 있다. 묶음이 새 파일을 더하는 기획은 article-draft 하나뿐이다. 재현율 향상 폭(+0.065)은 이 조건에서 나온 값이라 다른 저장소에 일반화하기 어렵다.
+
+### Q61: 플래그 분리
+
+- `STAGE_EVIDENCE_PACKS`를 `IMPLEMENTATION_EVIDENCE_PACK`(기본 true)과 `REVIEW_EVIDENCE_PACK`(기본 false)으로 나눴다.
+- 반영 위치: `config.py`, `stage_evidence.enabled(scope, review=False)`, `worker.py`·`role_reviews.py` 호출, `.env.example`, `rules/backend.md`·`infra.md`, `docs/spec/README.md`, `PRJ/README.md`, 테스트. 사전 등록 파일 `stage_pack_cases_realworld.json`의 설명은 측정 당시 이름 그대로 둔다.
+- 동의 범위 v2 문구는 그대로다. 검토 묶음이 꺼져 있어도 문구에는 역할 검토 발췌 전송이 포함되므로, **문구가 실제 동작보다 넓다**. 이는 미래 사용을 포괄하려는 의도된 결정이며 `docs/spec/README.md`에 적었다.
+- 기본값 on으로 드러난 문제와 수정(최소):
+  - 묶음 이전 revision(예: revision 0)을 직접 편집으로 복원하면, snapshot에 `implementation_evidence` 키가 없어 "구현 계획의 추가 코드 근거는 변경할 수 없습니다" 422가 났다. `test_shared_projects.py::test_generated_title_is_masked_in_every_snapshot`가 실패하면서 드러났다.
+  - `main.manual_edit`에서 키가 아예 없으면 현재 묶음을 붙이도록 고쳤다. 명시적 `null`이나 다른 묶음은 여전히 422다.
+  - 회귀 테스트 `test_restoring_a_revision_from_before_the_pack_keeps_the_pack`를 추가했다. 이 수정을 되돌리면 실패함을 확인했다. 기존 테스트의 "키 생략 → 422" 단언은 "명시적 null → 422"로 바꿨다.
+  - `test_api_spec_evidence.py`의 기대값을 기본 근거 ∪ 구현 묶음(`stage_evidence.base`)으로 고쳤다. 동작은 의도대로였다.
+  - `getattr(settings(), flag)`로 짠 첫 구현은 `test_fastapi_routes.py::test_studio_source_matches_its_real_routes`를 깨뜨렸다. 경로 확인기가 Studio 소스의 동적 `getattr`을 보고 앱을 판단하지 않는다. 그래서 속성을 직접 읽도록 바꿨다.
+- 검증(Q61 후):
+  - docker 표준: 515 passed, 4 skipped.
+  - opt-in(54372, Graphify): 519 passed.
+  - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과(프런트 변경 없음).
+  - E2E(mock, 구현 묶음 기본 on): 아래 표.
+  - 측정 DB 54373은 Q62 재측정을 위해 유지한다.
+
+| 명령 | 결과 | 구분 |
+| --- | --- | --- |
+| `sh scripts/e2e.sh`(`.env.example` 기본값, 구현 묶음 on) | 121 passed | mock E2E |
+| `sh scripts/e2e.sh tests/role-review-polling.spec.ts` | 10 passed | mock E2E |
+
+- E2E 실행 중 구현 묶음이 실제로 만들어졌는지는 로그를 남기지 않아 확인하지 못했다.
+- 남은 일: Q62 재측정(측정 DB 54373 유지). 검토 묶음은 `validate_evidence` 방식을 정한 뒤 다시 측정한다.

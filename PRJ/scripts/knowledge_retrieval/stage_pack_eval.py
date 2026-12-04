@@ -1,4 +1,5 @@
-"""Implementation plan and role review results with and without the stage evidence packs (STAGE_EVIDENCE_PACKS).
+"""Implementation plan and role review results with and without the stage evidence packs
+(IMPLEMENTATION_EVIDENCE_PACK, REVIEW_EVIDENCE_PACK).
 
 Cases: the realworld plans of api_spec_cases_realworld.json and the expected files of stage_pack_cases_realworld.json,
 both fixed before any model call. Base evidence comes from the product planning_context and the packs from
