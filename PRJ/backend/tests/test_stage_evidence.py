@@ -366,3 +366,24 @@ def test_stage_packs_embed_with_no_transaction_open(client, repos, monkeypatch, 
     row, _ = reviewed(client, pid, monkeypatch, cite=False)
     assert row["evidence_pack"]["retrieval"] == "vector_graph"
     assert seen == [0, 0]
+
+
+# ---- evidence removal over base + implementation pack ----
+
+def test_removal_rules_treat_the_implementation_pack_as_given_evidence():
+    from app.api_spec_schema import ApiSpec, validate_api_spec
+    from app.planning import validate_evidence
+    from test_api_spec_schema import SNAPSHOT, endpoint, spec
+    pack = {"evidence": [{"id": "impl-1", "path": "svc.py", "start_line": 1, "end_line": 1, "quote": "def order(): pass"}]}
+    snapshot = stage_evidence.with_implementation({**SNAPSHOT, "implementation_evidence": pack})
+    good, unknown, mismatch = ({"evidence_id": "impl-1", "quote": "def order"}, {"evidence_id": "nope", "quote": "def"},
+                               {"evidence_id": "impl-1", "quote": "invented"})
+    value = ApiSpec.model_validate(spec("none", endpoint(evidence=[good, unknown, mismatch]))).model_dump()
+    assert validate_api_spec(value, snapshot) == {"unknown_evidence": {"api-1": ["nope"]}, "quote_mismatch": {"api-1": ["impl-1"]}}
+    assert value["endpoints"][0]["evidence"] == [good]
+    # Policies (worker passes base + pack as source_context): pack citations count, unbacked ones are removed.
+    policy = {"id": "p", "statement": "기존 주문", "status": "confirmed", "origin": "existing_code", "replaces": [],
+              "evidence": [{"kind": "code", "id": "impl-1", "quote": "def order"}, {"kind": "code", "id": "nope", "quote": "def"}]}
+    removed = validate_evidence([policy], [], snapshot["source_context"])
+    assert removed == [{"policy_id": "p", "evidence": [{"kind": "code", "id": "nope", "reason": "unknown_evidence"}], "downgraded": False}]
+    assert policy["status"] == "confirmed"

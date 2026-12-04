@@ -1,7 +1,7 @@
 # 후속: 구현 계획·역할 검토 단계별 근거 묶음 (원래 계획 PR4 + 다음 단계)
 
 - 날짜: 2026-12-04 (Asia/Seoul)
-- 브랜치: `feat/knowledge-followup-stage-packs` (`origin/feat/knowledge-retrieval-api-spec-pack` 3556549, PR #49 위)
+- 브랜치: `feat/knowledge-followup-stage-packs` (처음 PR #49 3556549 위, 이후 PR #51 684f6ba 위로 rebase)
 - 담당 팀원: JS
 - 참여 AI 에이전트: Claude(dev-opus) — 구현·검증·측정 준비. 유료 모델 호출 없음.
 - 상위 기록: [../2026-12-03-knowledge-retrieval/pr3-api-spec-pack.md](../2026-12-03-knowledge-retrieval/pr3-api-spec-pack.md). README는 수정하지 않는다(지시).
@@ -137,3 +137,19 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
 | `npm run build` | 통과 | 빌드 |
 | `sh scripts/e2e.sh` | 1회차 1 failed(`shared-api-spec.spec.ts` fixture DB 초기화 500, 이 변경과 무관한 기존 불안정), 재실행 120 passed | mock E2E |
 | `sh scripts/e2e.sh tests/role-review-polling.spec.ts` | 10 passed(새 시나리오 포함, 첫 실행은 내 테스트의 선택자 중복으로 실패 → 수정) | mock E2E |
+
+## rebase (684f6ba, PR #51 위, 2026-12-04)
+
+- `origin/feat/knowledge-followup-evidence-ids`(684f6ba; 아래 #50 graph-cache e23ddd9) 위로 rebase했다. 충돌은 `api_specs.py` import 두 줄(`REMOVAL_REASONS`·`unconfirmed` 유지 + `stage_evidence`·`API_SPEC_SCOPES`)과 `rules/backend.md`·`rules/frontend.md` 문단 한 개씩이었다. #51 문장을 유지하고 이 작업의 문장을 다시 넣었다. `planning.py`·`planning_pipeline.py`·`repositories.py`·`source_knowledge.py`는 자동 병합됐다.
+- 근거 제거 규칙과의 일관성:
+  - API 명세 `validate_api_spec`는 기본 근거 ∪ 구현 묶음(`with_implementation`) ∪ API 명세 묶음 기준이다. 구현 묶음 인용은 유지하고, 없는 ID·인용문 불일치는 제거한다.
+  - 정책 `validate_evidence`는 worker가 넘긴 기본 근거 ∪ 구현 묶음 기준으로 제거·강등한다.
+  - 두 동작을 고정하는 회귀 테스트 `test_removal_rules_treat_the_implementation_pack_as_given_evidence`를 추가했다. 코드 수정은 없다.
+- 차이(보고만, 수정 안 함): `role_reviews.validate_evidence`는 아직 전체 실패 방식이다. 없는 target_id나 인용문 불일치가 하나라도 있으면 그 역할 출력 전체가 `ReviewError`가 되고 역할 재시도로 넘어간다. 검토 묶음 근거에도 같은 규칙이 적용된다.
+- 검증(rebase 후):
+  - docker 표준: 514 passed, 4 skipped.
+  - opt-in(54372, Graphify): 518 passed.
+  - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
+  - E2E 기본: 121 passed. `role-review-polling`: 10 passed.
+  - dry-run(54373): preflight 통과, 묶음 수치가 rebase 전과 같다.
+- 유료 측정 명령과 예상 호출 수(70회)는 위 "유료 측정 명령"과 같다. PR 본문: [pr-stage-packs-body.md](pr-stage-packs-body.md).
