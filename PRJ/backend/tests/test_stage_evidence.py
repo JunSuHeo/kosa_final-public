@@ -71,9 +71,9 @@ def project_scope(pid, scope):
         c.execute("UPDATE studio_projects SET code_consent_scope=%s WHERE id=%s", (scope, pid))
 
 
-def test_implementation_pack_is_on_and_review_pack_off_by_default():
+def test_implementation_and_review_packs_are_on_by_default():
     from app.config import Settings
-    assert Settings().implementation_evidence_pack is True and Settings().review_evidence_pack is False
+    assert Settings().implementation_evidence_pack is True and Settings().review_evidence_pack is True
 
 
 def test_implementation_pack_is_bounded_cited_and_kept(client, repos, monkeypatch, stage_on):
