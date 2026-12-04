@@ -121,9 +121,57 @@ def test_semantic_blocker_repair_once_and_approval_cannot_bypass(client, repos, 
 
 def test_provenance_rejects_assistant_claim_and_removed_policy():
     policy = {"id": "p", "statement": "승인", "status": "confirmed", "origin": "user", "evidence": [{"kind": "message", "id": "1", "quote": "승인"}], "replaces": []}
-    with pytest.raises(RuntimeError):
-        validate_evidence([policy], [{"id": 1, "role": "assistant", "content": "승인"}], None)
-    validate_evidence([policy], [{"id": 1, "role": "user", "content": "승인"}], None)
+    assert validate_evidence([copy.deepcopy(policy)], [{"id": 1, "role": "user", "content": "승인"}], None) == []
+    # An assistant message is not user evidence: the claim is removed and the policy can no longer be confirmed.
+    claimed = copy.deepcopy(policy)
+    assert validate_evidence([claimed], [{"id": 1, "role": "assistant", "content": "승인"}], None) == [
+        {"policy_id": "p", "evidence": [{"kind": "message", "id": "1", "reason": "unknown_evidence"}], "downgraded": True}]
+    assert (claimed["status"], claimed["origin"], claimed["evidence"]) == ("unresolved", "inference", [])
+    for broken in ({**policy, "origin": "inference"}, {**policy, "evidence": []}, {**policy, "origin": "existing_code"}):
+        with pytest.raises(RuntimeError):
+            validate_evidence([copy.deepcopy(broken)], [{"id": 1, "role": "user", "content": "승인"}], None)
+
+
+CODE = {"evidence": [{"id": "code-1", "quote": "def order(): pass"}]}
+
+
+def code_policy(status, *evidence):
+    return {"id": "p", "statement": "기존 주문", "status": status, "origin": "existing_code", "replaces": [],
+            "evidence": [{"kind": "code", "id": i, "quote": q} for i, q in evidence]}
+
+
+@pytest.mark.parametrize("bad,reason", [(("made-up", "def order"), "unknown_evidence"), (("code-1", "invented"), "quote_mismatch")])
+def test_unbacked_policy_evidence_is_removed(bad, reason):
+    kept = code_policy("confirmed", ("code-1", "def order"), bad)
+    assert validate_evidence([kept], [], CODE) == [{"policy_id": "p", "evidence": [{"kind": "code", "id": bad[0], "reason": reason}], "downgraded": False}]
+    assert (kept["status"], kept["origin"], [e["id"] for e in kept["evidence"]]) == ("confirmed", "existing_code", ["code-1"])
+    emptied = code_policy("confirmed", bad)
+    assert validate_evidence([emptied], [], CODE)[0]["downgraded"] is True
+    assert (emptied["status"], emptied["origin"], emptied["evidence"]) == ("unresolved", "inference", [])
+    # Not confirmed: only the evidence goes; status and origin stay.
+    open_policy = code_policy("unresolved", bad)
+    assert validate_evidence([open_policy], [], CODE)[0]["downgraded"] is False
+    assert (open_policy["status"], open_policy["origin"]) == ("unresolved", "existing_code")
+
+
+def test_unbacked_policy_evidence_keeps_the_job_going(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    def fabricate(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "policy_extract":
+            result["policies"].append(code_policy("confirmed", ("made-up-id", "MADE-UP-QUOTE")) | {"id": "policy-code-fake"})
+        return result, usage
+    monkeypatch.setattr(worker, "generate", fabricate)
+    result = job(client, pid, "generate")
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    policy = next(p for p in result["proposal"]["candidate"]["planning"]["policies"] if p["id"] == "policy-code-fake")
+    assert (policy["status"], policy["origin"], policy["evidence"]) == ("unresolved", "inference", [])
+    with connect() as c:
+        partial = c.execute("SELECT partial FROM studio_jobs WHERE id=%s", (result["job"]["id"],)).fetchone()["partial"]
+    assert partial["policy_evidence_removed"] == {"policy_chunk_0": [{"policy_id": "policy-code-fake", "evidence": [
+        {"kind": "code", "id": "made-up-id", "reason": "unknown_evidence"}], "downgraded": True}]}
+    assert "MADE-UP-QUOTE" not in str(result["proposal"]["candidate"])
 
 
 def test_semantic_conflict_reopens_questions_and_old_round_cannot_resume(client, repos, monkeypatch):

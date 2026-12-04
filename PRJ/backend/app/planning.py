@@ -11,22 +11,38 @@ def digest(value):
 
 
 def validate_evidence(policies, messages, source):
+    """Check policy provenance in place. Evidence that is not a given user message or code excerpt, or whose quote is
+    not in it, is removed instead of failing the job; a confirmed policy left with no evidence becomes
+    unresolved/inference (inference can never be confirmed). Returns the removals: IDs and reasons, never quotes."""
     messages = {str(m["id"]): m["content"] for m in messages if m.get("role", "user") == "user"}
     code = {e["id"]: e["quote"] for e in (source or {}).get("evidence", [])}
     ids = {p["id"] for p in policies}
     if len(ids) != len(policies):
         raise RuntimeError("업무 정책 ID가 중복되었습니다.")
+    removed = []
     for policy in policies:
         if not set(policy["replaces"]) <= ids or policy["id"] in policy["replaces"]:
             raise RuntimeError("업무 정책의 변경 근거를 확인할 수 없습니다.")
+        kept, dropped = [], []
+        for evidence in policy["evidence"]:
+            original = (messages if evidence["kind"] == "message" else code).get(evidence["id"])
+            reason = "unknown_evidence" if not original else None if evidence["quote"] in original else "quote_mismatch"
+            if reason:
+                dropped.append({"kind": evidence["kind"], "id": evidence["id"], "reason": reason})
+            else:
+                kept.append(evidence)
+        if dropped:
+            downgraded = policy["status"] == "confirmed" and not kept
+            policy["evidence"] = kept
+            if downgraded:
+                policy.update(status="unresolved", origin="inference")
+            removed.append({"policy_id": policy["id"], "evidence": dropped, "downgraded": downgraded})
         if policy["status"] == "confirmed" and (policy["origin"] == "inference" or not policy["evidence"]):
             raise RuntimeError("확정 정책에 확인 가능한 근거가 필요합니다.")
         for evidence in policy["evidence"]:
             if policy["status"] == "confirmed" and ((policy["origin"] == "user" and evidence["kind"] != "message") or (policy["origin"] == "existing_code" and evidence["kind"] != "code")):
                 raise RuntimeError("확정 정책의 출처 종류가 일치하지 않습니다.")
-            original = (messages if evidence["kind"] == "message" else code).get(evidence["id"])
-            if not original or evidence["quote"] not in original:
-                raise RuntimeError("업무 정책의 원문 근거를 확인할 수 없습니다.")
+    return removed
 
 
 def planning_issues(snapshot):

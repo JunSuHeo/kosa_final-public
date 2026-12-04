@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from . import api_spec_evidence
-from .api_spec_schema import ApiSpec, ApiSpecError, final_decision, validate_api_spec
+from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
@@ -180,12 +180,12 @@ def _stored_pack(project_id, version, attempt, code, snapshot):
     return stored["evidence_pack"]
 
 
-UNKNOWN_EVIDENCE_REASON = "AI가 고정 발췌에 없는 근거만 인용해 기존 API 판단을 확인할 수 없습니다."
+REMOVED_EVIDENCE_REASON = "AI가 고정 발췌와 맞지 않는 근거만 인용해 기존 API 판단을 확인할 수 없습니다."
 
 
-def _verified(spec, source_context, files, unknown=None):
-    """unknown: {endpoint id: removed evidence IDs} from validate_api_spec; those endpoints stay unconfirmed."""
-    unknown = unknown or {}
+def _verified(spec, source_context, files, removed=None):
+    """removed: validate_api_spec's {reason: {endpoint id: removed evidence IDs}}; those endpoints stay unconfirmed."""
+    removed = {reason: names for reason, names in (removed or {}).items() if names}
     try:
         checks = verify_routes(spec, source_context, files)
     except Exception as exc:
@@ -195,15 +195,17 @@ def _verified(spec, source_context, files, unknown=None):
                          "any_method": False, "config_prefix_excluded": False}
             for item in spec["endpoints"] if item["action"] in ("reuse", "modify")
         }
-    for name in unknown:
-        checks[name] = unconfirmed("unknown_evidence")
+    for reason in REMOVAL_REASONS:  # an endpoint with both reasons reports unknown_evidence
+        for name in removed.get(reason, {}):
+            checks[name] = unconfirmed(reason)
     decision = final_decision(spec, checks)
-    if unknown and all(item["id"] in unknown for item in spec["endpoints"]):
-        # Every endpoint is an existing API judged only on evidence the model was never given.
-        decision = {"decision": "undetermined", "reason": UNKNOWN_EVIDENCE_REASON}
+    affected = {name for names in removed.values() for name in names}
+    if affected and all(item["id"] in affected for item in spec["endpoints"]):
+        # Every endpoint is an existing API judged only on citations the fixed excerpts do not back.
+        decision = {"decision": "undetermined", "reason": REMOVED_EVIDENCE_REASON}
     result = {"spec": spec, "verification": {"version": VERIFIER_VERSION, **decision, "endpoints": checks}}
-    if unknown:
-        result["unknown_evidence"] = [{"endpoint_id": name, "evidence_ids": ids} for name, ids in unknown.items()]
+    for reason, names in removed.items():
+        result[reason] = [{"endpoint_id": name, "evidence_ids": ids} for name, ids in names.items()]
     return result
 
 
@@ -260,8 +262,8 @@ def _process(project_id, version, lock):
         if not _jsonb_safe(output):
             raise ApiSpecError("AI output cannot be stored")
         spec = ApiSpec.model_validate(output).model_dump()
-        unknown = validate_api_spec(spec, snapshot)
-        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"], unknown)
+        removed = validate_api_spec(spec, snapshot)
+        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"], removed)
         if pack is not None or retrieval:
             result["retrieval"] = pack["retrieval"] if pack is not None else retrieval
     except Exception as exc:
@@ -337,10 +339,11 @@ def _public_result(result, source_context, pack=None, code=None):
             | {"evidence_id": cited["evidence_id"]}
             for cited in endpoint["evidence"] if cited["evidence_id"] in located
         ]
-    if "unknown_evidence" in public:
-        # Removed IDs have no fixed-excerpt location: developers see only which endpoints lost how many.
-        public["unknown_evidence"] = [{"endpoint_id": item["endpoint_id"], "count": len(item["evidence_ids"])}
-                                      for item in public["unknown_evidence"]]
+    for reason in REMOVAL_REASONS:
+        if reason in public:
+            # Removed citations are not evidence: developers see only which endpoints lost how many.
+            public[reason] = [{"endpoint_id": item["endpoint_id"], "count": len(item["evidence_ids"])}
+                              for item in public[reason]]
     return public
 
 

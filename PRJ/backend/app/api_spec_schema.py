@@ -5,7 +5,7 @@ from pydantic import Field
 from .route_verification.model import final_decision, normalize_path, path_variables
 from .schema import StrictModel
 
-__all__ = ["ApiSpec", "ApiSpecError", "final_decision", "validate_api_spec"]
+__all__ = ["REMOVAL_REASONS", "ApiSpec", "ApiSpecError", "final_decision", "validate_api_spec"]
 
 Method = Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
 FieldType = Literal["string", "integer", "number", "boolean", "object", "array"]
@@ -79,11 +79,16 @@ def _variable_names(path: str, label: str) -> list[str]:
     return names
 
 
-def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, list[str]]:
+REMOVAL_REASONS = ("quote_mismatch", "unknown_evidence")
+
+
+def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, dict[str, list[str]]]:
     """Check an AI result against the confirmed snapshot; raises ApiSpecError.
 
-    A reuse/modify citation of an evidence ID the model was never given is removed from `spec` instead of failing
-    the whole spec; returns {endpoint id: removed evidence IDs} so the caller leaves those endpoints unconfirmed."""
+    A reuse/modify citation the fixed excerpts do not back (an evidence ID the model was never given, or a quote that is
+    not in the cited excerpt) is removed from `spec` instead of failing the whole spec. Returns
+    {reason: {endpoint id: removed evidence IDs}} for both REMOVAL_REASONS so the caller leaves those endpoints
+    unconfirmed."""
     features = {item["id"] for item in snapshot.get("features", [])}
     evidence = {item["id"]: item for item in (snapshot.get("source_context") or {}).get("evidence", [])}
     changed = any(item["action"] != "reuse" for item in spec["endpoints"])
@@ -91,7 +96,8 @@ def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, list[str]]:
         raise ApiSpecError("decision changes requires a modify or create endpoint")
     if spec["decision"] != "changes" and changed:
         raise ApiSpecError(f"decision {spec['decision']} cannot include modify or create endpoints")
-    ids, routes, removed = set(), set(), {}
+    ids, routes = set(), set()
+    removed = {reason: {} for reason in REMOVAL_REASONS}
     for item in spec["endpoints"]:
         name = item["id"]
         if name in ids:
@@ -118,14 +124,17 @@ def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, list[str]]:
         if item["action"] == "create":
             if item["evidence"]:
                 raise ApiSpecError(f"{name} create must not cite evidence")
+        elif not item["evidence"]:
+            raise ApiSpecError(f"{name} requires evidence")
         else:
-            unknown = [cited["evidence_id"] for cited in item["evidence"] if cited["evidence_id"] not in evidence]
-            if unknown:
-                item["evidence"] = [cited for cited in item["evidence"] if cited["evidence_id"] in evidence]
-                removed[name] = unknown
-            elif not item["evidence"]:
-                raise ApiSpecError(f"{name} requires evidence")
-        for cited in item["evidence"]:
-            if not cited["quote"].strip() or cited["quote"] not in evidence[cited["evidence_id"]]["quote"]:
-                raise ApiSpecError(f"{name} quotes text that is not in the cited excerpt")
+            kept = []
+            for cited in item["evidence"]:
+                source = evidence.get(cited["evidence_id"])
+                if source is None:
+                    removed["unknown_evidence"].setdefault(name, []).append(cited["evidence_id"])
+                elif not cited["quote"].strip() or cited["quote"] not in source["quote"]:
+                    removed["quote_mismatch"].setdefault(name, []).append(cited["evidence_id"])
+                else:
+                    kept.append(cited)
+            item["evidence"] = kept
     return removed

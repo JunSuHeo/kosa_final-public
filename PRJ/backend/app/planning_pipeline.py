@@ -57,6 +57,12 @@ def wait(job, partial, usage, conflicts):
         c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (job["project_id"], text))
 
 
+def record_removed(partial, key, removed):
+    """Keep policy evidence removals per checkpoint. A resumed checkpoint is already cleaned, so never clear a record."""
+    if removed:
+        partial.setdefault("policy_evidence_removed", {})[key] = removed
+
+
 def prepare(job, context, persist, generate):
     partial, usage = job["partial"], job["usage"]
     messages = messages_for(job)
@@ -80,7 +86,7 @@ def prepare(job, context, persist, generate):
         if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
             raise RuntimeError("이전 업무 정책이 누락되었습니다.")
         policies = result["policies"]
-        validate_evidence(policies, messages, source)
+        record_removed(partial, f"policy_chunk_{index}", validate_evidence(policies, messages, source))
     decisions = partial.get("decisions", [])
     # Each answer round has a separate checkpoint so restart never repeats completed work.
     result = call("policy_check", {**context, "policies": policies, "decisions": decisions}, job,
@@ -88,7 +94,8 @@ def prepare(job, context, persist, generate):
     if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
         raise RuntimeError("이전 업무 정책이 누락되었습니다.")
     answer_messages = [{"id": x["message_id"], "content": x["content"]} for x in decisions]
-    validate_evidence(result["policies"], messages + answer_messages, source)
+    record_removed(partial, f"policy_check_{len(decisions)}",
+                   validate_evidence(result["policies"], messages + answer_messages, source))
     ids = {p["id"] for p in result["policies"]}
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("충돌 질문의 정책 연결을 확인할 수 없습니다.")

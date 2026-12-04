@@ -64,6 +64,7 @@ function Endpoint({ item, check, features }: { item: ApiEndpoint; check?: RouteC
         <>
           <p className="access-notice">기존 API인지는 AI의 판단입니다. 구현 전에 코드를 확인하세요.</p>
           {check?.reason === "unknown_evidence" && <p>AI가 제공된 코드 발췌에 없는 근거를 인용해 그 근거를 제외했습니다.</p>}
+          {check?.reason === "quote_mismatch" && <p>AI가 인용한 문장이 코드 발췌와 달라 그 근거를 제외했습니다.</p>}
         </>
       )}
       {item.action === "modify" && item.current && (

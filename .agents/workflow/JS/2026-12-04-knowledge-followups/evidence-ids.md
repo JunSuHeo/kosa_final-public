@@ -61,5 +61,43 @@
 ## 인계·남은 질문
 
 1. 실패 해소의 실측 확인은 유료 재측정이 필요하다(호출 20회 = 5 케이스 × 2 조건 × 2 반복). 결과에서 `failed_runs`와 `reasons.unknown_evidence`, 그리고 남은 실패의 `error_detail`이 "quotes text…"인지 보면 (a)/(b) 비율을 알 수 있다.
-2. 인용문 불일치(b)도 같은 방식(제거 + 미확인)으로 완화할지. 이번에는 범위 밖으로 두었다.
-3. 기획 단계(`planning.validate_evidence`)에 같은 완화를 적용할지. 정책은 `confirmed` 여부가 근거에 달려 있어 제거 후 상태(예: `existing_code` 확정 정책을 추정으로 낮춤)를 따로 정해야 한다.
+2. ~~인용문 불일치(b)도 같은 방식으로 완화할지~~ → Q51로 적용(아래).
+3. ~~기획 단계에 같은 완화를 적용할지~~ → Q52로 적용(아래).
+
+## 유료 재측정 결과 (메인 세션 실행, 2026-12-04)
+
+- 원본: `PRJ/.research/knowledge-retrieval/evidence-ids-live/api-spec-pack-2026-12-04T004427+0000.json`(Git 제외). realworld @ ee17e31, openai/gpt-6-luna, `api_spec.v1`, 20회.
+- baseline: 실패 0/10, route 통과 18/18, 기대 경로 재현 0.500, create 16, 토큰 136,586.
+- pack: 실패 1/10(tag-explore pack 반복 0: `api-favorite-article quotes text that is not in the cited excerpt` = 인용문 불일치), route 통과 28/28, 기대 경로 재현 0.778, create 4, 토큰 184,521.
+- `unknown_evidence` 발생 0건: 이번 실행에서는 ID 환각이 없어 새 처리가 live에서 **실행되지 않았다**. 새 처리는 단위·통합 테스트로만 검증됐다.
+- 분리한 오류 메시지 덕분에 남은 실패가 인용문 불일치임을 확인했다 → 아래 Q51로 같은 방식 적용.
+
+## JS 승인 후속 (Q51·Q52)
+
+### Q51: 인용문 불일치도 제거 + 미확인
+
+- `validate_api_spec`은 `{"unknown_evidence": {...}, "quote_mismatch": {...}}`(endpoint id → 원래 ID)를 반환한다. 있는 ID인데 인용문이 발췌에 없거나 공백뿐이면 `quote_mismatch`로 제거한다. 처음부터 근거가 없는 reuse/modify와 근거를 인용한 create는 여전히 형식 오류다.
+- `_verified(..., removed)`: 해당 항목은 이유별로 `unconfirmed`(둘 다면 `unknown_evidence`). 모든 항목이 제거 대상이면 최종 `undetermined`(`REMOVED_EVIDENCE_REASON`, 문구를 "고정 발췌와 맞지 않는 근거만"으로 일반화). 결과에 `unknown_evidence`·`quote_mismatch`를 따로 저장하고, 개발자 응답은 개수만 반환한다.
+- 평가 스크립트는 실행별 `removed_evidence`(이유 → endpoint → 개수)를 기록한다(이전 키 `unknown_evidence`를 대체).
+- 프론트: `quote_mismatch` 타입과 한 줄 안내("AI가 인용한 문장이 코드 발췌와 달라 그 근거를 제외했습니다."), E2E 사례 확장.
+
+### Q52: 기획 단계 적용
+
+- `planning.validate_evidence`: 사용자 메시지·코드 근거 중 없는 ID(`unknown_evidence`)·원문에 없는 인용(`quote_mismatch`)을 제거한다. 근거가 모두 빠진 `confirmed` 정책은 `status=unresolved`, `origin=inference`로 낮춘다. 기존 규칙상 `inference`는 `confirmed`가 될 수 없어(planning.py·스키마 검사·business.v3 프롬프트) "추정 = 확인 필요"로 맞췄다. `unresolved`는 기존대로 경고("확인 필요")가 되고 승인을 막지 않는다.
+- 범위 결정: 지시는 `existing_code`였지만 `user` 출처 확정 정책도 같은 규칙을 적용했다. 그러지 않으면 같은 원인으로 job이 계속 실패하고, 프롬프트의 "AI 제안을 사용자 확정으로 취급하지 않는다" 원칙과도 맞다. 확정이 아닌 정책은 근거만 빼고 상태·출처는 그대로 둔다. 출처 종류 불일치(user에 code 근거 등)와 원래부터 근거 없는 확정 정책은 기존처럼 실패한다.
+- 기록: 반환값(정책 ID, 근거 kind·ID·이유, 강등 여부; 인용문 없음)을 `planning_pipeline.record_removed`가 `partial.policy_evidence_removed[단계 키]`(`policy_chunk_N`/`policy_check_N`)에 둔다. 재개 시에는 이미 정리된 checkpoint를 다시 검사해 빈 결과가 나오므로 기존 기록을 지우지 않는다.
+- 동작 변경: 기존 테스트 `test_provenance_rejects_assistant_claim_and_removed_policy`는 assistant 메시지를 근거로 든 확정 정책이 실패하던 것을, 근거 제거 + `unresolved/inference` 강등으로 바꿔 검증한다.
+- 문서: `docs/planning-simulation.md`, `rules/backend.md`, `docs/spec/README.md`, `rules/frontend.md`.
+
+### Q51·Q52 검증
+
+| 실행 위치 | 명령 | 결과 | 구분 |
+| --- | --- | --- | --- |
+| PRJ/ | 표준 백엔드 테스트(`studio-evidence-ids-test`) | 487 passed, 4 skipped(opt-in Graphify) | mock, 격리 DB |
+| PRJ/backend | `check_contracts.py` | 4 contracts, 4 examples 통과 | 정적 |
+| PRJ/backend | `pytest ../scripts/tests` | 24 passed | 단위 |
+| PRJ/frontend | `npm run build` | 통과 | 빌드 |
+| PRJ/ | `sh scripts/e2e.sh tests/shared-api-spec.spec.ts tests/business-journey.spec.ts` | 20 passed | mock, 격리 Compose |
+| — | 유료 재측정(Q51 적용 후) | 미실행 | — |
+
+신규·변경 테스트: `test_api_spec_schema.py`(이유별 제거 6조합×action, 한 항목에 두 이유, 미확인·전체 `undetermined`·create 유지), `test_api_specs.py::test_unbacked_evidence_completes_with_unconfirmed_endpoint`, `test_planning_pipeline.py`(제거·강등 단위, 미확정 정책 유지, 실패 유지 조건, job이 `waiting_review`까지 진행하고 `partial.policy_evidence_removed` 기록).

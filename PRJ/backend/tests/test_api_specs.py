@@ -738,13 +738,14 @@ def test_generation_waits_for_source_lock_then_404s_after_assignment_removal(cli
     assert response.status_code == 404 and rows(pid) == []
 
 
-def test_unknown_evidence_completes_with_unconfirmed_endpoint(client, repos, monkeypatch):
+def test_unbacked_evidence_completes_with_unconfirmed_endpoint(client, repos, monkeypatch):
     pid, source = approved(client, repos)
     client.put(f"/api/sources/{source}/assignments/dev")
     snapshot = confirmed(pid)
     value = api_specs.mock_api_spec(snapshot)
     endpoint, evidence = value["endpoints"][0], snapshot["source_context"]["evidence"][0]
     endpoint.update(action="reuse", evidence=[{"evidence_id": evidence["id"], "quote": evidence["quote"]},
+                                              {"evidence_id": evidence["id"], "quote": "MISQUOTED-TEXT"},
                                               {"evidence_id": "made-up-id", "quote": "MADE-UP-QUOTE"}])
     value["decision"] = "none"
     usage = {"tokens": {"total_tokens": 7}}
@@ -755,11 +756,12 @@ def test_unknown_evidence_completes_with_unconfirmed_endpoint(client, repos, mon
     result = row["result"]
     assert result["spec"]["endpoints"][0]["evidence"] == value["endpoints"][0]["evidence"][:1]
     assert result["unknown_evidence"] == [{"endpoint_id": endpoint["id"], "evidence_ids": ["made-up-id"]}]
+    assert result["quote_mismatch"] == [{"endpoint_id": endpoint["id"], "evidence_ids": [evidence["id"]]}]
     assert result["verification"]["endpoints"][endpoint["id"]]["reason"] == "unknown_evidence"
     assert (result["verification"]["decision"], result["verification"]["reason"]) == (
-        "undetermined", api_specs.UNKNOWN_EVIDENCE_REASON)
-    assert "MADE-UP-QUOTE" not in str(row)
+        "undetermined", api_specs.REMOVED_EVIDENCE_REASON)
+    assert "MADE-UP-QUOTE" not in str(row) and "MISQUOTED-TEXT" not in str(row)
     response = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev"))
     public = response.json()["result"]
-    assert public["unknown_evidence"] == [{"endpoint_id": endpoint["id"], "count": 1}]
+    assert public["unknown_evidence"] == public["quote_mismatch"] == [{"endpoint_id": endpoint["id"], "count": 1}]
     assert "made-up-id" not in response.text and rows(pid)[0]["result"] == result
