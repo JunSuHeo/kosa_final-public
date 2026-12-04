@@ -1,4 +1,4 @@
-# PR: 구현 계획·역할 검토에 단계별 코드 근거 묶음 추가 (기본 off)
+# PR: 구현 계획·역할 검토에 단계별 코드 근거 묶음 추가 (구현 계획만 기본 on)
 
 - 브랜치: `feat/knowledge-followup-stage-packs` → 대상 `feat/knowledge-followup-evidence-ids`(684f6ba, PR #51). PR 순서: #49 ← #50 graph-cache ← #51 evidence-ids ← 이 PR. 앞 PR이 병합되면 대상을 바꾼다.
 - 작업 기록: [stage-packs.md](stage-packs.md)

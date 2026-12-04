@@ -63,12 +63,12 @@
 - 필요: 호스트 Ollama(127.0.0.1:11434, embeddinggemma), scratch Graphify, 서비스 `PRJ/.env`의 공급자·모델·키(값 출력 없음).
 
 ```bash
-cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a347c9e46c99d763d/PRJ/backend && \
-  uv run --frozen python /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a347c9e46c99d763d/PRJ/scripts/knowledge_retrieval/stage_pack_eval.py \
+cd <worktree>/PRJ/backend && \
+  uv run --frozen python <worktree>/PRJ/scripts/knowledge_retrieval/stage_pack_eval.py \
   --database-url postgresql://studio:studio@127.0.0.1:54373/studio_knowledge_eval \
-  --repos-root /private/tmp/claude-501/s/899843797911/scratchpad/pack-eval-repos \
-  --graphify /private/tmp/claude-501/s/899843797911/scratchpad/graphify/venv/bin/graphify \
-  --llm-env /Users/jsheo/Desktop/vscode/prj/kosa_final-public/PRJ/.env \
+  --repos-root <scratch>/pack-eval-repos \
+  --graphify <scratch>/graphify/venv/bin/graphify \
+  --llm-env <서비스 PRJ/.env> \
   --repeats 2 --workers 4
 ```
 
