@@ -4606,6 +4606,18 @@
               }
             ],
             "title": "Version"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["developer", "planner", "security", "ux", "qa"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "additionalProperties": false,

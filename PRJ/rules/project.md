@@ -50,7 +50,7 @@ kosa_final-public/
 | 첫 AI 초안에서 추가 질문 평가 | `QuestionFeedback.tsx` | 작성자가 제출하면 `question_feedback.py`가 서버 전용 Markdown에 사례 저장 |
 | 직접 편집 또는 AI 수정 요청 | `App.tsx`, `Review.tsx`, `Chat.tsx` | `main.py:manual_edit` 또는 job → proposal. 승인 전 current_version 유지 |
 | diff·경고를 확인하고 승인·거절 | `Review.tsx` | `main.py:decide`, `review.py`: 승인 재검증과 원자적 버전 갱신 |
-| 개발자·기획자·보안·UX·QA 검토 | `RoleReview.tsx` | `role_reviews.py`: 같은 snapshot, 최대 3개 동시 호출, 기획 자동 변경 없음 |
+| 개발자·기획자·보안·UX·QA 전체 또는 선택 역할 검토 | `RoleReview.tsx` | `main.py`의 선택적 role과 `role_reviews.py`: 같은 snapshot, 요청한 역할만 실행·미분석 역할 추가, 최대 3개 동시 호출, 기획 자동 변경 없음 |
 | 과거 버전 조회·복원 제안·다운로드 | `App.tsx` | 복원도 새 proposal. `main.py:export`는 선택한 확정 revision만 사용 |
 | 배정된 프로젝트의 기획을 읽기 전용으로 조회 | `SharedProjects.tsx`, `SharedProject.tsx` | `shared_api.py`: 배정 확인 후 허용 필드만 응답, 작성자 API와 분리 |
 | 기준 저장소 등록 → 코드 범위 확인 → 변경 기획 | `Sources.tsx`, `App.tsx` | `source_api.py`, `repositories.py`, `source_review.py`, `source.v1.md` |
@@ -64,7 +64,7 @@ kosa_final-public/
 | snapshot 필드·연결 규칙 | `schema.py`, `frontend/src/types.ts`, 프롬프트, `docs/spec/`의 schema·예시, 관련 테스트 |
 | API 요청·응답 | `main.py` / `source_api.py`, 호출 UI, `docs/spec/README.md` / `openapi.json`, 관련 테스트 |
 | 생성·복구·취소 | `worker.py`, `generation.py`, job 저장 구조, `test_auth_and_recovery.py` |
-| 역할 검토 | `role_reviews.py`, `RoleReview.tsx`, `review.v1.md`, `test_role_reviews.py` |
+| 역할 검토 | `role_reviews.py`, `RoleReview.tsx`, 공통 `review.v2.md`와 역할별 `review.{developer,planner,security,ux,qa}.v1.md`, `test_role_reviews.py` (이전 검토는 `review.v1.md`) |
 | API 명세 생성 | `api_specs.py`, `api_spec_schema.py`, `worker.py`, `api_spec.v1.md`, `test_api_specs.py` |
 | 배정 기반 공유 | `shared_api.py`, `useSharedResource.ts`, `SharedProjects.tsx`, `SharedProject.tsx`, `shared-projects.spec.ts` |
 | 저장소 분석·구현 인계 | `repositories.py`, `source_api.py`, `source_review.py`, `Sources.tsx`, `source.v1.md` |

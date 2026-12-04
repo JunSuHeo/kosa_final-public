@@ -202,15 +202,15 @@ export default function RoleReview({
       controller.abort();
     };
   }, [active, path, query]);
-  const submit = async (retryRole?: ReviewRole) => {
-    if (working) return;
+  const submit = async (selectedRole?: ReviewRole, retry = false) => {
+    if (working || active) return;
     const key = currentKey.current;
     setWorking(true);
     setError("");
     try {
       const r = await api<RoleReport>(
-        retryRole ? `${path}/${report!.id}/retry` : path,
-        retryRole ? { role: retryRole } : target,
+        retry ? `${path}/${report!.id}/retry` : path,
+        retry ? { role: selectedRole } : { ...target, ...(selectedRole ? { role: selectedRole } : {}) },
       );
       if (alive.current && currentKey.current === key) setReport(r);
     } catch (e) {
@@ -226,6 +226,7 @@ export default function RoleReview({
   const definition = roles.find((r) => r.id === role)!;
   const done =
     report?.agents.filter((a) => a.status === "completed").length || 0;
+  const remaining = roles.filter((r) => !report?.agents.some((a) => a.role === r.id)).length;
   return (
     <div className="role-review-content">
       <div className="eyebrow">
@@ -255,7 +256,7 @@ export default function RoleReview({
                   {statuses[a.status]}
                 </small>
               ) : (
-                <small>검토 기준</small>
+                <small>미분석</small>
               )}
             </button>
           );
@@ -272,15 +273,29 @@ export default function RoleReview({
           ))}
         </ul>
       </div>
-      {!report && (
+      <div className="role-review-actions">
         <button
           className="primary start-role-review"
-          disabled={working || loading || disabled || !available}
+          disabled={working || loading || disabled || !available || active || remaining === 0}
           onClick={() => submit()}
         >
           <Play size={14} />
-          다섯 역할 검토 시작
+          전체 역할 분석
         </button>
+        <button
+          className="secondary start-role-review"
+          disabled={working || loading || disabled || !available || active || !!agent}
+          onClick={() => submit(role)}
+        >
+          <Play size={14} />
+          선택한 역할 분석
+        </button>
+      </div>
+      {available && !agent && !loading && (
+        <p className="subtle">{definition.name} 역할을 선택했습니다. 선택 분석은 이 역할만 실행합니다.</p>
+      )}
+      {report && remaining > 0 && (
+        <p className="subtle">미분석 {remaining}개 역할은 전체 분석으로 함께 실행하거나 역할별로 분석할 수 있습니다.</p>
       )}
       {!available && (
         <p className="subtle">기획 초안이 준비되면 검토할 수 있어요.</p>
@@ -311,7 +326,7 @@ export default function RoleReview({
           <button
             className="secondary"
             disabled={working || active || disabled}
-            onClick={() => submit(role)}
+            onClick={() => submit(role, true)}
           >
             <RotateCcw size={13} />이 역할만 재시도
           </button>

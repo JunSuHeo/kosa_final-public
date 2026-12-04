@@ -157,14 +157,19 @@ test("모바일 대화·산출물 전환과 화면 요소 선택이 가능하다
   });
 });
 
-test("기존 역할 검토는 IT 상세에서 실행하고 같은 기획 원문으로 이동한다", async ({
+test("선택 역할 검토 후 전체 검토를 추가하고 같은 기획 원문으로 이동한다", async ({
   page,
 }) => {
   const id = await begin(page);
   await draft(page);
   await page.locator(".review-chat-card").click();
   await page.getByRole("button", { name: "IT 상세 검토", exact: true }).click();
-  await page.getByRole("button", { name: "다섯 역할 검토 시작" }).click();
+  await page.getByRole("button", { name: "선택한 역할 분석", exact: true }).click();
+  await expect(page.locator(".role-progress")).toContainText("1/5 역할 완료", {
+    timeout: 20000,
+  });
+  await expect(page.getByRole("button", { name: "선택한 역할 분석", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "전체 역할 분석", exact: true }).click();
   await expect(page.locator(".role-progress")).toContainText("5/5 역할 완료", {
     timeout: 20000,
   });
