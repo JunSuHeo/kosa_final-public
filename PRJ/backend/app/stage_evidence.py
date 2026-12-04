@@ -42,15 +42,19 @@ def enabled(scope, review=False):
     return (s.review_evidence_pack if review else s.implementation_evidence_pack) and allowed(scope)
 
 
-def implementation(snapshot, code=None):
+SHAPE_ONLY = object()  # implementation(): no code given, so the excerpts are not checked against it
+
+
+def implementation(snapshot, code=SHAPE_ONLY):
     """The snapshot's implementation pack (None when it has none), checked before any use: shape and version, the
-    plan's code snapshot and hash, and with code (before sending to a model) each excerpt against the pinned code.
-    Any other stored value, falsy ones included, raises DamagedPack."""
+    plan's code snapshot and hash, and with code (before sending to a model) each excerpt against the pinned code; a
+    code snapshot that cannot be found (None) fails that check. Any other stored value, falsy ones included, raises
+    DamagedPack."""
     pack = snapshot.get("implementation_evidence")
     if pack is None:
         return None
     if not (well_formed(pack, IMPLEMENTATION_VERSION) and matches(pack, snapshot.get("source_context") or {})
-            and (code is None or fixed(pack, code))):
+            and (code is SHAPE_ONLY or (code is not None and fixed(pack, code)))):
         raise DamagedPack(DAMAGED)
     return pack
 

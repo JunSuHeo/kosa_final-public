@@ -833,3 +833,12 @@ def test_masking_changes_free_text_fields_only():
     assert public["verification"]["endpoints"]["api-1"] == {"status": "unconfirmed", "reason": "unconfirmed"}
     assert public["verification"]["reason"] == f"all {MASK}" and public["spec"]["summary"] == MASK
     assert public["spec"]["endpoints"][0]["responses"][0] == {"status": 200, "description": MASK, "fields": []}
+
+
+def test_a_missing_code_snapshot_fails_the_excerpt_check(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    snapshot = proposal["candidate"]
+    assert stage_evidence.implementation(snapshot) == snapshot["implementation_evidence"]
+    assert stage_evidence.implementation(snapshot, code(snapshot)) == snapshot["implementation_evidence"]
+    with pytest.raises(stage_evidence.DamagedPack):
+        stage_evidence.implementation(snapshot, None)  # the pinned code row was not found

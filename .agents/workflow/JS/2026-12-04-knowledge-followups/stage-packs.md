@@ -250,3 +250,16 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
   - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
   - E2E 기본: 121 passed. `role-review-polling`: 10 passed.
   - 측정 DB 54373은 유지한다.
+
+## gpt-reviewer 4차 리뷰와 JS 결정 Q64 (f93ac09 대상, 2026-12-04)
+
+- P1 2건(부분 발췌 복사가 동의 밖 단계로 감)은 문구 변경으로 처리했다. v2 동의 문구(프론트 `STAGE_SCOPE`·`STAGE_SCOPE_MOCK`, docs/spec, rules/frontend, README)에 "코드 발췌와, 이를 바탕으로 AI가 작성한 구현 계획·검토 결과는 같은 AI 공급자의 이후 단계 호출(기획 보강·검토·수정)에 포함될 수 있습니다."를 추가했다. mock 문구는 공급자 전송이 없으므로 "…이후 단계(기획 보강·검토·수정)에 함께 사용될 수 있습니다."로 썼다. 문자열 가림은 넓히지 않았다.
+- 범위 버전 `plan+stage_packs.v2`는 유지했다. 미배포라 이 문구로 동의한 실제 데이터가 없고, fingerprint는 범위 문자열만 포함해 문구 변경이 서버 대조에 영향을 주지 않는다. 다만 이 브랜치 코드로 게시한 로컬·검증 DB에는 이전 문구로 v2에 동의한 기록이 남을 수 있다(서비스 DB 해당 없음).
+- P2 `stage_evidence.implementation`: 코드 조회 결과 None이면 손상으로 처리한다(`SHAPE_ONLY` 구분). 회귀 테스트 `test_a_missing_code_snapshot_fails_the_excerpt_check`를 추가했고, 변이 확인을 마쳤다.
+- 나머지 P2 4건은 [PR 본문 후속 작업](pr-stage-packs-body.md#후속-작업)에 기록했다.
+- 검증:
+  - docker 표준: 538 passed, 4 skipped.
+  - opt-in(54372): 542 passed.
+  - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
+  - E2E 기본: 121 passed(게시 화면 문구 단언 갱신). `role-review-polling`: 10 passed.
+  - 측정 DB 54373은 유지한다.

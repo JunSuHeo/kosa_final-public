@@ -65,7 +65,7 @@ test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 �
     .click();
   // The final confirmation shows the preview that will be submitted, not the stale one.
   await expect(page.getByText("old-provider / old-model")).toHaveCount(0);
-  await expect(page.getByText("API 명세·구현 계획·역할 검토를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다.")).toBeVisible();
+  await expect(page.getByText("API 명세·구현 계획·역할 검토를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다. 코드 발췌와, 이를 바탕으로 AI가 작성한 구현 계획·검토 결과는 이후 단계(기획 보강·검토·수정)에 함께 사용될 수 있습니다.")).toBeVisible();
   await page.getByRole("button", { name: "확인하고 업무 게시" }).click();
   await expect(page.getByRole("status")).toContainText("업무를 게시했어요");
   const assignments = page.getByRole("region", { name: "유저 배정", exact: true });

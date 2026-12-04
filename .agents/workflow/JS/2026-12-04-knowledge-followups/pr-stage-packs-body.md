@@ -19,7 +19,7 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
   - 조회 응답의 묶음 인용은 인용문 대신 위치(`path`·줄)로 바꾸고 `evidence_locations`를 추가한다. 화면에서는 "검토 추가 근거 위치"로 이동할 수 있다(Q58).
 - 직접 편집 snapshot에 `implementation_evidence` 키가 없으면(묶음 이전 revision 복원) 현재 묶음을 붙인다. 명시적 `null`이나 다른 묶음은 422다. 구현 묶음을 기본 on으로 바꾸면서 드러난 복원 422를 고친 것이다.
 - 근거 ID 검증은 기본 근거 ∪ 묶음 기준이다. API 명세는 구현 묶음을 기본 근거로 취급한다(`with_implementation`).
-- 동의 범위: `plan+stage_packs.v2`(현재 `CONSENT_SCOPE`)로 올린다. v2 프로젝트만 구현·검토 묶음을 쓴다. `plan+api_spec_pack.v1`은 API 명세 묶음만, 이전 범위(NULL)는 기본 근거만 쓴다. 409·fingerprint 규칙은 기존과 같다. 동의 문구는 범위별로 하나로 합친 문장을 쓴다. v2 문구는 역할 검토 발췌 전송을 포함하므로, 검토 묶음이 꺼진 동안에는 실제 동작보다 넓다(미래 사용 포괄, 의도된 결정).
+- 동의 범위: `plan+stage_packs.v2`(현재 `CONSENT_SCOPE`)로 올린다. v2 프로젝트만 구현·검토 묶음을 쓴다. `plan+api_spec_pack.v1`은 API 명세 묶음만, 이전 범위(NULL)는 기본 근거만 쓴다. 409·fingerprint 규칙은 기존과 같다. 동의 문구는 범위별로 하나로 합친 문장을 쓴다. v2 문구에는 코드 발췌와 AI가 작성한 구현 계획·검토 결과가 같은 공급자의 이후 단계 호출에 포함될 수 있다는 문장이 있다(Q64). v2 문구는 역할 검토 발췌 전송을 포함하므로, 검토 묶음이 꺼진 동안에는 실제 동작보다 넓다(미래 사용 포괄, 의도된 결정).
 - 계약·문서: `snapshot.schema.json`, `openapi.json`(`EvidencePack`), `docs/spec/README.md`, `rules/backend.md`·`frontend.md`·`infra.md`, `PRJ/README.md`(012 적용 순서), `.env.example`.
 - 평가 하네스: `scripts/knowledge_retrieval/stage_pack_eval.py`(preflight, `--dry-run`)와 기대 파일 `stage_pack_cases_realworld.json`.
 
@@ -105,12 +105,28 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
 
 - 변이 확인: 수정을 하나씩 되돌리면 해당 테스트가 실패했다.
 
-## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·리뷰 1~3차 반영 후)
+## 4차 리뷰 반영 (gpt-reviewer, f93ac09) — JS 결정 Q64
+
+| 지적 | 처리 | 회귀 테스트 |
+| --- | --- | --- |
+| P1 2건: 부분 발췌 복사가 동의 밖 단계 모델·응답으로 감 | Q64에 따라 문구 변경으로 처리한다. 문자열 가림은 더 넓히지 않는다. v2 동의 문구에 "코드 발췌와, 이를 바탕으로 AI가 작성한 구현 계획·검토 결과는 같은 AI 공급자의 이후 단계 호출(기획 보강·검토·수정)에 포함될 수 있습니다."를 추가했다(mock 문구는 "…이후 단계(기획 보강·검토·수정)에 함께 사용될 수 있습니다."). 범위 버전 문자열은 `plan+stage_packs.v2` 그대로다(미배포). | E2E `source-planning.spec.ts` 게시 화면 문구 단언 갱신 |
+| P2 고정 코드 조회 결과가 None이면 대조 생략(stage_evidence.py:45) | 코드를 넘기지 않은 경우(`SHAPE_ONLY`)와 조회 결과 None을 구분한다. None이면 손상으로 처리한다. | `test_a_missing_code_snapshot_fails_the_excerpt_check`(변이 확인) |
+| P2 나머지 4건 | 아래 후속 작업으로 넘김 | — |
+
+## 후속 작업
+
+- 재개 작업의 falsy 손상값(worker.py:126): job `partial.implementation_evidence`에 `null`이 아닌 falsy 손상값이 있으면 묶음 없음으로 처리된다.
+- 이전 동의 범위로 복구된 데이터의 복사 원문(role_reviews.py:210, api_specs.py:84): 범위가 v2가 아니어도 구현 계획 자유 텍스트에 복사된 묶음 발췌는 검토·API 명세 모델 입력에 남는다.
+- 검토 묶음이 손상되면 ID가 겹치는 인용이 반환됨(role_reviews.py:292): 저장된 검토 묶음이 형식 검사에 실패하면 묶음 ID를 알 수 없다. 그래서 기획 항목과 ID가 같은 이전 인용의 원문이 반환될 수 있다(새 코드가 저장한 결과는 이미 위치만 있음).
+- 수정·보정 결과에 `[제외된 근거]` 저장(worker.py:268): 가린 입력을 받은 revise·repair 모델이 그 표시를 그대로 옮겨 쓰면 저장본에 남는다.
+- 부분 발췌 복사: Q64로 문구 고지 처리했다. 문자열 가림은 공개 응답의 인용문·발췌 전체·줄 단위와 동의 범위가 다른 데이터까지만 한다.
+
+## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·Q64·리뷰 1~4차 반영 후)
 
 | 변경 범위 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 537 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 541 passed | 실제 Graphify·pgvector |
+| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 538 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 542 passed | 실제 Graphify·pgvector |
 | 계약 | `(cd PRJ/backend && APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py)` | 4 contracts, 4 examples 통과 | mock |
 | 평가 스크립트 | `uv run --frozen pytest ../scripts/tests -q` | 31 passed | 단위 |
 | 프런트엔드 | `(cd PRJ/frontend && npm run build)` | 통과 | 빌드 |
