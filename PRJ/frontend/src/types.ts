@@ -278,7 +278,8 @@ export type ReviewRole = "developer" | "planner" | "security" | "ux" | "qa";
 export type ReviewFinding = {
   severity: "critical" | "warning" | "suggestion";
   title: string;
-  evidence: { target_id: string; quote: string }[];
+  /** Review pack citations come as a location (path and lines) or only the ID, never a quote. */
+  evidence: { target_id: string; quote?: string; path?: string; start_line?: number; end_line?: number }[];
   rationale: string;
   recommendation: string;
   acceptance: string[];
@@ -292,6 +293,7 @@ export type RoleReport = {
   status: string;
   ai_mode: string;
   model: string;
+  evidence_locations?: { evidence_id: string; path: string; start_line: number; end_line: number }[];
   agents: {
     role: ReviewRole;
     status: string;

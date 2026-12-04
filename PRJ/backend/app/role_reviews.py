@@ -19,6 +19,7 @@ class ReviewError(RuntimeError):
     """Public review validation error."""
 
 
+PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 새 검토를 시작해 주세요."
 REVIEW_PROMPT_VERSION = "review.v1"
 SOURCE_REVIEW_PROMPT_VERSION = "review.source.v1"
 Role = Literal["developer", "planner", "security", "ux", "qa"]
@@ -238,7 +239,39 @@ def read_report(c, report_id):
         "SELECT role,status,result,error,usage,attempts,updated_at FROM studio_review_agents WHERE review_id=%s ORDER BY role",
         (report_id,),
     ).fetchall()
+    pack_ids, located = pack_locations(c, report_id, report["code_snapshot_id"])
+    # As the API spec developer view: review pack citations carry locations, never quotes; only while the stored
+    # pack still matches the plan and the pinned code snapshot.
+    for agent in report["agents"]:
+        for finding in (agent["result"] or {}).get("findings", []):
+            finding["evidence"] = [
+                {"target_id": e["target_id"], **located.get(e["target_id"], {})} if e["target_id"] in pack_ids else e
+                for e in finding["evidence"]
+            ]
+    report["evidence_locations"] = [{"evidence_id": key, **value} for key, value in located.items()]
     return report
+
+
+def pack_locations(c, report_id, code_snapshot_id):
+    """IDs of the stored review pack and the locations of those still usable under the project's consent scope."""
+    from .source_api import CONSENT_SCOPE
+    row = c.execute(
+        "SELECT r.evidence_pack, r.snapshot->'source_context' AS basis, p.code_consent_scope FROM studio_reviews r "
+        "JOIN studio_projects p ON p.id=r.project_id WHERE r.id=%s", (report_id,)
+    ).fetchone()
+    pack = row["evidence_pack"]
+    if pack is None:
+        return set(), {}
+    ids = {item["id"] for item in pack.get("evidence") or [] if isinstance(item, dict) and "id" in item}
+    if row["code_consent_scope"] != CONSENT_SCOPE or not code_snapshot_id:
+        return ids, {}
+    code = c.execute(
+        "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
+        "FROM studio_code_snapshots WHERE id=%s", (code_snapshot_id,)
+    ).fetchone()
+    if not stage_evidence.usable(pack, row["basis"], code):
+        return ids, {}
+    return ids, {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")} for item in pack["evidence"]}
 
 
 def process_role(report, role):
@@ -311,7 +344,7 @@ def review_evidence(report):
             pack = c.execute("SELECT evidence_pack FROM studio_reviews WHERE id=%s",
                              (report["id"],)).fetchone()["evidence_pack"]
     if not stage_evidence.usable(pack, report["snapshot"]["source_context"], code):
-        raise RuntimeError("Review evidence pack mismatch")
+        raise ReviewError(PACK_MISMATCH)
     return pack
 
 
@@ -348,7 +381,17 @@ def process_review(report_id):
                         (report_id,),
                     ).fetchall()
                 ]
-            report["evidence_pack"] = review_evidence(report)
+            try:
+                report["evidence_pack"] = review_evidence(report)
+            except ReviewError as exc:
+                # The stored pack can never match again: fail the waiting roles instead of retrying forever.
+                with connect() as c:
+                    c.execute(
+                        "UPDATE studio_review_agents SET status='failed',error=%s,updated_at=now() "
+                        "WHERE review_id=%s AND status IN ('queued','running')",
+                        (str(exc), report_id),
+                    )
+                roles = []
             with ThreadPoolExecutor(max_workers=3) as pool:
                 list(pool.map(lambda role: process_role(report, role), roles))
             with connect() as c:

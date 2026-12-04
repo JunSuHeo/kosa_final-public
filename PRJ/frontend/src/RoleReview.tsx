@@ -339,10 +339,13 @@ export default function RoleReview({
                   <button
                     className="finding-evidence"
                     key={j}
-                    onClick={() => onLocate(e.target_id)}
-                    title="관련 항목 보기"
+                    onClick={() => e.quote === undefined
+                      ? document.getElementById(`review-evidence-${e.target_id}`)?.focus()
+                      : onLocate(e.target_id)}
+                    title={e.quote === undefined ? "검토 추가 근거 위치 보기" : "관련 항목 보기"}
                   >
-                    <q>{e.quote}</q>
+                    {e.quote !== undefined ? <q>{e.quote}</q>
+                      : e.path ? <code>{e.path}:{e.start_line}–{e.end_line}</code> : <q>코드 위치를 확인할 수 없음</q>}
                     <span>
                       {e.target_id}
                       <ArrowUpRight size={12} />
@@ -361,6 +364,18 @@ export default function RoleReview({
             ))}
           </div>
         </>
+      )}
+      {!!report?.evidence_locations?.length && (
+        <section className="review-evidence-locations" aria-label="검토 추가 근거 위치">
+          <strong className="finding-label">검토 추가 근거 위치</strong>
+          <ul>
+            {report.evidence_locations.map((item) => (
+              <li key={item.evidence_id} id={`review-evidence-${item.evidence_id}`} tabIndex={-1}>
+                <code>{item.path}:{item.start_line}–{item.end_line}</code> · {item.evidence_id}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <p className="role-note">
         AI 검토는 기획에 대한 제안입니다. 문서 연결 검사와 승인 조건은 별도로

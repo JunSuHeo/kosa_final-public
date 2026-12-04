@@ -113,3 +113,27 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
 4. 검토 묶음 근거는 화면에서 이동 대상이 없다(원문은 카드에 표시). 개발자 응답처럼 위치를 내보낼지.
 5. 저장된 검토 묶음이 `fixed`와 맞지 않으면 기존 snapshot hash 불일치처럼 예외로 재시도만 반복된다(역할이 queued로 남음). 실패 처리로 바꿀지.
 6. 병합 순서: 이 브랜치는 PR #49 위다. #49가 바뀌면 `api_spec_evidence.build` 인자와 `api_specs.py` 범위 상수 부분이 충돌 지점이다.
+
+## JS 결정 반영 (Q56·Q58·Q59, 2026-12-04)
+
+| 번호 | 결정 | 수정 | 회귀 테스트 |
+| --- | --- | --- | --- |
+| Q56 | 저장된 검토 묶음 대조 실패 → 고정 문구 실패 | `review_evidence`가 `ReviewError(PACK_MISMATCH)`, `process_review`가 대기 중 역할을 `failed`로 저장하고 역할 실행을 건너뜀(이전: 예외로 worker가 매초 재시도) | `test_tampered_review_pack_is_never_used`: hash 변조 → 모델 호출 없이 qa `failed`·고정 문구, 검토 `partial`, 다시 처리해도 대기 없음 |
+| Q58 | 검토 응답에 묶음 근거 위치 노출, 화면 이동 | `read_report`: 검토 묶음 인용을 `{target_id, path, start_line, end_line}`(인용문 없음)로, `evidence_locations` 추가. 묶음이 `usable`(snapshot_id·hash·`fixed`)이고 동의 범위 v2일 때만 위치, 아니면 ID만. 화면(`RoleReview.tsx`): 위치 근거 버튼은 `경로:줄`로 표시, 누르면 "검토 추가 근거 위치" 목록의 해당 항목으로 포커스 이동 | 백엔드: 저장 묶음 테스트에 조회 응답 위치·원문 미포함 단언, 변조 테스트에 위치 없음·ID만. E2E `role-review-polling.spec.ts` 새 시나리오(`page.route` mock) |
+| Q59 | revise job은 묶음 생성 안 함 | 현행 유지(코드 변경 없음) | — |
+| Q57 | 유료 측정은 사전 등록대로 5역할 70회, 메인 세션 실행 | 실행하지 않음. 격리 DB 54373 유지 | — |
+
+- 판단: 변조 테스트는 묶음 항목을 줄이는 대신 hash만 바꿨다. 항목을 지우면 지운 ID를 인용한 이전 결과는 "묶음 ID"로 인식되지 않아 원문이 그대로 남는다(저장소 외부 변조에서만 생기는 경우라 범위 밖으로 둠).
+- `role-review-polling.spec.ts`는 `scripts/e2e.sh` 기본 목록에 없어 인자로 따로 실행했다.
+
+### 검증
+
+| 명령 | 결과 | 구분 |
+| --- | --- | --- |
+| `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 486 passed, 4 skipped | mock, 격리 DB |
+| 전체 pytest(격리 pgvector 54372, Graphify) | 490 passed | opt-in 포함 |
+| `check_contracts.py` | 통과 | 정적 |
+| `pytest ../scripts/tests` | 31 passed | 단위 |
+| `npm run build` | 통과 | 빌드 |
+| `sh scripts/e2e.sh` | 1회차 1 failed(`shared-api-spec.spec.ts` fixture DB 초기화 500, 이 변경과 무관한 기존 불안정), 재실행 120 passed | mock E2E |
+| `sh scripts/e2e.sh tests/role-review-polling.spec.ts` | 10 passed(새 시나리오 포함, 첫 실행은 내 테스트의 선택자 중복으로 실패 → 수정) | mock E2E |

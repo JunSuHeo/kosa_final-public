@@ -111,7 +111,7 @@ UI 동작 검증은 `PRJ/`에서 `sh scripts/e2e.sh`를 실행한다. 세부 전
 | --- | --- |
 | `frontend/tests/studio.spec.ts` | 생성·승인·직접 편집·복원·내보내기 |
 | `frontend/tests/app-journey-regressions.spec.ts` | 임시 저장 실패 표시·alert 1개(대화 입력과 질문 답변이 함께 실패해도)·메모리 복원(경고 유지)·sessionStorage에 저장된 정상 초안 복원 시 실패 문구 없음과 이후 쓰기 실패 때 경고·새 작업으로 대체된 질문의 답변 키 정리·대화 전송 수락 뒤 후속 상세 조회가 멈춰 있어도 대체 질문 초안 즉시 정리·로그아웃 API 오류로 재로드되지 않아도 재로그인 시 메모리 초안 없음·다른 프로젝트 로드 완료 후 편집기·경고 없음·기준 버전이 바뀐 편집의 자동 적용 거부·650px 이하(헤더 숨김) 가시성·로그아웃 후 다른 계정 격리, 응답 유실 후 재제출, 전송 중 이동 등 화면 흐름 회귀 |
-| `frontend/tests/role-review-polling.spec.ts` | 역할 검토 polling의 요청 비중복·실패 백오프와 12.8초 상한·요청 제한 시간 초과 후 재조회·최초 조회 무응답(안내 후 "불러오는 중" 유지, 재조회 성공 시 안내 제거)·인증 갱신 무응답(시간 초과 안내 후 갱신이 끝나면 재조회)·응답 헤더만 받고 본문이 멈춘 조회의 중단과 재조회·인증 갱신 대기 중 화면 이탈 시 갱신 후에도 요청 없음·시계 고정 경계(최초 조회 9999ms 직전 무안내→10000ms 시간 초과, 11600ms 재조회)·완료 중지·언마운트 abort(요청 id 기반 종료 집계로 취소 요청까지 끝난 뒤 시계 진행, `page.route` mock) |
+| `frontend/tests/role-review-polling.spec.ts` | 역할 검토 polling의 요청 비중복·실패 백오프와 12.8초 상한·요청 제한 시간 초과 후 재조회·최초 조회 무응답(안내 후 "불러오는 중" 유지, 재조회 성공 시 안내 제거)·인증 갱신 무응답(시간 초과 안내 후 갱신이 끝나면 재조회)·응답 헤더만 받고 본문이 멈춘 조회의 중단과 재조회·인증 갱신 대기 중 화면 이탈 시 갱신 후에도 요청 없음·시계 고정 경계(최초 조회 9999ms 직전 무안내→10000ms 시간 초과, 11600ms 재조회)·완료 중지·언마운트 abort(요청 id 기반 종료 집계로 취소 요청까지 끝난 뒤 시계 진행, `page.route` mock)·검토 추가 근거 위치 표시와 위치 목록 이동. 기본 `scripts/e2e.sh` 목록에 없어 `sh scripts/e2e.sh tests/role-review-polling.spec.ts`로 실행 |
 | `frontend/tests/source-planning.spec.ts` | 저장소 기준 선택·변경 기획 |
 | `frontend/tests/shared-projects.spec.ts` | 배정 기획 목록·읽기 전용 화면·배정 해제·늦은 응답 |
 | `frontend/tests/live-review.spec.ts`, `live-preview.spec.ts` | 실제 호출 결과가 있는 대상 검사. 파일별 전제 확인 |

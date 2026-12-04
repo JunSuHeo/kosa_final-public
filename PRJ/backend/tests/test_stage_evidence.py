@@ -236,6 +236,15 @@ def test_review_pack_is_stored_beside_the_hashed_snapshot(client, repos, monkeyp
     with connect() as c:
         again = c.execute("SELECT status, evidence_pack FROM studio_reviews WHERE id=%s", (row["id"],)).fetchone()
     assert again == {"status": "completed", "evidence_pack": pack}
+    # The author's view locates review pack citations (path and lines) instead of quoting them.
+    item = pack["evidence"][-1]
+    location = {k: item[k] for k in ("path", "start_line", "end_line")}
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    qa = next(agent for agent in view["agents"] if agent["role"] == "qa")
+    assert qa["result"]["findings"][0]["evidence"] == [{"target_id": item["id"], **location}]
+    assert {"evidence_id": item["id"], **location} in view["evidence_locations"]
+    assert len(view["evidence_locations"]) == len(pack["evidence"])
+    assert item["quote"] not in json.dumps(view, ensure_ascii=False)
 
 
 def code(snapshot):
@@ -312,10 +321,20 @@ def test_tampered_review_pack_is_never_used(client, repos, monkeypatch, stage_on
     with connect() as c:
         c.execute("SET session_replication_role=replica")
         c.execute("UPDATE studio_reviews SET status='queued', evidence_pack=%s WHERE id=%s",
-                  (Jsonb({**pack, "evidence": pack["evidence"][:1]}), row["id"]))
+                  (Jsonb({**pack, "hash": "changed"}), row["id"]))
         c.execute("UPDATE studio_review_agents SET status='queued' WHERE review_id=%s AND role='qa'", (row["id"],))
-    with pytest.raises(RuntimeError):
-        role_reviews.process_review(row["id"])
+    monkeypatch.setattr(role_reviews, "run_agent", lambda *args: pytest.fail("must not review with a changed pack"))
+    # Fails once with a fixed message instead of raising (and being retried) forever.
+    role_reviews.process_review(row["id"])
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    qa = next(agent for agent in view["agents"] if agent["role"] == "qa")
+    assert view["status"] == "partial" and qa["status"] == "failed" and qa["error"] == role_reviews.PACK_MISMATCH
+    assert role_reviews.process_review(row["id"]) is None  # nothing is waiting any more
+    # The changed pack's locations are not shown; citations of it keep only their ID.
+    assert view["evidence_locations"] == []
+    cited = [e for agent in view["agents"] if agent["result"] for f in agent["result"]["findings"] for e in f["evidence"]
+             if e["target_id"] == pack["evidence"][-1]["id"]]
+    assert cited == [{"target_id": pack["evidence"][-1]["id"]}]
 
 
 # ---- embedding with no transaction open ----
