@@ -78,12 +78,27 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
 - 구버전 웹 + 새 API: 키 없는 직접 편집·복원(기존 `test_restoring_…`)과 키 없는 수정안 승인으로 확인했다. 이전 화면에서 위치만 있는 검토 근거는 인용문이 비어 보인다(README에 기록).
 - 고치지 않은 것: `role_reviews.validate_evidence`의 전체 실패 방식(지시대로 보고만 함).
 
-## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·리뷰 반영 후)
+## 재리뷰 반영 (gpt-reviewer, dd560f1)
+
+| 지적 | 반영 | 회귀 테스트 (`test_stage_evidence.py`) |
+| --- | --- | --- |
+| P1 experience·semantic_review 입력 후보에 구현 묶음 원문 | 저장용 후보는 그대로 두고, 두 모델 입력에서만 `implementation_evidence`를 뺀다(`planning_pipeline.model_candidate`). 모델 입력 지점 전수 점검: `generation.generate`(worker·pipeline 모든 단계), `api_specs.generate_api_spec`(`INPUT_KEYS` + 구현 + 근거만), `role_reviews.run_agent`(키 제외)에서 그 밖의 경로는 없다. | `test_only_the_implementation_stage_sends_the_pack`: 모든 모델 입력 직렬화에서 묶음 ID·키를 찾는다. 구현 단계만 허용하며 experience·semantic_review 포함, revise도 검사 |
+| P2 검토 자유 텍스트 가림 기준 | 검증된 검토 묶음 발췌 전체와 각 줄(인용하지 않은 발췌 포함), 그리고 인용문을 공백 차이 무시로 가린다(`stage_evidence.mask`). 공백을 줄여 8자 미만인 조각은 기존 정책대로 남긴다. | `test_review_results_are_stored_without_pack_quotes_and_mask_copies`(미인용 발췌 줄, 공백 변형, 짧은 조각 유지) |
+| P2 개발자 응답 `verification.reason` | 같은 가림을 응답 전체(명세 자유 텍스트 + verification)에 적용한다. 기준은 인용문과 조회 시 확인된 발췌(기본·구현·명세 묶음)다. | `test_api_spec_view_masks_quotes_copied_into_free_text` |
+| P2 묶음 미사용 결정 저장 | 첫 구현 호출 전에 `partial.implementation_evidence`를 묶음 또는 `null`로 저장한다. 재시작 때 플래그가 바뀌어도 결정을 유지한다. | `test_no_pack_decision_is_stored_before_the_first_implementation_call` |
+| P2 교체된 검토 ID 재전송 | `target_key`가 교체된 검토이면 원래 키의 현재 검토를 돌려준다. 새 보존 키·새 검토를 만들지 않는다. | `test_a_damaged_pack_fails_once_and_retry_starts_a_new_review`(재전송, 검토 2건 유지) |
+| P2 JSONB null과 SQL NULL | `evidence_pack IS NOT NULL AS has_pack`으로 저장 여부를 SQL에서 판단한다. JSON `null`은 손상으로 보아 `PACK_MISMATCH`이며 다시 만들지 않는다. | `test_a_stored_json_null_review_pack_is_damaged` |
+| P2 확정본 구현 묶음 손상 | `stage_evidence.implementation`이 병합 전에 형식·버전을 확인한다. 손상이면 `DamagedPack` 고정 문구로 처리한다: 검토 시작 422, worker job `failed`, API 명세 `failed`, 명세 조회 409, 기존 검토 조회는 묶음 없이 처리. | `test_a_damaged_implementation_pack_is_never_merged` |
+
+- 변이 확인: 수정을 하나씩 되돌리면 해당 테스트가 실패했다(9건, JSON null은 판단 조건을 바꿔 확인).
+- 가림 정규식은 공백만 정규화하므로, 복사본 끝의 줄바꿈 같은 앞뒤 공백은 남을 수 있다(테스트에 명시).
+
+## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·리뷰·재리뷰 반영 후)
 
 | 변경 범위 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 525 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 529 passed | 실제 Graphify·pgvector |
+| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 528 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 532 passed | 실제 Graphify·pgvector |
 | 계약 | `(cd PRJ/backend && APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py)` | 4 contracts, 4 examples 통과 | mock |
 | 평가 스크립트 | `uv run --frozen pytest ../scripts/tests -q` | 31 passed | 단위 |
 | 프런트엔드 | `(cd PRJ/frontend && npm run build)` | 통과 | 빌드 |

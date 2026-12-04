@@ -223,3 +223,17 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
   - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
   - E2E 기본(구현 묶음 on): 121 passed. `role-review-polling`: 10 passed.
 - 측정 DB 54373은 유지한다(Q62). 측정 하네스는 새 시그니처(`review_pack(..., scope)`, `evidence_items(..., scope)`)에 맞게 고쳤고, 측정 조건은 바뀌지 않는다.
+
+## gpt-reviewer 재리뷰 반영 (dd560f1 대상, 2026-12-04)
+
+- 지적별 반영과 회귀 테스트는 [PR 본문의 재리뷰 반영 표](pr-stage-packs-body.md#재리뷰-반영-gpt-reviewer-dd560f1)에 있다.
+- 결정:
+  - 가림 기준을 공백 정규화로 넓혔다. 공백을 줄여 8자 미만인 조각은 #51 정책대로 남긴다. 일반 단어를 가리지 않기 위해서다.
+  - 발췌 줄 단위 가림 때문에 8자 이상인 일반 코드 줄(예: `return null;`)이 같은 텍스트에 있으면 함께 가려진다. 원문 노출 방지를 우선했다.
+- 모델 입력 전수 점검 결과: `generation.generate`를 쓰는 worker·pipeline 모든 단계, API 명세, 역할 검토 세 경로다. 테스트는 생성 job과 revise의 모든 모델 입력 직렬화에서 묶음 ID·키를 검사한다. repair 단계는 이 테스트 흐름에서 호출되지 않을 수 있어, 코드 확인(`repair_context`가 키를 뺌)으로만 확인했다.
+- 검증:
+  - docker 표준: 528 passed, 4 skipped.
+  - opt-in(54372): 532 passed.
+  - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
+  - E2E 기본: 121 passed. `role-review-polling`: 10 passed.
+  - 측정 DB 54373은 유지한다.

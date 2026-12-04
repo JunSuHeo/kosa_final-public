@@ -399,7 +399,9 @@ def test_removal_rules_treat_the_implementation_pack_as_given_evidence():
     from app.api_spec_schema import ApiSpec, validate_api_spec
     from app.planning import validate_evidence
     from test_api_spec_schema import SNAPSHOT, endpoint, spec
-    pack = {"evidence": [{"id": "impl-1", "path": "svc.py", "start_line": 1, "end_line": 1, "quote": "def order(): pass"}]}
+    items = [{"id": "impl-1", "path": "svc.py", "sha256": "0" * 64, "start_line": 1, "end_line": 1, "quote": "def order(): pass"}]
+    pack = {"version": stage_evidence.IMPLEMENTATION_VERSION, "snapshot_id": "s", "retrieval": "keyword", "evidence": items,
+            "hash": api_spec_evidence.digest(items)}
     snapshot = stage_evidence.with_implementation({**SNAPSHOT, "implementation_evidence": pack}, CONSENT_SCOPE)
     good, unknown, mismatch = ({"evidence_id": "impl-1", "quote": "def order"}, {"evidence_id": "nope", "quote": "def"},
                                {"evidence_id": "impl-1", "quote": "invented"})
@@ -423,17 +425,20 @@ def test_only_the_implementation_stage_sends_the_pack(client, repos, monkeypatch
     original = worker.generate
 
     def generate(stage, context, job):
-        sent.append((stage, {item["id"] for item in (context.get("source_context") or {}).get("evidence", [])}))
+        # Everything the model receives, not only source_context (experience and semantic_review get the candidate).
+        sent.append((stage, json.dumps(context, ensure_ascii=False)))
         return original(stage, context, job)
     monkeypatch.setattr(worker, "generate", generate)
     pid, _, proposal = drafted(client, repos)
     pack = {item["id"] for item in proposal["candidate"]["implementation_evidence"]["evidence"]}
-    assert [stage for stage, ids in sent if ids & pack] == ["implementation"]
+    ids = lambda text: {name for name in pack if name in text}  # noqa: E731
+    assert {"experience", "semantic_review"} <= {stage for stage, _ in sent}
+    assert [stage for stage, text in sent if ids(text) or "implementation_evidence" in text] == ["implementation"]
     assert approve(client, pid, proposal).status_code == 200
     # Later jobs (a revise here) keep the stored pack but never send it.
     sent.clear()
     revised = job(client, pid, "revise", "문구 수정")["proposal"]["candidate"]
-    assert sent and not [stage for stage, ids in sent if ids & pack]
+    assert sent and not [stage for stage, text in sent if ids(text) or "implementation_evidence" in text]
     assert {item["id"] for item in revised["implementation_evidence"]["evidence"]} == pack
 
 
@@ -490,11 +495,13 @@ def test_review_results_are_stored_without_pack_quotes_and_mask_copies(client, r
     def agent(role, report):
         output, usage = original(role, report)
         if role == "qa":
-            item = report["evidence_pack"]["evidence"][-1]
+            item, other = report["evidence_pack"]["evidence"][-1], report["evidence_pack"]["evidence"][0]
             quote = item["quote"][:200]
+            line = next(text.strip() for text in other["quote"].splitlines() if len(text.strip()) >= 8)
             output["findings"][0].update(evidence=[{"target_id": item["id"], "quote": quote}],
-                                         rationale=f"발췌 {quote} 때문입니다.")
-            output["summary"] = quote
+                                         rationale=f"발췌 {'  '.join(quote.split())} 때문입니다.")
+            # An excerpt nobody cited, copied with other spacing, and a short fragment (kept: under 8 characters).
+            output["summary"] = f"{'   '.join(line.split())} / def a"
         return output, usage
     monkeypatch.setattr(role_reviews, "run_agent", agent)
     report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
@@ -508,7 +515,7 @@ def test_review_results_are_stored_without_pack_quotes_and_mask_copies(client, r
     assert item["quote"][:200] not in json.dumps(stored, ensure_ascii=False)
     assert stored["findings"][0]["evidence"] == [
         {"target_id": item["id"], **{k: item[k] for k in ("path", "start_line", "end_line")}}]
-    assert stored["summary"] == MASK and MASK in stored["findings"][0]["rationale"]
+    assert stored["summary"] == f"{MASK} / def a" and stored["findings"][0]["rationale"] == f"발췌 {MASK} 때문입니다."
 
 
 def test_a_damaged_pack_fails_once_and_retry_starts_a_new_review(client, repos, monkeypatch, stage_on):
@@ -531,6 +538,11 @@ def test_a_damaged_pack_fails_once_and_retry_starts_a_new_review(client, repos, 
         old = c.execute("SELECT target_key, evidence_pack FROM studio_reviews WHERE id=%s", (report["id"],)).fetchone()
     assert old == {"target_key": f"revision:1:replaced:{report['id']}", "evidence_pack": [1, 2]}
     assert client.get(f"/api/projects/{pid}/reviews?version=1").json()["id"] == retried.json()["id"]
+    # Sending the replaced review's ID again returns the current review: no second replacement.
+    again = client.post(f"/api/projects/{pid}/reviews/{report['id']}/retry", json={"role": "qa"})
+    assert again.status_code == 200 and again.json()["id"] == retried.json()["id"]
+    with connect() as c:
+        assert c.execute("SELECT count(*) AS n FROM studio_reviews WHERE project_id=%s", (pid,)).fetchone()["n"] == 2
 
 
 def test_a_cited_id_outside_the_plan_and_pack_shows_no_quote(client, repos, monkeypatch, stage_on):
@@ -618,5 +630,74 @@ def test_api_spec_view_masks_quotes_copied_into_free_text(client, repos, monkeyp
     monkeypatch.setattr(api_specs, "generate_api_spec", generate)
     api_specs.process_api_spec(pid, 1)
     assert rows(pid)[0]["status"] == "completed", rows(pid)[0]["error"]
+    quote = confirmed(pid)["source_context"]["evidence"][-1]["quote"]
+    with connect() as c:  # a reason quoting an excerpt line with other spacing
+        c.execute("UPDATE studio_api_specs SET result=jsonb_set(result, '{verification,reason}', to_jsonb(%s::text)) "
+                  "WHERE project_id=%s", ("참고: " + "  ".join(quote.splitlines()[0].split()), pid))
     value = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev")).json()
-    assert value["result"]["spec"]["summary"] == "근거: " + MASK
+    assert value["result"]["spec"]["summary"].rstrip() == "근거: " + MASK  # a trailing newline of the copy may stay
+    assert value["result"]["verification"]["reason"] == "참고: " + MASK
+
+
+
+# ---- re-review findings (gpt-reviewer on dd560f1) ----
+
+def test_no_pack_decision_is_stored_before_the_first_implementation_call(client, repos, monkeypatch, stage_on):
+    monkeypatch.setattr(settings(), "implementation_evidence_pack", False)
+    routes_fixture(repos)
+    pid, _, _, _ = setup_business(client, repos)
+    process(bundle(client, pid)["job"]["id"])
+    original = worker.generate
+
+    def interrupted(stage, context, job):
+        if stage == "implementation":
+            raise RuntimeError("구현 호출 중 중단")
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", interrupted)
+    created = client.post(f"/api/projects/{pid}/jobs", json={"id": str(uuid4()), "base_version": 0, "kind": "generate",
+                                                             "request": "정리한 업무로 기획해 주세요", "base_proposal_id": None})
+    jid = created.json()["id"]
+    process(jid)
+    with connect() as c:
+        row = c.execute("SELECT status, partial FROM studio_jobs WHERE id=%s", (jid,)).fetchone()
+    assert row["status"] == "failed" and row["partial"]["implementation_evidence"] is None
+    monkeypatch.setattr(worker, "generate", original)
+    monkeypatch.setattr(settings(), "implementation_evidence_pack", True)
+    monkeypatch.setattr(stage_evidence, "implementation_pack", lambda *args: pytest.fail("decided: no pack"))
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (jid,))
+    process(jid)
+    result = bundle(client, pid)
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert "implementation_evidence" not in result["proposal"]["candidate"]
+
+
+def test_a_stored_json_null_review_pack_is_damaged(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
+    with connect() as c:
+        c.execute("UPDATE studio_reviews SET evidence_pack='null'::jsonb WHERE id=%s", (report["id"],))
+    monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("a stored value is never rebuilt"))
+    monkeypatch.setattr(role_reviews, "run_agent", lambda *args: pytest.fail("must not review"))
+    role_reviews.process_review(report["id"])
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    assert view["status"] == "failed" and {agent["error"] for agent in view["agents"]} == {role_reviews.PACK_MISMATCH}
+
+
+def test_a_damaged_implementation_pack_is_never_merged(client, repos, monkeypatch, stage_on):
+    pid, source, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    client.put(f"/api/sources/{source}/assignments/dev")
+    with connect() as c:  # moved or restored data
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_revisions SET snapshot=jsonb_set(snapshot, '{implementation_evidence}', '[1]') "
+                  "WHERE project_id=%s AND version=1", (pid,))
+    # Starting a review is refused with the fixed message.
+    started = client.post(f"/api/projects/{pid}/reviews", json={"version": 1})
+    assert started.status_code == 422 and started.json()["detail"] == stage_evidence.DAMAGED
+    # The worker stores a failed job with it; the API spec fails with it instead of retrying forever.
+    result = job(client, pid, "revise", "문구 수정")
+    assert result["job"]["status"] == "failed" and result["job"]["error"] == stage_evidence.DAMAGED
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0]["status"] == "failed" and rows(pid)[0]["error"] == stage_evidence.DAMAGED

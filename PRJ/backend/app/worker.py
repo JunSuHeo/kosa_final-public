@@ -123,7 +123,7 @@ def _process(job_id):
     basis = revision.get("source_context")
     partial, usage = job["partial"], job["usage"]
     # The implementation pack of the base snapshot, or one this job already stored; never rebuilt or changed.
-    pack = revision.get("implementation_evidence") or partial.get("implementation_evidence")
+    pack = stage_evidence.implementation(revision) or partial.get("implementation_evidence")
     if basis:
         context["snapshot"] = {k: v for k, v in revision.items()
                                if k not in {"source_context", "design_profile", "implementation_evidence"}}
@@ -196,8 +196,13 @@ def _process(job_id):
             if stage == "implementation":
                 # Decided before the stage's model call: a checkpointed result the model wrote without a pack never
                 # gains one.
-                if pack is None and stage not in partial and stage_evidence.enabled(project["code_consent_scope"]):
-                    pack = implementation_pack(project, partial, basis)
+                if pack is None and "implementation_evidence" not in partial and stage not in partial:
+                    # Stored either way (None: no pack) before the first implementation call, so a restart with
+                    # another flag value cannot change what this stage's model sees.
+                    if stage_evidence.enabled(project["code_consent_scope"]):
+                        pack = implementation_pack(project, partial, basis)
+                    else:
+                        partial["implementation_evidence"] = None
                     if not persist(job_id, partial=partial):
                         return
                 if pack and stage_evidence.allowed(project["code_consent_scope"]):

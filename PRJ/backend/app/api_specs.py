@@ -8,8 +8,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from . import api_spec_evidence, stage_evidence
-from .api_spec_schema import (MASK_MIN_QUOTE, REMOVAL_REASONS, ApiSpec, ApiSpecError, _mask, final_decision,
-                              validate_api_spec)
+from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
@@ -223,9 +222,9 @@ def _process(project_id, version, lock):
             return
         project = c.execute("SELECT code_snapshot_id, code_consent_scope FROM studio_projects WHERE id=%s",
                             (project_id,)).fetchone()
-        snapshot = stage_evidence.with_implementation(c.execute(
+        snapshot = c.execute(
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (project_id, version)
-        ).fetchone()["snapshot"], project["code_consent_scope"])
+        ).fetchone()["snapshot"]
         attempts = row["attempts"]
         if attempts and attempts[-1]["status"] == "running":
             attempts[-1].update(status="interrupted", error="worker 재시작. 공급자 응답 기록 없음.", finished_at=_now())
@@ -240,6 +239,7 @@ def _process(project_id, version, lock):
     usage, result, error = None, None, None
     attempt = _attempt(attempts)
     try:
+        snapshot = stage_evidence.with_implementation(snapshot, project["code_consent_scope"])
         _check_pins(row, project, snapshot)
         with connect() as c:
             code = c.execute(
@@ -279,6 +279,8 @@ def _process(project_id, version, lock):
             usage = _storable_usage(exc.usage) if exc.usage is not None else usage
         elif isinstance(exc, (ApiSpecError, ValidationError)):
             error = FORMAT_ERROR
+        elif isinstance(exc, stage_evidence.DamagedPack):
+            error = str(exc)
         else:
             error = UNEXPECTED_ERROR
     status = "completed" if result is not None else "failed"
@@ -338,9 +340,11 @@ def _public_result(result, source_context, pack=None, code=None):
         source_context = api_spec_evidence.merge(source_context, pack)
     located = {item["id"]: item for item in (source_context or {}).get("evidence", [])}
     public = copy.deepcopy(result)
-    # Quotes the model copied into free text are masked like removed evidence (excerpt text stays out of this view).
-    _mask(public["spec"], {cited["quote"] for endpoint in public["spec"]["endpoints"] for cited in endpoint["evidence"]
-                           if len(cited.get("quote", "").strip()) >= MASK_MIN_QUOTE})
+    # Excerpt text stays out of this view: cited quotes and the verified excerpts (whole or by line) copied into the
+    # free text of the spec or the verification reasons are masked, whitespace-insensitively (stage_evidence.mask).
+    stage_evidence.mask(public, [*(cited.get("quote") or "" for endpoint in public["spec"]["endpoints"]
+                                   for cited in endpoint["evidence"]),
+                                 *stage_evidence.excerpt_texts(located.values())])
     for endpoint in public["spec"]["endpoints"]:
         endpoint["evidence"] = [
             {key: located[cited["evidence_id"]][key] for key in ("path", "start_line", "end_line")}
@@ -377,7 +381,10 @@ def _revision_snapshot(c, project, version):
     if not revision:
         raise HTTPException(404, NOT_FOUND)
     # The implementation plan's pack counts as base evidence: its tasks cite those IDs.
-    return stage_evidence.with_implementation(revision["snapshot"], project.get("code_consent_scope"))
+    try:
+        return stage_evidence.with_implementation(revision["snapshot"], project.get("code_consent_scope"))
+    except stage_evidence.DamagedPack as exc:
+        raise HTTPException(409, str(exc))
 
 
 def read_api_spec(c, project, version):

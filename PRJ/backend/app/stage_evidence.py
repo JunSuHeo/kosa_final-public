@@ -4,14 +4,21 @@ The revision's source_context.evidence never changes. The implementation pack is
 snapshot as implementation_evidence; a role review pack is stored once on its studio_reviews row, next to the
 hashed snapshot. Both use api_spec_evidence.build (same retriever, limits, fallbacks) and its fixed-excerpt check."""
 
+import re
 from pydantic import ValidationError
 from . import api_spec_evidence
 from .api_spec_evidence import QUERY_CHARS, fixed, matches, merge
+from .api_spec_schema import MASK, MASK_MIN_QUOTE, STRUCTURAL
 from .config import settings
 from .schema import EvidencePack
 
 IMPLEMENTATION_VERSION = "implementation_pack.v1"
 REVIEW_VERSION = "review_pack.v1"
+DAMAGED = "구현 계획의 추가 코드 근거가 손상되어 사용할 수 없습니다. 관리자에게 문의해 주세요."
+
+
+class DamagedPack(RuntimeError):
+    """A stored implementation pack that is not a well-formed implementation_pack.v1 (never merged or sent)."""
 
 
 def allowed(scope):
@@ -27,9 +34,17 @@ def enabled(scope, review=False):
     return (s.review_evidence_pack if review else s.implementation_evidence_pack) and allowed(scope)
 
 
+def implementation(snapshot):
+    """The snapshot's implementation pack, checked for shape and version before any use; DamagedPack otherwise."""
+    pack = snapshot.get("implementation_evidence")
+    if pack is not None and not well_formed(pack, IMPLEMENTATION_VERSION):
+        raise DamagedPack(DAMAGED)
+    return pack
+
+
 def base(snapshot, scope):
     """The plan's base evidence followed by its implementation pack, when it has one and the scope covers it."""
-    return merge(snapshot["source_context"], snapshot.get("implementation_evidence") if allowed(scope) else None)
+    return merge(snapshot["source_context"], implementation(snapshot) if allowed(scope) else None)
 
 
 def with_implementation(snapshot, scope):
@@ -77,3 +92,34 @@ def usable(pack, source_context, code, version=REVIEW_VERSION):
     """The stored pack is well formed, belongs to the plan's code snapshot, is unchanged, and still matches the
     pinned code."""
     return well_formed(pack, version) and matches(pack, source_context) and fixed(pack, code)
+
+
+def excerpt_texts(items):
+    """What to mask of verified excerpts: each excerpt whole and each of its lines."""
+    for item in items:
+        yield item["quote"]
+        yield from item["quote"].splitlines()
+
+
+def mask(value, needles, skip=STRUCTURAL):
+    """Replace each needle in free text with MASK in place, ignoring differences in whitespace, longest first.
+
+    Needles shorter than MASK_MIN_QUOTE (after collapsing whitespace) stay, as for removed API spec evidence: they
+    would mask ordinary words."""
+    parts = sorted({" ".join(n.split()) for n in needles if len(" ".join(n.split())) >= MASK_MIN_QUOTE},
+                   key=len, reverse=True)
+    if not parts:
+        return value
+    pattern = re.compile("|".join(r"\s+".join(map(re.escape, part.split(" "))) for part in parts))
+
+    def walk(item):
+        if isinstance(item, str):
+            return pattern.sub(MASK, item)
+        if isinstance(item, list):
+            item[:] = [walk(x) for x in item]
+        elif isinstance(item, dict):
+            for key in item:
+                if key not in skip:
+                    item[key] = walk(item[key])
+        return item
+    return walk(value)

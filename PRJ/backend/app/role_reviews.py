@@ -12,7 +12,6 @@ from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .schema import StrictModel
-from .api_spec_schema import MASK_MIN_QUOTE, _mask
 from . import stage_evidence
 
 
@@ -241,53 +240,61 @@ def read_report(c, report_id):
         "SELECT role,status,result,error,usage,attempts,updated_at FROM studio_review_agents WHERE review_id=%s ORDER BY role",
         (report_id,),
     ).fetchall()
-    plain, located = pack_locations(c, report_id, report["code_snapshot_id"])
+    plain, items = pack_locations(c, report_id, report["code_snapshot_id"])
+    located = locations(items)
     # As the API spec developer view: review pack citations carry locations, never quotes; only while the stored
     # pack still matches the plan and the pinned code snapshot. Results are stored that way already (conceal); this
     # also covers any cited ID the plan and its base excerpts do not have (a damaged pack, an older result).
     for agent in report["agents"]:
         if agent["result"]:
-            conceal(agent["result"], plain, located)
+            conceal(agent["result"], plain, items)
     report["evidence_locations"] = [{"evidence_id": key, **value} for key, value in located.items()]
     return report
 
 
-def conceal(result, plain, located):
-    """Citations of anything but the plan items and base excerpts (plain) keep no quote, only a location when known;
-    their quotes copied into the free text are masked like removed API spec evidence."""
-    needles = set()
+def locations(items):
+    return {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")} for item in items}
+
+
+def conceal(result, plain, items):
+    """Citations of anything but the plan items and base excerpts (plain) keep no quote, only a location in the
+    verified review pack excerpts (items) when there is one. Those quotes and the excerpts themselves (whole or by
+    line, also ones nobody cited) are masked in the free text (stage_evidence.mask)."""
+    located, needles = locations(items), list(stage_evidence.excerpt_texts(items))
     for finding in result.get("findings", []):
         kept = []
         for evidence in finding["evidence"]:
             if evidence["target_id"] in plain:
                 kept.append(evidence)
                 continue
-            if len((evidence.get("quote") or "").strip()) >= MASK_MIN_QUOTE:
-                needles.add(evidence["quote"])
+            needles.append(evidence.get("quote") or "")
             kept.append({"target_id": evidence["target_id"], **located.get(evidence["target_id"], {})})
         finding["evidence"] = kept
-    _mask(result, needles)
+    stage_evidence.mask(result, needles)
     return result
 
 
 def pack_locations(c, report_id, code_snapshot_id):
-    """IDs a result may quote (plan items and base excerpts under the project's consent scope) and the locations of
+    """IDs a result may quote (plan items and base excerpts under the project's consent scope) and the excerpts of
     the stored review pack, when it is still usable under that scope."""
     row = c.execute(
         "SELECT r.evidence_pack, r.snapshot, p.code_consent_scope FROM studio_reviews r "
         "JOIN studio_projects p ON p.id=r.project_id WHERE r.id=%s", (report_id,)
     ).fetchone()
-    plain = set(evidence_items(row["snapshot"], None, row["code_consent_scope"]))
+    try:
+        plain = set(evidence_items(row["snapshot"], None, row["code_consent_scope"]))
+    except stage_evidence.DamagedPack:
+        plain = set(evidence_items(row["snapshot"]))  # without the damaged implementation pack
     pack = row["evidence_pack"]
     if pack is None or not stage_evidence.allowed(row["code_consent_scope"]) or not code_snapshot_id:
-        return plain, {}
+        return plain, []
     code = c.execute(
         "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
         "FROM studio_code_snapshots WHERE id=%s", (code_snapshot_id,)
     ).fetchone()
     if not stage_evidence.usable(pack, row["snapshot"].get("source_context"), code):
-        return plain, {}
-    return plain, {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")} for item in pack["evidence"]}
+        return plain, []
+    return plain, pack["evidence"]
 
 
 def process_role(report, role):
@@ -317,13 +324,12 @@ def process_role(report, role):
         pack = report.get("evidence_pack")
         validate_evidence(output, evidence_items(report["snapshot"], pack, report.get("consent_scope")))
         # Stored without review pack quotes, so no reader (including an older API after a rollback) can show them.
-        located = {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")}
-                   for item in (pack or {}).get("evidence", [])}
-        result = conceal(output, set(evidence_items(report["snapshot"], None, report.get("consent_scope"))), located)
+        result = conceal(output, set(evidence_items(report["snapshot"], None, report.get("consent_scope"))),
+                         (pack or {}).get("evidence", []))
     except Exception as exc:
         error = (
             str(exc)
-            if isinstance(exc, (ModelError, ReviewError))
+            if isinstance(exc, (ModelError, ReviewError, stage_evidence.DamagedPack))
             else "역할 검토에 실패했습니다. 연결 또는 응답 형식을 확인하고 재시도해 주세요."
         )
         if isinstance(exc, ModelError) and exc.usage is not None:
@@ -351,13 +357,14 @@ def review_evidence(report):
         return None
     pack = report["evidence_pack"]
     with connect() as c:
-        if pack is None and (not stage_evidence.enabled(scope, review=True) or c.execute(
+        # has_pack: stored at all (SQL); a stored JSON null is damaged (usable fails below), not "no pack yet".
+        if not report["has_pack"] and (not stage_evidence.enabled(scope, review=True) or c.execute(
                 "SELECT 1 FROM studio_review_agents WHERE review_id=%s AND attempts <> '[]'::jsonb",
                 (report["id"],)).fetchone()):
             return None
         code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
                          (report["code_snapshot_id"],)).fetchone()
-    if pack is None:
+    if not report["has_pack"]:
         pack = stage_evidence.review_pack(connect, code, report["snapshot"], scope)
         with connect() as c:
             c.execute("UPDATE studio_reviews SET evidence_pack=%s WHERE id=%s AND evidence_pack IS NULL",
@@ -380,7 +387,8 @@ def process_review(report_id):
         try:
             with connect() as c:
                 report = c.execute(
-                    "SELECT * FROM studio_reviews WHERE id=%s AND status IN ('queued','running') FOR UPDATE",
+                    "SELECT *, evidence_pack IS NOT NULL AS has_pack FROM studio_reviews "
+                    "WHERE id=%s AND status IN ('queued','running') FOR UPDATE",
                     (report_id,),
                 ).fetchone()
                 if not report:
@@ -409,7 +417,7 @@ def process_review(report_id):
                 # A changed model setting fails every role (run_agent) before any pack is built or embedded.
                 pinned = (report["provider"], report["model"], report["ai_mode"]) == (s.llm_provider, s.model, s.ai_mode)
                 report["evidence_pack"] = review_evidence(report) if pinned else None
-            except ReviewError as exc:
+            except (ReviewError, stage_evidence.DamagedPack) as exc:
                 # The stored pack can never match again: fail the waiting roles instead of retrying forever.
                 with connect() as c:
                     c.execute(

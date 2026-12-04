@@ -14,7 +14,7 @@ from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
 from .review import review
-from . import question_feedback
+from . import question_feedback, stage_evidence
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
@@ -475,6 +475,10 @@ def create_review(c, p, key, snapshot, version, proposal_id):
     project_id = p["id"]
     require_project_source(c, p)
     require_code_consent(p)
+    try:
+        stage_evidence.implementation(snapshot)
+    except stage_evidence.DamagedPack as exc:
+        raise HTTPException(422, str(exc))
     s = settings()
     report_id = uuid4()
     c.execute(
@@ -515,6 +519,13 @@ def retry_role_review(
         ).fetchone()
         if not report:
             raise HTTPException(404, "검토 결과를 찾을 수 없습니다.")
+        if ":replaced:" in report["target_key"]:
+            # Already replaced (a repeated or concurrent retry): the target's current review, nothing new.
+            current = c.execute("SELECT id FROM studio_reviews WHERE project_id=%s AND target_key=%s",
+                                (project_id, report["target_key"].split(":replaced:")[0])).fetchone()
+            if not current:
+                raise HTTPException(404, "검토 결과를 찾을 수 없습니다.")
+            return read_report(c, current["id"])
         if report["status"] in ("queued", "running"):
             raise HTTPException(409, "진행 중인 역할 검토가 있습니다.")
         if c.execute("SELECT 1 FROM studio_review_agents WHERE review_id=%s AND role=%s AND status='failed' AND error=%s",
