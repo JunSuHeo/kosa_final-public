@@ -13,7 +13,7 @@ API 명세를 만들 때 확인본의 기본 근거(`source_context.evidence`, �
 - `migrations/011_api_spec_evidence_pack.sql`: `studio_api_specs.evidence_pack`(jsonb) + 한 번 쓴 묶음 변경을 거부하는 트리거.
 - `api_specs.py`: 묶음을 생성 전에 한 번 저장(snapshot_id·hash 고정), 재시도는 저장된 묶음 재사용, hash 불일치는 실패. `generate_api_spec` 입력·`validate_api_spec`·`verify_routes`·`_public_result`가 기본 ∪ 묶음을 쓴다. 결과에 `retrieval` 추가. 프롬프트(`api_spec.v1`)는 바꾸지 않았다(묶음을 `source_context.evidence` 사본에 이어 붙임).
 - 프론트: `ApiSpecView`에 "추가 근거 검색 경로" 한 줄, `ApiSpecResult.retrieval` 타입. 코드 위치는 서버가 찾아 준 값을 그대로 그린다.
-- 설정·문서: `config.py`, `.env.example`, `rules/backend.md`·`frontend.md`·`infra.md`. `docs/spec`은 변경 없음(`check_contracts.py` 통과).
+- 설정·문서: `config.py`, `.env.example`, `rules/backend.md`·`frontend.md`·`infra.md`. `docs/spec/README.md`(`retrieval` 허용값·생략 조건, 동의 범위)와 `openapi.json`(게시·생성 요청의 `consent_scope`·`model`)을 갱신했다(`check_contracts.py` 통과).
 - 평가 하네스: `scripts/knowledge_retrieval/api_spec_pack_eval.py`(사전 점검 preflight, `--cases`), `api_spec_cases_realworld.json`(측정 사례), `api_spec_cases.json`(jpetstore, 무효 측정 기록).
 - 바꾸지 않음: `planning.py`·`source_review.py`(기획 단계 근거만 다룸), `source_knowledge.py`·`repositories.py`·`golden.json`·`evaluate.py`(PR2 소유, import만).
 
