@@ -240,14 +240,14 @@ def read_report(c, report_id):
         "SELECT role,status,result,error,usage,attempts,updated_at FROM studio_review_agents WHERE review_id=%s ORDER BY role",
         (report_id,),
     ).fetchall()
-    plain, items = pack_locations(c, report_id, report["code_snapshot_id"])
+    plain, items, ids = pack_locations(c, report_id, report["code_snapshot_id"])
     located = locations(items)
     # As the API spec developer view: review pack citations carry locations, never quotes; only while the stored
     # pack still matches the plan and the pinned code snapshot. Results are stored that way already (conceal); this
     # also covers any cited ID the plan and its base excerpts do not have (a damaged pack, an older result).
     for agent in report["agents"]:
         if agent["result"]:
-            conceal(agent["result"], plain, items)
+            conceal(agent["result"], plain, items, ids)
     report["evidence_locations"] = [{"evidence_id": key, **value} for key, value in located.items()]
     return report
 
@@ -256,27 +256,29 @@ def locations(items):
     return {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")} for item in items}
 
 
-def conceal(result, plain, items):
-    """Citations of anything but the plan items and base excerpts (plain) keep no quote, only a location in the
-    verified review pack excerpts (items) when there is one. Those quotes and the excerpts themselves (whole or by
-    line, also ones nobody cited) are masked in the free text (stage_evidence.mask)."""
+def conceal(result, plain, items, pack_ids=()):
+    """Citations of anything but the plan items and base excerpts (plain), and of any review pack ID (pack_ids, which
+    win over a plan item with the same ID), keep no quote, only a location in the verified review pack excerpts
+    (items) when there is one. Those quotes and the excerpts themselves (whole or by line, also ones nobody cited)
+    are masked in the free-text fields (stage_evidence.mask)."""
     located, needles = locations(items), list(stage_evidence.excerpt_texts(items))
+    pack_ids = set(pack_ids) | set(located)
     for finding in result.get("findings", []):
         kept = []
         for evidence in finding["evidence"]:
-            if evidence["target_id"] in plain:
+            if evidence["target_id"] in plain and evidence["target_id"] not in pack_ids:
                 kept.append(evidence)
                 continue
             needles.append(evidence.get("quote") or "")
             kept.append({"target_id": evidence["target_id"], **located.get(evidence["target_id"], {})})
         finding["evidence"] = kept
-    stage_evidence.mask(result, needles)
+    stage_evidence.mask(result, needles, stage_evidence.REVIEW_TEXT)
     return result
 
 
 def pack_locations(c, report_id, code_snapshot_id):
-    """IDs a result may quote (plan items and base excerpts under the project's consent scope) and the excerpts of
-    the stored review pack, when it is still usable under that scope."""
+    """IDs a result may quote (plan items and base excerpts under the project's consent scope), the excerpts of the
+    stored review pack when it is still usable under that scope, and the stored pack's IDs when it is well formed."""
     row = c.execute(
         "SELECT r.evidence_pack, r.snapshot, p.code_consent_scope FROM studio_reviews r "
         "JOIN studio_projects p ON p.id=r.project_id WHERE r.id=%s", (report_id,)
@@ -284,17 +286,19 @@ def pack_locations(c, report_id, code_snapshot_id):
     try:
         plain = set(evidence_items(row["snapshot"], None, row["code_consent_scope"]))
     except stage_evidence.DamagedPack:
-        plain = set(evidence_items(row["snapshot"]))  # without the damaged implementation pack
+        # Without the damaged implementation pack.
+        plain = set(evidence_items({k: v for k, v in row["snapshot"].items() if k != "implementation_evidence"}))
     pack = row["evidence_pack"]
+    ids = {item["id"] for item in pack["evidence"]} if stage_evidence.well_formed(pack, stage_evidence.REVIEW_VERSION) else set()
     if pack is None or not stage_evidence.allowed(row["code_consent_scope"]) or not code_snapshot_id:
-        return plain, []
+        return plain, [], ids
     code = c.execute(
         "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
         "FROM studio_code_snapshots WHERE id=%s", (code_snapshot_id,)
     ).fetchone()
     if not stage_evidence.usable(pack, row["snapshot"].get("source_context"), code):
-        return plain, []
-    return plain, pack["evidence"]
+        return plain, [], ids
+    return plain, pack["evidence"], ids
 
 
 def process_role(report, role):
@@ -324,8 +328,9 @@ def process_role(report, role):
         pack = report.get("evidence_pack")
         validate_evidence(output, evidence_items(report["snapshot"], pack, report.get("consent_scope")))
         # Stored without review pack quotes, so no reader (including an older API after a rollback) can show them.
-        result = conceal(output, set(evidence_items(report["snapshot"], None, report.get("consent_scope"))),
-                         (pack or {}).get("evidence", []))
+        items = (pack or {}).get("evidence", [])
+        result = conceal(output, set(evidence_items(report["snapshot"], None, report.get("consent_scope"))), items,
+                         {item["id"] for item in items})
     except Exception as exc:
         error = (
             str(exc)
@@ -357,15 +362,17 @@ def review_evidence(report):
         return None
     pack = report["evidence_pack"]
     with connect() as c:
+        code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
+                         (report["code_snapshot_id"],)).fetchone()
+        # The implementation pack the reviewers receive, checked against the pinned code first (DamagedPack).
+        stage_evidence.implementation(report["snapshot"], code)
         # has_pack: stored at all (SQL); a stored JSON null is damaged (usable fails below), not "no pack yet".
         if not report["has_pack"] and (not stage_evidence.enabled(scope, review=True) or c.execute(
                 "SELECT 1 FROM studio_review_agents WHERE review_id=%s AND attempts <> '[]'::jsonb",
                 (report["id"],)).fetchone()):
             return None
-        code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
-                         (report["code_snapshot_id"],)).fetchone()
     if not report["has_pack"]:
-        pack = stage_evidence.review_pack(connect, code, report["snapshot"], scope)
+        pack = stage_evidence.review_pack(connect, code, report["snapshot"], scope, set(evidence_items(report["snapshot"])))
         with connect() as c:
             c.execute("UPDATE studio_reviews SET evidence_pack=%s WHERE id=%s AND evidence_pack IS NULL",
                       (Jsonb(pack), report["id"]))

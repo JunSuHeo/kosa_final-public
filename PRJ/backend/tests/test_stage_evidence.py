@@ -402,7 +402,8 @@ def test_removal_rules_treat_the_implementation_pack_as_given_evidence():
     items = [{"id": "impl-1", "path": "svc.py", "sha256": "0" * 64, "start_line": 1, "end_line": 1, "quote": "def order(): pass"}]
     pack = {"version": stage_evidence.IMPLEMENTATION_VERSION, "snapshot_id": "s", "retrieval": "keyword", "evidence": items,
             "hash": api_spec_evidence.digest(items)}
-    snapshot = stage_evidence.with_implementation({**SNAPSHOT, "implementation_evidence": pack}, CONSENT_SCOPE)
+    snapshot = stage_evidence.with_implementation({**SNAPSHOT, "source_context": {**SNAPSHOT["source_context"], "snapshot_id": "s"},
+                                                  "implementation_evidence": pack}, CONSENT_SCOPE)
     good, unknown, mismatch = ({"evidence_id": "impl-1", "quote": "def order"}, {"evidence_id": "nope", "quote": "def"},
                                {"evidence_id": "impl-1", "quote": "invented"})
     value = ApiSpec.model_validate(spec("none", endpoint(evidence=[good, unknown, mismatch]))).model_dump()
@@ -701,3 +702,134 @@ def test_a_damaged_implementation_pack_is_never_merged(client, repos, monkeypatc
     assert result["job"]["status"] == "failed" and result["job"]["error"] == stage_evidence.DAMAGED
     api_specs.process_api_spec(pid, 1)
     assert rows(pid)[0]["status"] == "failed" and rows(pid)[0]["error"] == stage_evidence.DAMAGED
+
+
+
+# ---- third review (gpt-reviewer on b9d5a09) ----
+
+def test_a_foreign_or_altered_implementation_pack_never_reaches_a_model(client, repos, monkeypatch, stage_on):
+    pid, source, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    client.put(f"/api/sources/{source}/assignments/dev")
+    pack = confirmed(pid)["implementation_evidence"]
+    altered = copy.deepcopy(pack["evidence"])
+    altered[0]["quote"] = "def altered():\n    return 'not in the pinned code'"
+    # Well formed, same snapshot ID and a matching hash: only the pinned code shows it is not that code.
+    stored = {**pack, "evidence": altered, "hash": api_spec_evidence.digest(altered)}
+    with connect() as c:
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_revisions SET snapshot=jsonb_set(snapshot, '{implementation_evidence}', %s) "
+                  "WHERE project_id=%s AND version=1", (Jsonb(stored), pid))
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: pytest.fail("must not reach the model"))
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0]["status"] == "failed" and rows(pid)[0]["error"] == stage_evidence.DAMAGED
+    report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
+    monkeypatch.setattr(role_reviews, "run_agent", lambda *args: pytest.fail("must not reach the model"))
+    role_reviews.process_review(report["id"])
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    assert {agent["error"] for agent in view["agents"]} == {stage_evidence.DAMAGED}
+    original = worker.generate
+
+    def generate(stage, context, job):
+        assert stage != "implementation", "must not reach the implementation model"
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", generate)
+    result = job(client, pid, "generate")
+    assert result["job"]["status"] == "failed" and result["job"]["error"] == stage_evidence.DAMAGED
+    # A pack of another code snapshot is refused before anything starts.
+    foreign = {**pack, "snapshot_id": "00000000-0000-0000-0000-000000000000"}
+    with connect() as c:
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_revisions SET snapshot=jsonb_set(snapshot, '{implementation_evidence}', %s) "
+                  "WHERE project_id=%s AND version=1", (Jsonb(foreign), pid))
+        c.execute("DELETE FROM studio_review_agents WHERE review_id=%s", (report["id"],))
+        c.execute("DELETE FROM studio_reviews WHERE id=%s", (report["id"],))
+    started = client.post(f"/api/projects/{pid}/reviews", json={"version": 1})
+    assert started.status_code == 422 and started.json()["detail"] == stage_evidence.DAMAGED
+
+
+@pytest.mark.parametrize("value", [{}, [], False, 0, ""])
+def test_a_falsy_implementation_pack_is_damaged(client, repos, monkeypatch, stage_on, value):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    with connect() as c:
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_revisions SET snapshot=jsonb_set(snapshot, '{implementation_evidence}', %s) "
+                  "WHERE project_id=%s AND version=1", (Jsonb(value), pid))
+    started = client.post(f"/api/projects/{pid}/reviews", json={"version": 1})
+    assert started.status_code == 422 and started.json()["detail"] == stage_evidence.DAMAGED
+    with pytest.raises(stage_evidence.DamagedPack):
+        stage_evidence.with_implementation(confirmed(pid), V1)
+
+
+def test_pack_excerpts_copied_into_the_plan_are_masked_for_later_models(client, repos, monkeypatch, stage_on):
+    sent = {}
+    original = worker.generate
+    copied = {}
+
+    def generate(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "implementation":
+            pack = job["partial"]["implementation_evidence"]["evidence"]
+            line = next(text.strip() for text in pack[-1]["quote"].splitlines() if len(text.strip()) >= 8)
+            copied["line"] = line
+            result["current_behavior"] = f"현재 {line} 로 처리한다."
+            result["tasks"][0]["implementation"] = f"{line} 를 고친다."
+        else:
+            sent[stage] = json.dumps(context, ensure_ascii=False)
+        return result, usage
+    monkeypatch.setattr(worker, "generate", generate)
+    pid, _, proposal = drafted(client, repos)
+    # The stored draft keeps what the implementation model wrote.
+    assert copied["line"] in proposal["candidate"]["implementation"]["current_behavior"]
+    for stage in ("experience", "semantic_review"):
+        assert copied["line"] not in sent[stage] and MASK in sent[stage], stage
+
+
+def test_a_review_pack_id_wins_over_a_plan_item_with_the_same_id(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    row, _ = reviewed(client, pid, monkeypatch, cite=False)
+    item = row["evidence_pack"]["evidence"][-1]
+    with connect() as c:  # a plan item that happens to carry the pack excerpt's ID
+        snapshot = c.execute("SELECT snapshot FROM studio_reviews WHERE id=%s", (row["id"],)).fetchone()["snapshot"]
+        snapshot["requirements"][0]["id"] = item["id"]
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_reviews SET snapshot=%s WHERE id=%s", (Jsonb(snapshot), row["id"]))
+        result = c.execute("SELECT result FROM studio_review_agents WHERE review_id=%s AND role='qa'",
+                           (row["id"],)).fetchone()["result"]
+        result["findings"][0]["evidence"] = [{"target_id": item["id"], "quote": item["quote"][:200]}]
+        c.execute("UPDATE studio_review_agents SET result=%s WHERE review_id=%s AND role='qa'", (Jsonb(result), row["id"]))
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    qa = next(agent for agent in view["agents"] if agent["role"] == "qa")
+    assert qa["result"]["findings"][0]["evidence"] == [
+        {"target_id": item["id"], **{k: item[k] for k in ("path", "start_line", "end_line")}}]
+    # A new pack never takes an ID a plan item already has.
+    built = {"version": stage_evidence.REVIEW_VERSION, "snapshot_id": "s", "retrieval": "keyword",
+             "evidence": [{"id": "taken"}, {"id": "free"}], "hash": "x"}
+    monkeypatch.setattr(stage_evidence, "_build", lambda *args: built)
+    pack = stage_evidence.review_pack(None, None, confirmed(pid), CONSENT_SCOPE, {"taken"})
+    assert pack["evidence"] == [{"id": "free"}] and pack["hash"] == api_spec_evidence.digest([{"id": "free"}])
+
+
+def test_masking_changes_free_text_fields_only():
+    review = {"summary": "see suggestion", "reviewed_checks": ["a"],
+              "findings": [{"severity": "suggestion", "title": "suggestion", "rationale": "x", "recommendation": "y",
+                            "acceptance": ["suggestion"], "evidence": [{"target_id": "suggestion", "quote": "suggestion"}]}]}
+    role_reviews.conceal(review, set(), [])  # an unknown ID: its quote is dropped and masked in the free text
+    finding = review["findings"][0]
+    assert finding["severity"] == "suggestion" and finding["evidence"] == [{"target_id": "suggestion"}]
+    assert (review["summary"], finding["title"], finding["acceptance"]) == (f"see {MASK}", MASK, [MASK])
+    endpoint = {"id": "api-1", "action": "reuse", "method": "GET", "path": "/items", "current": None,
+                "title": "unconfirmed", "description": "unconfirmed", "change_summary": "", "feature_ids": ["f"],
+                "auth": "x", "request_fields": [], "responses": [{"status": 200, "description": "unconfirmed", "fields": []}],
+                "evidence": [{"evidence_id": "code-1", "quote": "unconfirmed"}]}
+    result = {"spec": {"summary": "unconfirmed", "decision": "none", "decision_reason": "r", "endpoints": [endpoint],
+                       "assumptions": [], "open_questions": []},
+              "verification": {"version": "v", "decision": "none", "reason": "all unconfirmed",
+                               "endpoints": {"api-1": {"status": "unconfirmed", "reason": "unconfirmed"}}}}
+    public = api_specs._public_result(result, {"evidence": [{"id": "code-1", "path": "a.py", "start_line": 1,
+                                                              "end_line": 1, "quote": "unconfirmed"}]})
+    assert public["verification"]["endpoints"]["api-1"] == {"status": "unconfirmed", "reason": "unconfirmed"}
+    assert public["verification"]["reason"] == f"all {MASK}" and public["spec"]["summary"] == MASK
+    assert public["spec"]["endpoints"][0]["responses"][0] == {"status": 200, "description": MASK, "fields": []}

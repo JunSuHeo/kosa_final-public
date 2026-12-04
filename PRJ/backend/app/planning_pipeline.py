@@ -5,6 +5,7 @@ import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
 from .planning import digest, validate_evidence
+from . import stage_evidence
 
 
 def messages_for(job):
@@ -122,8 +123,8 @@ def prepare(job, context, persist, generate):
 
 def model_candidate(candidate):
     """The candidate as model input: the stored one keeps its implementation pack, which only the implementation stage
-    may send (consent scope)."""
-    return {k: v for k, v in candidate.items() if k != "implementation_evidence"}
+    may send (consent scope); excerpts of it copied into the plan's free text are masked too."""
+    return stage_evidence.without_pack(candidate)
 
 
 def enrich(candidate, context, job, persist, generate, key="experience"):

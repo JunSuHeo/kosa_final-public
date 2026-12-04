@@ -245,6 +245,7 @@ def _process(project_id, version, lock):
             code = c.execute(
                 "SELECT id, analysis FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
             ).fetchone()
+        stage_evidence.implementation(snapshot, code)  # its excerpts against the pinned code before the model sees them
         pack, retrieval = row["evidence_pack"], None
         if project["code_consent_scope"] not in API_SPEC_SCOPES:
             # Consented before API spec excerpts were in scope: base evidence only, even with a stored pack.
@@ -341,10 +342,12 @@ def _public_result(result, source_context, pack=None, code=None):
     located = {item["id"]: item for item in (source_context or {}).get("evidence", [])}
     public = copy.deepcopy(result)
     # Excerpt text stays out of this view: cited quotes and the verified excerpts (whole or by line) copied into the
-    # free text of the spec or the verification reasons are masked, whitespace-insensitively (stage_evidence.mask).
-    stage_evidence.mask(public, [*(cited.get("quote") or "" for endpoint in public["spec"]["endpoints"]
-                                   for cited in endpoint["evidence"]),
-                                 *stage_evidence.excerpt_texts(located.values())])
+    # spec's free-text fields or the verification reason are masked, whitespace-insensitively (stage_evidence.mask).
+    needles = [*(cited.get("quote") or "" for endpoint in public["spec"]["endpoints"] for cited in endpoint["evidence"]),
+               *stage_evidence.excerpt_texts(located.values())]
+    stage_evidence.mask(public["spec"], needles, stage_evidence.SPEC_TEXT)
+    if isinstance(public["verification"].get("reason"), str):
+        public["verification"]["reason"] = stage_evidence.mask(public["verification"]["reason"], needles, ())
     for endpoint in public["spec"]["endpoints"]:
         endpoint["evidence"] = [
             {key: located[cited["evidence_id"]][key] for key in ("path", "start_line", "end_line")}

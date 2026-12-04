@@ -125,8 +125,8 @@ def _process(job_id):
     # The implementation pack of the base snapshot, or one this job already stored; never rebuilt or changed.
     pack = stage_evidence.implementation(revision) or partial.get("implementation_evidence")
     if basis:
-        context["snapshot"] = {k: v for k, v in revision.items()
-                               if k not in {"source_context", "design_profile", "implementation_evidence"}}
+        context["snapshot"] = stage_evidence.without_pack(
+            {k: v for k, v in revision.items() if k not in {"source_context", "design_profile"}}, pack)
         # Base evidence only: the consent covers the implementation pack for the implementation stage alone.
         context["source_context"] = basis
     enhanced = partial.get("pipeline_version") == "planning.v1"
@@ -206,6 +206,9 @@ def _process(job_id):
                     if not persist(job_id, partial=partial):
                         return
                 if pack and stage_evidence.allowed(project["code_consent_scope"]):
+                    # Checked against the pinned code right before it reaches the model (DamagedPack otherwise).
+                    stage_evidence.implementation({"source_context": basis, "implementation_evidence": pack},
+                                                  code_snapshot(project))
                     stage_context = {**context, "source_context": stage_evidence.merge(basis, pack)}
             if enhanced:
                 result = pipeline.call(stage, {**stage_context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, generate)
@@ -246,7 +249,7 @@ def _process(job_id):
             return
         issues += semantic["issues"]
     if any(i["severity"] == "blocking" for i in issues):
-        repair_context = {**context, "snapshot": {k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning", "implementation_evidence"}}, "issues": issues}
+        repair_context = {**context, "snapshot": stage_evidence.without_pack({k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, pack), "issues": issues}
         if enhanced:
             repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, generate, "repair_result")
             repaired = copy.deepcopy(repaired)
@@ -329,11 +332,15 @@ def _process(job_id):
         )
 
 
+def code_snapshot(project):
+    with connect() as c:
+        return c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
+                         (project["code_snapshot_id"],)).fetchone()
+
+
 def implementation_pack(project, partial, basis):
     """Build the implementation plan's pack from this job's features and flow and checkpoint it in partial."""
-    with connect() as c:
-        code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
-                         (project["code_snapshot_id"],)).fetchone()
+    code = code_snapshot(project)
     draft = {"requirements": partial["features"]["requirements"], "features": partial["features"]["features"],
              "flow": partial["flow"]}
     partial["implementation_evidence"] = stage_evidence.implementation_pack(connect, code, draft, basis)

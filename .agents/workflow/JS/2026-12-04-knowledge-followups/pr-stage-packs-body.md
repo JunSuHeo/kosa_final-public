@@ -93,12 +93,24 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
 - 변이 확인: 수정을 하나씩 되돌리면 해당 테스트가 실패했다(9건, JSON null은 판단 조건을 바꿔 확인).
 - 가림 정규식은 공백만 정규화하므로, 복사본 끝의 줄바꿈 같은 앞뒤 공백은 남을 수 있다(테스트에 명시).
 
-## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·리뷰·재리뷰 반영 후)
+## 3차 리뷰 반영 (gpt-reviewer, b9d5a09)
+
+| 지적 | 반영 | 회귀 테스트 (`test_stage_evidence.py`) |
+| --- | --- | --- |
+| P1 다른 snapshot·변조된 정상 형식 구현 묶음이 모델로 감 | `stage_evidence.implementation(snapshot, code)`: 형식·버전 외에 snapshot_id·hash를 항상 확인한다. 모델 전송 직전(worker 구현 단계, API 명세, 검토 처리)에는 각 발췌를 고정 코드와 대조(`fixed`)한다. 불일치면 `DamagedPack`. | `test_a_foreign_or_altered_implementation_pack_never_reaches_a_model`(변조 발췌: 명세·검토·생성 모두 모델 호출 전 실패, 다른 snapshot: 검토 시작 422) |
+| P1 구현 모델이 자유 텍스트에 복사한 묶음 발췌가 experience·semantic_review 입력에 남음 | `without_pack`: 묶음을 빼고 구현 계획 자유 텍스트(`IMPLEMENTATION_TEXT`)의 묶음 발췌(전체·줄)를 가린다. pipeline 후보, worker의 기획 context, repair 입력에 적용하며 저장본은 그대로 둔다. | `test_pack_excerpts_copied_into_the_plan_are_masked_for_later_models` |
+| P1 기획 항목 ID와 검토 묶음 ID가 같으면 원문 저장·반환 | 분류에서 검토 묶음 ID가 우선한다(저장·조회 모두 위치만). 새 검토 묶음은 기획 항목·기본 근거 ID와 겹치는 발췌를 빼고 hash를 다시 계산한다. | `test_a_review_pack_id_wins_over_a_plan_item_with_the_same_id` |
+| P2 `{}`·`[]`·`false` 손상값이 검증을 건너뜀 | `implementation`은 `None`만 "묶음 없음"으로 본다. `with_implementation`도 진위 판정 대신 이 검사를 거친다. | `test_a_falsy_implementation_pack_is_damaged`(5개 값) |
+| P2 가림이 status·severity 같은 열거값까지 바꿈 | `mask(value, needles, fields)`는 지정한 자유 텍스트 필드만 바꾼다. 검토는 `REVIEW_TEXT`, 명세는 `SPEC_TEXT`와 `verification.reason`만 대상이다. 항목별 `reason` 코드·`status`·`severity`·ID·경로는 바꾸지 않는다. | `test_masking_changes_free_text_fields_only` |
+
+- 변이 확인: 수정을 하나씩 되돌리면 해당 테스트가 실패했다.
+
+## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·리뷰 1~3차 반영 후)
 
 | 변경 범위 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 528 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 532 passed | 실제 Graphify·pgvector |
+| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 537 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 541 passed | 실제 Graphify·pgvector |
 | 계약 | `(cd PRJ/backend && APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py)` | 4 contracts, 4 examples 통과 | mock |
 | 평가 스크립트 | `uv run --frozen pytest ../scripts/tests -q` | 31 passed | 단위 |
 | 프런트엔드 | `(cd PRJ/frontend && npm run build)` | 통과 | 빌드 |

@@ -237,3 +237,16 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
   - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
   - E2E 기본: 121 passed. `role-review-polling`: 10 passed.
   - 측정 DB 54373은 유지한다.
+
+## gpt-reviewer 3차 리뷰 반영 (b9d5a09 대상, 2026-12-04)
+
+- 지적별 반영과 회귀 테스트는 [PR 본문의 3차 리뷰 반영 표](pr-stage-packs-body.md#3차-리뷰-반영-gpt-reviewer-b9d5a09)에 있다.
+- 결정:
+  - 고정 코드 대조(`fixed`)는 모델 전송 직전에만 한다. 조회·검토 시작은 형식·snapshot_id·hash까지만 확인한다(코드 분석 로드 비용 때문).
+  - 동의 밖 호출 입력의 가림은 구현 계획 자유 텍스트 필드에만 한다. 앞 단계(prd·기능·흐름·화면)는 묶음을 보기 전에 생성되므로 묶음 발췌가 들어갈 경로가 없다고 판단했다.
+- 검증:
+  - docker 표준: 537 passed, 4 skipped.
+  - opt-in(54372): 541 passed.
+  - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
+  - E2E 기본: 121 passed. `role-review-polling`: 10 passed.
+  - 측정 DB 54373은 유지한다.
