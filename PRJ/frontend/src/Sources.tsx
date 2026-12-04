@@ -230,6 +230,12 @@ export function Evidence({ evidence, selected }: { evidence: CodeEvidence[]; sel
 export const API_SPEC_SCOPE = "API 명세를 만들 때 같은 코드 기준에서 관련 발췌가 추가로 전송될 수 있습니다.";
 export const API_SPEC_SCOPE_MOCK = "API 명세를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다.";
 
+/** The API spec sentence for the scope a preview response reports; nothing for a scope this screen does not know. */
+export function scopeSentence(preview: { model: unknown; consent_scope?: string }) {
+  if (preview.consent_scope !== "plan+api_spec_pack.v1") return "";
+  return preview.model ? API_SPEC_SCOPE : API_SPEC_SCOPE_MOCK;
+}
+
 export function CodePreview({ preview, onConfirm, working }: {
   preview: SourcePreview;
   onConfirm: () => void;
@@ -246,8 +252,8 @@ export function CodePreview({ preview, onConfirm, working }: {
         <li key={reason}>{exclusionLabels[reason] || reason} {count}개</li>
       )}</ul>
       <p>{model
-        ? `아래 코드가 ${model.provider} / ${model.model}에 전송됩니다. 기획·검토 기록에 발췌가 보관되며 공급자 보관은 연결 정책을 따릅니다. ${API_SPEC_SCOPE}`
-        : `로컬 데모에서는 외부 AI 공급자에 코드를 전송하지 않습니다. 기획·검토 기록에 발췌가 보관됩니다. ${API_SPEC_SCOPE_MOCK}`}</p>
+        ? `아래 코드가 ${model.provider} / ${model.model}에 전송됩니다. 기획·검토 기록에 발췌가 보관되며 공급자 보관은 연결 정책을 따릅니다. ${scopeSentence(preview)}`
+        : `로컬 데모에서는 외부 AI 공급자에 코드를 전송하지 않습니다. 기획·검토 기록에 발췌가 보관됩니다. ${scopeSentence(preview)}`}</p>
       <Evidence evidence={context.evidence} />
       <button className="primary" disabled={working} onClick={onConfirm}>코드 범위 확인하고 기획 시작</button>
     </section>

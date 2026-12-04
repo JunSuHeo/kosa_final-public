@@ -486,3 +486,51 @@ def test_excerpts_are_normalized_once_per_pack(monkeypatch):
     assert calls == [1] and "web/OrderController.java" in [item["path"] for item in pack["evidence"]]
     normalized = api_spec_evidence.folded({"Web/Order.java": [(0, "List ORDERS", "x")]})
     assert api_spec_evidence.keyword_scores(normalized, "order list") == {("Web/Order.java", 0): 4 * 1 + 2}
+
+
+
+# ---- consent scope re-review ----
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_stored_pack_is_not_used_for_an_older_consent_scope(client, repos, monkeypatch, flag):
+    pid, _ = approved_with_routes(client, repos)
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (_ for _ in ()).throw(ModelError("일시 오류")))
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0]["evidence_pack"]
+    with connect() as c:
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_projects SET code_consent_scope=NULL WHERE id=%s", (pid,))
+        c.execute("UPDATE studio_api_specs SET status='queued' WHERE project_id=%s", (pid,))
+    monkeypatch.setattr(settings(), "api_spec_evidence_pack", flag)
+    seen = {}
+    monkeypatch.setattr(api_specs, "generate_api_spec",
+                        lambda row, snapshot: (seen.setdefault("context", snapshot["source_context"]),
+                                               api_specs.mock_api_spec(snapshot))[1:] + ({},))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "completed" and row["result"]["retrieval"] == "consent_scope"
+    assert seen["context"] == confirmed(pid)["source_context"]
+
+
+def publication_body(client, source, snapshot):
+    preview = client.post(f"/api/sources/{source}/snapshots/{snapshot}/publication-preview", json={}).json()
+    return preview, {"snapshot_id": snapshot, "fingerprint": preview["fingerprint"],
+                     "design_profile": preview["design_profile"], "consent_scope": preview["consent_scope"],
+                     "model": preview["model"]}
+
+
+def test_publish_requires_the_confirmed_scope_and_model(client, repos, monkeypatch):
+    from test_business_planning import setup_business
+    _, source, snapshot, _ = setup_business(client, repos)
+    url = f"/api/sources/{source}/publish"
+    preview, body = publication_body(client, source, snapshot["id"])
+    stale = {k: v for k, v in body.items() if k != "consent_scope"}  # a tab opened before the scope existed
+    assert client.post(url, json=stale).status_code == 409
+    assert client.post(url, json={**body, "consent_scope": "plan.v0"}).status_code == 409
+    monkeypatch.setattr(settings(), "ai_mode", "live")
+    preview, body = publication_body(client, source, snapshot["id"])
+    assert preview["model"]
+    shown = {**body, "model": {"provider": "old-provider", "model": "old-model"}}
+    assert client.post(url, json=shown).status_code == 409
+    assert client.post(url, json={**body, "model": None}).status_code == 409
+    assert client.post(url, json=body).status_code == 200

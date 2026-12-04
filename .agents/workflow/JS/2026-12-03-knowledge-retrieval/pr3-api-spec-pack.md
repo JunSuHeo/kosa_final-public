@@ -331,3 +331,15 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
 
 - realworld dry-run(유료 호출 없음, 격리 DB 유지)과 v2 측정 묶음 비교: 묶음 파일 겹침률 **1.000**(44/44, Jaccard 1.000), 기본 근거 1.000. 요약 [logs/q48-pack-overlap-2026-12-04.json](logs/q48-pack-overlap-2026-12-04.json). 하네스는 `build`를 직접 불러 동의 범위 분기는 이 비교에 포함되지 않는다.
 - 표준 465 passed·4 skipped, opt-in(+transfer) 123 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과, E2E(mock) 120 passed.
+
+## 동의 범위 재리뷰 반영 (2026-12-04)
+
+| 번호 | 수정 | 회귀 테스트 |
+| --- | --- | --- |
+| P1-1 | 이전 동의 범위(NULL) 프로젝트는 저장된 묶음이 있어도(플래그 off 포함) 기본 근거만 쓰고 `retrieval="consent_scope"`. 개발자 조회도 그 묶음 위치를 쓰지 않는다 | `test_stored_pack_is_not_used_for_an_older_consent_scope[True/False]` |
+| P1-2 | 게시 확인 화면의 공급자·모델·범위 문구를 제출할 미리보기(`confirmed ?? preview`)의 응답 값으로 표시한다(분석 파일·발췌 예시도 같은 미리보기). 문장은 응답의 `consent_scope`가 알려진 값일 때만 보인다(`scopeSentence`). 게시 요청은 `consent_scope`·`model`을, live 직접 생성은 `consent_scope`를 보내야 하며 현재 서버 값과 다르면(없음 포함) 409(`check_confirmed_scope`). 직접 생성의 모델은 fingerprint로 묶인다 | 백엔드 `test_publish_requires_the_confirmed_scope_and_model`(범위 없음·구 범위·구 모델·모델 없음 → 409, 일치 → 200), `test_live_code_consent_binds_preview_snapshot_and_model` 보강. E2E `source-planning.spec.ts`: 첫 게시 미리보기를 구 모델·범위 없는 응답으로 바꿔(오래된 탭) 구 문구가 보이고 API 명세 문장이 없음을 확인한 뒤, "준비" 후에는 구 문구가 사라지고 새 문장이 보이는지 확인 |
+| P2-3 | 011은 하나로 유지. migration은 이름으로 한 번만 적용되므로 이 브랜치의 이전 커밋으로 011을 적용한 로컬·검증 DB는 재생성 필요(`PRJ/README.md` 롤아웃 절차, PR 본문). 서비스 DB 적용 없음: 이 브랜치는 원격에 push된 적이 없고(`git branch -r --contains f63bf78` 결과 없음), `origin/main`의 migration은 010까지다. 서비스 DB에는 접속하지 않았다. 이 작업에서 011을 적용한 DB는 격리 테스트·opt-in(tmpfs, 매번 삭제)과 측정 DB `studio-apispec-pack-eval`뿐이며, 측정 DB는 재생성했다(동의 범위 열 2개 확인) | 재생성 DB에서 dry-run: v2 측정 묶음과 파일 겹침률 1.000(44/44), 기본 근거 96/96 |
+| P2-4 | 공통 열을 `format_type(atttypid, atttypmod)`로 비교(길이·정밀도·스케일 포함) | `test_transfer_into_a_target_with_a_later_column`에 `timestamptz(0)` 경우 추가(총 6개) |
+
+- 공개 계약: `docs/spec/openapi.json`에 `PublishInput.consent_scope`·`model`(`ConsentModel`), `ProjectInput.consent_scope`를 추가(기존 서식 유지, 해당 부분만), `docs/spec/README.md` 갱신.
+- 검증: 표준 469 passed·4 skipped, opt-in(+transfer·source_planning·business_planning) 143 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과, E2E(mock) 120 passed. 유료 호출 없음.

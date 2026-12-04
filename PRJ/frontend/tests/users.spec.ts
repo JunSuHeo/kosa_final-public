@@ -327,7 +327,7 @@ test("업무 권한을 위임받은 역할은 본인 게시 업무를 배정하�
   const snapshot = await (await request.post(`/api/sources/${source.id}/analyze`, {headers:ownerHeaders,data:{}})).json();
   await expect.poll(async () => (await (await request.get(`/api/sources/${source.id}/snapshots/${snapshot.id}`, {headers:ownerHeaders})).json()).status).toBe("ready");
   const preview = await (await request.post(`/api/sources/${source.id}/snapshots/${snapshot.id}/publication-preview`, {headers:ownerHeaders,data:{}})).json();
-  expect((await request.post(`/api/sources/${source.id}/publish`, {headers:ownerHeaders,data:{snapshot_id:snapshot.id,fingerprint:preview.fingerprint,design_profile:preview.design_profile}})).ok()).toBeTruthy();
+  expect((await request.post(`/api/sources/${source.id}/publish`, {headers:ownerHeaders,data:{snapshot_id:snapshot.id,fingerprint:preview.fingerprint,design_profile:preview.design_profile,consent_scope:preview.consent_scope,model:preview.model}})).ok()).toBeTruthy();
   const user = await context.newPage(); await login(user,"/","user1");
   await expect(user.getByRole("button",{name:"관리자 메뉴 열기"})).toHaveCount(0);
   await user.getByRole("button",{name:"업무 연결 설정",exact:true}).click();

@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, LoaderCircle, Settings2 } from "lucide-react";
 import { api } from "./api";
-import { SourcePicker, Evidence, API_SPEC_SCOPE, API_SPEC_SCOPE_MOCK } from "./Sources";
+import { SourcePicker, Evidence, scopeSentence } from "./Sources";
 import { Brand } from "./BusinessHome";
 import { WirePage } from "./Wireframes";
 import SourceAssignments from "./SourceAssignments";
 import type { DesignProfile, PublicationPreview, Source } from "./types";
+
+/** Consent text from one preview response: the one that will be submitted when it exists. */
+function publicationConsent(shown: PublicationPreview) {
+  return shown.model
+    ? `${shown.model.provider} / ${shown.model.model}에 관련 코드 발췌가 전송되며 기획 기록에 보관됩니다. 공급자의 처리는 연결 정책을 따릅니다. ${scopeSentence(shown)}`
+    : `로컬 AI 데모에서는 외부 모델로 코드를 전송하지 않습니다. ${scopeSentence(shown)}`;
+}
 
 export default function SourceSettings({
   accountMenu,
@@ -304,16 +311,15 @@ export default function SourceSettings({
                 설정을 고정합니다.
               </p>
               <p>
-                {preview.model
-                  ? `${preview.model.provider} / ${preview.model.model}에 관련 코드 발췌가 전송되며 기획 기록에 보관됩니다. 공급자의 처리는 연결 정책을 따릅니다. ${API_SPEC_SCOPE}`
-                  : `로컬 AI 데모에서는 외부 모델로 코드를 전송하지 않습니다. ${API_SPEC_SCOPE_MOCK}`}
+                {/* The values of the preview that will be submitted, never an earlier one. */}
+                {publicationConsent(confirmed ?? preview)}
               </p>
               <details>
                 <summary>
-                  사용 가능한 분석 파일 {preview.scope.length}개
+                  사용 가능한 분석 파일 {(confirmed ?? preview).scope.length}개
                 </summary>
                 <ul className="scope-files">
-                  {preview.scope.map((item) => (
+                  {(confirmed ?? preview).scope.map((item) => (
                     <li key={item.path}>
                       <code>{item.path}</code>
                     </li>
@@ -322,7 +328,7 @@ export default function SourceSettings({
               </details>
               <details>
                 <summary>현재 발췌 예시</summary>
-                <Evidence evidence={preview.context.evidence} />
+                <Evidence evidence={(confirmed ?? preview).context.evidence} />
               </details>
               <div className="publication-actions">
                 <button
@@ -351,6 +357,8 @@ export default function SourceSettings({
                           snapshot_id: snapshotId,
                           fingerprint: confirmed.fingerprint,
                           design_profile: confirmed.design_profile,
+                          consent_scope: confirmed.consent_scope,
+                          model: confirmed.model,
                         });
                         await refresh();
                         setNotice(

@@ -99,6 +99,7 @@ def test_transfer_blocks_running_api_spec(client, repos, target):
     ('ADD COLUMN later_note integer GENERATED ALWAYS AS (1) STORED', False),
     ('ADD COLUMN later_note integer GENERATED ALWAYS AS IDENTITY', False),
     ('ALTER COLUMN error TYPE varchar(10)', False),
+    ('ALTER COLUMN updated_at TYPE timestamptz(0)', False),
 ])
 def test_transfer_into_a_target_with_a_later_column(client, repos, target, change, compatible):
     # As 010 data into an 011 database: the target has a column the source does not.

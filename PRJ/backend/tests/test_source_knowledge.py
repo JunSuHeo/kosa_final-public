@@ -498,7 +498,7 @@ def test_project_creation_embeds_outside_locks_and_keeps_preview_retrieval(clien
         calls.clear()
         response = client.post("/api/projects", json={
             "id": str(uuid4()), "idea": "approval", "source_id": source, "code_snapshot_id": snapshot["id"],
-            "code_consent": fingerprint,
+            "code_consent": fingerprint, "consent_scope": "plan+api_spec_pack.v1",
         })
         assert response.status_code == 201, response.text
         return client.get(f"/api/projects/{response.json()['id']}").json()["revision"]["snapshot"]["source_context"]

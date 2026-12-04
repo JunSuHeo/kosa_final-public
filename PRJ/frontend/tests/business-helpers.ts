@@ -71,6 +71,8 @@ export async function businessSource(request: APIRequestContext) {
         snapshot_id: snapshot.id,
         fingerprint: preview.fingerprint,
         design_profile: preview.design_profile,
+        consent_scope: preview.consent_scope,
+        model: preview.model,
       },
     });
     expect(response.ok()).toBeTruthy();

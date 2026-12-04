@@ -4281,6 +4281,17 @@
             ],
             "title": "Code Consent"
           },
+          "consent_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Scope"
+          },
           "start_mode": {
             "type": "string",
             "enum": [
@@ -4337,6 +4348,25 @@
         "type": "object",
         "title": "PublicationPreviewInput"
       },
+      "ConsentModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "ConsentModel"
+      },
       "PublishInput": {
         "properties": {
           "snapshot_id": {
@@ -4351,6 +4381,27 @@
           },
           "design_profile": {
             "$ref": "#/components/schemas/DesignProfile"
+          },
+          "consent_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Scope"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConsentModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,

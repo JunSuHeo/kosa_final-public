@@ -21,7 +21,7 @@ from .role_reviews import (
 
 from .api_specs import enqueue_on_approval
 from .repositories import planning_vector
-from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, CONSENT_SCOPE, published_basis, published_snapshot, require_project_source, project_source_access
+from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, CONSENT_SCOPE, check_confirmed_scope, published_basis, published_snapshot, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
@@ -55,6 +55,7 @@ class ProjectInput(Input):
     code_snapshot_id: UUID | None = None
     forked_from: UUID | None = None
     code_consent: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    consent_scope: str | None = None  # the scope of the preview behind code_consent
     start_mode: Literal["generate", "conversation"] = "generate"
     planning_intent: Literal["new_feature", "improve", "process"] = "improve"
     source_publication_id: UUID | None = None
@@ -313,6 +314,8 @@ def create_project(inp: ProjectInput, owner: User):
             else:
                 context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector)
                 consent = model_consent()
+                if consent:  # the model is bound by the fingerprint; the scope must also be echoed explicitly
+                    check_confirmed_scope(inp.consent_scope)
                 if consent and inp.code_consent != source_fingerprint(context, consent, idea) and context["retrieval"] == "hybrid":
                     # The preview may have used the keyword_graph fallback; accept the same evidence it showed.
                     context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, None)

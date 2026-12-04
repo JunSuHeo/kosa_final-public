@@ -228,11 +228,13 @@ def _process(project_id, version, lock):
                 "SELECT id, analysis FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
             ).fetchone()
         pack, retrieval = row["evidence_pack"], None
-        if pack is None and settings().api_spec_evidence_pack:
-            if project["code_consent_scope"] == CONSENT_SCOPE:
-                pack = _stored_pack(project_id, version, attempt, code, snapshot)
-            else:  # consented before API spec excerpts were part of the scope: base evidence only
+        if project["code_consent_scope"] != CONSENT_SCOPE:
+            # Consented before API spec excerpts were in scope: base evidence only, even with a stored pack.
+            if pack is not None or settings().api_spec_evidence_pack:
                 retrieval = "consent_scope"
+            pack = None
+        elif pack is None and settings().api_spec_evidence_pack:
+            pack = _stored_pack(project_id, version, attempt, code, snapshot)
         if pack is not None and not (api_spec_evidence.matches(pack, snapshot["source_context"])
                                      and api_spec_evidence.fixed(pack, code)):
             raise ModelError("명세의 코드 기준을 확인할 수 없습니다. 다시 생성해 주세요.")
@@ -352,7 +354,8 @@ def read_api_spec(c, project, version):
     snapshot = _revision_snapshot(c, project, version)
     row = c.execute("SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s", (project["id"], version)).fetchone()
     code = None
-    if row and row["status"] == "completed" and row["evidence_pack"] is not None:
+    if (row and row["status"] == "completed" and row["evidence_pack"] is not None
+            and project.get("code_consent_scope") == CONSENT_SCOPE):
         code = c.execute(
             "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
             "FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)

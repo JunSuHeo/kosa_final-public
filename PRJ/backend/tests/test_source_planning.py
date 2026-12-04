@@ -258,7 +258,10 @@ def test_live_code_consent_binds_preview_snapshot_and_model(client, repos, monke
     assert client.post("/api/projects", json={
         **body, "idea": "A different request", "code_consent": preview["fingerprint"],
     }).status_code == 409
-    pid = start(client, {**body, "code_consent": preview["fingerprint"]})
+    assert client.post("/api/projects", json={**body, "code_consent": preview["fingerprint"]}).status_code == 409
+    assert client.post("/api/projects", json={**body, "code_consent": preview["fingerprint"],
+                                              "consent_scope": "plan.v0"}).status_code == 409
+    pid = start(client, {**body, "code_consent": preview["fingerprint"], "consent_scope": preview["consent_scope"]})
     monkeypatch.setattr(settings(), "llm_model", "different-provider-model")
     job = bundle(client, pid)["job"]
     process(job["id"])

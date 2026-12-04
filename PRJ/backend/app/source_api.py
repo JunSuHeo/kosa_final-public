@@ -39,10 +39,18 @@ class PublicationPreviewInput(StrictModel):
     design_profile: DesignProfile | None = None
 
 
+class ConsentModel(StrictModel):
+    provider: str
+    model: str
+
+
 class PublishInput(StrictModel):
     snapshot_id: UUID
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     design_profile: DesignProfile
+    # What the confirmation screen showed: the previewed model and consent scope, checked against the server's.
+    consent_scope: str | None = None
+    model: ConsentModel | None = None
 
 
 def owned_source(c, source_id, owner, *, lock=False):
@@ -93,6 +101,15 @@ CONSENT_SCOPE = "plan+api_spec_pack.v1"
 
 def source_fingerprint(context, consent, idea):
     return snapshot_hash([context, consent, idea, CONSENT_SCOPE])
+
+
+SCOPE_CHANGED = "코드 전송 범위 안내가 바뀌었습니다. 미리보기를 다시 확인해 주세요."
+
+
+def check_confirmed_scope(scope, model=None, *, check_model=False):
+    """The client must echo the consent scope (and, when asked, the model) of the preview it showed."""
+    if scope != CONSENT_SCOPE or (check_model and model != model_consent()):
+        raise HTTPException(409, SCOPE_CHANGED)
 
 
 def model_consent():
@@ -321,6 +338,7 @@ def preview_publication(source_id: UUID, snapshot_id: UUID, inp: PublicationPrev
 def publish_source(source_id: UUID, inp: PublishInput, owner: User):
     with connect() as c:
         source = owned_source(c, source_id, owner, lock=True)
+        check_confirmed_scope(inp.consent_scope, inp.model.model_dump() if inp.model else None, check_model=True)
         preview = publication_preview(c, source, inp.snapshot_id, inp.design_profile)
         if preview["fingerprint"] != inp.fingerprint:
             raise HTTPException(409, "코드 범위와 디자인 설정을 다시 확인한 후 게시해 주세요.")

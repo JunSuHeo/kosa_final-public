@@ -35,8 +35,8 @@ realworld(gothinkster/spring-boot-realworld-example-app @ ee17e31, MIT, MyBatis,
 
 | 위치 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 465 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 123 passed(`tests/test_transfer.py` 포함) | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/ | `docker compose -p studio-apispec-pack-test --profile test run --build --rm test` | 469 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | opt-in: 격리 pgvector + Graphify, `STUDIO_TEST_GRAPHIFY=… uv run --frozen pytest -q tests/test_source_knowledge.py tests/test_api_spec_evidence.py tests/test_api_specs.py` | 143 passed(`test_transfer.py`·`test_source_planning.py`·`test_business_planning.py` 포함) | 실제 Graphify·pgvector, 임베딩 fixture |
 | PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
 | PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 24 passed | 단위 |
 | PRJ/frontend | `npm run build` | 통과 | - |
@@ -58,10 +58,14 @@ realworld(gothinkster/spring-boot-realworld-example-app @ ee17e31, MIT, MyBatis,
 - 코드 전송 동의 범위: 생성·게시 미리보기 문구에 "API 명세를 만들 때 같은 코드 기준에서 관련 발췌가 추가로 전송될 수 있습니다."(mock은 "…사용할 수 있습니다.")를 추가했다. 범위 버전 `plan+api_spec_pack.v1`을 fingerprint에 넣고 프로젝트·publication에 기록한다(011). 묶음은 현재 범위로 동의한 프로젝트에만 쓰고, 이전 범위면 기본 근거만 쓰며 `retrieval="consent_scope"`로 남긴다. `CodePreview`는 현재 렌더되지 않아 실제 동의 화면인 업무 게시 확인에도 같은 문장을 넣었다.
 - 시도 등록을 잠금 보유 연결에서 하고, 저장·재사용·조회에 같은 발췌 대조(파일 끝을 넘는 빈 발췌 거부)를 적용했다. 기본 근거와 겹치는 벡터 후보만 있으면 `keyword_graph`로 대체한다. 데이터 이전은 공통 열 타입과 대상 전용 생성 열을 사전 검사한다. 발췌 정규화는 묶음마다 한 번 한다(합성 입력 0.281초 → 0.132초).
 - 수정 후 dry-run 묶음은 v2 측정 묶음과 파일 겹침률 1.000이다.
+- 동의 범위 재리뷰: 이전 범위 프로젝트는 저장된 묶음이 있어도 기본 근거만 쓴다. 게시 확인 화면은 제출할 미리보기의 모델·범위로 문구를 그리고, 게시는 `consent_scope`·`model`, live 직접 생성은 `consent_scope`를 서버가 대조한다(다르면 409, 오래된 탭 E2E 포함). 데이터 이전은 공통 열 선언 타입을 길이·정밀도까지 비교한다.
 
 ## 배포 주의
 
-- 011 마이그레이션은 새 API·worker 시작 전에 적용한다(`evidence_pack`·동의 범위 열을 읽음). 011 이전에 동의한 프로젝트·publication은 범위가 비어 있어 API 명세에 기본 근거만 쓴다(다시 게시하면 새 범위). 롤백 시 열·트리거는 그대로 둔다(이전 코드는 무시). 순서·영향은 `PRJ/README.md` 롤아웃 절차.
+- 011 마이그레이션은 새 API·worker 시작 전에 적용한다(`evidence_pack`·동의 범위 열을 읽음).
+- **업무 재게시 필요:** 011 이전에 동의한 프로젝트·publication은 범위가 비어 있어 API 명세에 기본 근거만 쓴다(저장된 묶음이 있어도). 추가 근거를 쓰려면 업무 소유자가 새 문구로 업무를 다시 게시하고, 그 뒤 시작한 기획부터 적용된다.
+- **011 재생성:** 011은 하나로 유지했다. migration은 이름으로 한 번만 적용되므로, 이 브랜치의 이전 커밋으로 011을 적용한 로컬·검증 DB는 동의 범위 열이 없어 다시 만들어야 한다. 서비스 DB에는 적용된 적이 없다(브랜치 미push·미병합, `origin/main` migration은 010까지).
+- 이전 화면을 연 탭에서의 게시·생성은 409로 거절되며 미리보기를 다시 받아야 한다. 롤백 시 열·트리거는 그대로 둔다(이전 코드는 무시). 순서·영향은 `PRJ/README.md` 롤아웃 절차.
 - 지식 인덱스가 없는 환경에서는 묶음이 `keyword`로 만들어진다. 끄려면 API·worker 모두 `API_SPEC_EVIDENCE_PACK=false`. 이미 저장된 묶음은 끈 뒤에도 재시도에서 쓰인다.
 
 ## 후속 작업 (이번 PR 범위 밖)

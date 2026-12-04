@@ -27,27 +27,32 @@ def digest(records):
 
 def columns(c, table):
     return {row['column_name']: row for row in c.execute(
-        "SELECT column_name,is_nullable,column_default,is_generated,is_identity,data_type,udt_name,"
-        "character_maximum_length,numeric_precision,numeric_scale FROM information_schema.columns "
+        "SELECT column_name,is_nullable,column_default,is_generated,is_identity FROM information_schema.columns "
         "WHERE table_schema='public' AND table_name=%s",
         (table,)).fetchall()}
 
 
-TYPE = ('data_type', 'udt_name', 'character_maximum_length', 'numeric_precision', 'numeric_scale')
+def declared(c, table):
+    """Declared column types with modifiers (varchar(10), numeric(8,2), timestamptz(0)) as PostgreSQL prints them."""
+    return {row['attname']: row['type'] for row in c.execute(
+        "SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute "
+        "WHERE attrelid=to_regclass(%s) AND attnum>0 AND NOT attisdropped", ('public.' + table,)).fetchall()}
 
 
 def added_columns(source, target):
     """Columns only the target has (a later migration). Each must be nullable, without a default and not generated
-    or identity, so copied rows get SQL NULL there. Shared columns must have the same type and length. Anything
-    else, or a source column the target lacks, stops the transfer before writing (also in the dry run)."""
+    or identity, so copied rows get SQL NULL there. Shared columns must have the same declared type, including length,
+    precision and scale. Anything else, or a source column the target lacks, stops the transfer before writing
+    (also in the dry run)."""
     added = {}
     for table in TABLES:
         old, new = columns(source, table), columns(target, table)
+        old_types, new_types = declared(source, table), declared(target, table)
         extra = set(new) - set(old)
         if set(old) - set(new) or any(
                 new[name]['is_nullable'] != 'YES' or new[name]['column_default'] is not None
                 or new[name]['is_generated'] != 'NEVER' or new[name]['is_identity'] == 'YES' for name in extra) or any(
-                {k: old[name][k] for k in TYPE} != {k: new[name][k] for k in TYPE} for name in old):
+                old_types[name] != new_types[name] for name in old):
             raise ValueError('원본과 대상 DB의 테이블 구조가 호환되지 않습니다. 대상 DB의 migration을 확인해 주세요.')
         added[table] = extra
     return added
