@@ -17,6 +17,8 @@ PR #48(하이브리드 검색)·#49(API 명세 근거 묶음) 이후 남은 일�
 
 ## 후속 작업과 기록
 
+- #54 리뷰: P1 NUL 문자 `target_id`로 제거 기록 저장 실패·유료 재호출 반복(병합 전 수정 권장), P2 `target_id`에 복사된 원문, P2 8자 미만 제거 인용 미가림, P3 `--review-only --repeats 0`.
+
 | 작업 | 기록 | PR 본문 |
 | --- | --- | --- |
 | 비밀 스캔·그래프 계산 캐시 | [graph-cache.md](graph-cache.md) | [pr-graph-cache-body.md](pr-graph-cache-body.md) |
