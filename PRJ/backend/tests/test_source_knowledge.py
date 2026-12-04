@@ -199,6 +199,52 @@ def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
     assert vector_led["evidence"][0]["path"] == "src/other.py"
 
 
+def test_secret_scan_runs_once_per_snapshot_and_keeps_the_filter(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    snapshot["analysis"]["files"]["src/leak.py"] = 'order = 1\npassword = "hunter2-secret"\n'
+    snapshot["analysis"]["manifest"].append({"path": "src/leak.py", "sha256": "1" * 64, "bytes": 1})
+    scans = []
+
+    class Counting:
+        def search(self, text):
+            scans.append(text)
+            return repositories_secret.search(text)
+
+    repositories_secret = repositories.SECRET
+    monkeypatch.setattr(repositories, "SECRET", Counting())
+    first = repositories.planning_context(source, snapshot, "order password")
+    scanned = len(scans)
+    assert scanned and "src/leak.py" not in [item["path"] for item in first["evidence"]]
+    assert repositories.planning_context(source, snapshot, "order password") == first
+    assert len(scans) == scanned  # the second request reuses the stored scan
+
+    # Changed contents under the same snapshot id are scanned again, not trusted from the cache.
+    snapshot["analysis"]["files"]["src/leak.py"] = "order = 1\n"
+    changed = repositories.planning_context(source, snapshot, "order password")
+    assert len(scans) > scanned and "src/leak.py" in [item["path"] for item in changed["evidence"]]
+
+
+def test_hybrid_graph_derivatives_are_built_once_per_snapshot(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded=(): {"src/other.py": 0})
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls")], {"src/order.py": 0, "src/mapper.py": 0})
+    reads = []
+
+    class Counting(FakeConnection):
+        def execute(self, sql, *args):
+            if "FROM studio_source_knowledge" in sql and "graph" in sql.split("FROM")[0]:
+                reads.append(sql)
+            return super().execute(sql, *args)
+
+    first = repositories.planning_context(source, snapshot, "order", Counting(graph), "[1,0]")
+    assert len(reads) == 1 and first["retrieval"] == "hybrid" and first["modules"]
+    assert repositories.planning_context(source, snapshot, "order", Counting(graph), "[1,0]") == first
+    assert len(reads) == 1  # the graph is not read again for the same snapshot
+
+
 def test_hybrid_records_keyword_graph_without_code_vector_hits_and_uses_first_rule_window(monkeypatch):
     source, snapshot = hybrid_snapshot()
     analysis = snapshot["analysis"]

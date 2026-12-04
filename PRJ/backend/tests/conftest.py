@@ -1,5 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
+from app import repositories, source_knowledge
 from app.config import settings
 from app.db import connect, initialize
 from app.main import app
@@ -12,6 +13,8 @@ def isolated_database():
     )
     assert settings().ai_mode == settings().auth_mode == "mock"
     initialize()
+    repositories.SECRET_EXCERPTS.clear()
+    source_knowledge.DERIVED.clear()
     with connect() as c:
         c.execute(
             "TRUNCATE studio_github_authorizations,studio_github_connections,studio_messages,studio_proposals,studio_jobs,studio_revisions,studio_projects,studio_sources,studio_code_snapshots RESTART IDENTITY CASCADE"

@@ -275,11 +275,12 @@ def path_links(graph):
     return links
 
 
-def expand(graph, seeds, hops=2):
+def expand(graph, seeds, hops=2, links=None):
     """Score paths within two hops of the seeds: edge weights multiply and each extra hop halves the score.
 
     Each seed contributes its strongest route to a path; contributions from different seeds add up."""
-    links = path_links(graph)
+    if links is None:
+        links = path_links(graph)
     scores = defaultdict(float)
     for seed, weight in seeds.items():
         best, frontier = {}, {seed: weight}
@@ -295,6 +296,23 @@ def expand(graph, seeds, hops=2):
         for path, score in best.items():
             scores[path] += score
     return dict(scores)
+
+
+DERIVED = {}  # snapshot id -> (path_links, module_map); a stored graph is insert-only, so it never changes
+MAX_DERIVED = 16
+
+
+def derived(c, snapshot_id):
+    """path_links and module_map of a snapshot's graph, built once per process instead of per request."""
+    key = str(snapshot_id)
+    if key not in DERIVED:
+        row = c.execute("SELECT graph FROM studio_source_knowledge WHERE snapshot_id=%s", (snapshot_id,)).fetchone()
+        if not row:
+            return None
+        DERIVED[key] = path_links(row["graph"]), module_map(row["graph"])
+        while len(DERIVED) > MAX_DERIVED:
+            DERIVED.pop(next(iter(DERIVED)))
+    return DERIVED[key]
 
 
 def module_map(graph):
