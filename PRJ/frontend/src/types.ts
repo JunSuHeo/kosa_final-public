@@ -48,15 +48,37 @@ export type BlockType =
   | "stat"
   | "navigation"
   | "table";
+export type SourceStyle = Partial<Record<
+  "primary" | "background" | "surface" | "text" | "border" | "sidebar_background" | "sidebar_text" | "header_background" | "header_text" | "table_header_background", string | null
+>> & Partial<Record<
+  "spacing" | "radius" | "font_size" | "control_height" | "row_height" | "sidebar_width" | "header_height" | "tab_height", number | null
+>> & { font?: "system" | "sans" | "serif" | "mono" | null };
+export type ScreenPresentation = {
+  coverage: "matched_source" | "common_layout_only";
+  shell?: "header" | "sidebar" | "plain" | null;
+  tabs?: boolean | null;
+  panels?: "horizontal" | "vertical" | null;
+  filter_columns?: number | null;
+  style: SourceStyle;
+};
+export type BlockPresentation = {
+  control?: "text" | "number" | "date" | "select" | "checkbox" | "textarea" | null;
+  width?: number | null;
+  emphasis?: "primary" | "secondary" | "danger" | null;
+  options: string[];
+};
 export type Block = {
   id: string;
   type: BlockType;
   label: string;
   content: string;
   target_screen_id: string | null;
-  region?: "content" | "header" | "navigation" | "filters" | "actions";
+  region?: "content" | "header" | "navigation" | "filters" | "actions" | "detail";
   columns?: string[];
+  column_widths?: number[];
   rows?: string[][];
+  source_element_id?: string | null;
+  presentation?: BlockPresentation | null;
 };
 export type Screen = {
   id: string;
@@ -64,7 +86,9 @@ export type Screen = {
   title: string;
   device: "mobile" | "desktop";
   blocks: Block[];
-  layout?: "form" | "list" | "detail" | "dashboard";
+  layout?: "form" | "list" | "detail" | "dashboard" | "workspace" | "master_detail";
+  source_screen_id?: string | null;
+  presentation?: ScreenPresentation | null;
 };
 export type DesignProfile = {
   primary: string;
@@ -131,7 +155,7 @@ export type Project = {
   conversation_brief?: ConversationBrief | null;
   source_publication_id?: string | null;
 };
-export type Question = { key: string; title: string; options: string[] };
+export type Question = { key: string; title: string; description?: string | null; options: string[] };
 export type Job = {
   id: string;
   code_snapshot_id?: string | null;

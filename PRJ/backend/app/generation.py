@@ -76,6 +76,8 @@ def generate(stage: str, context: dict, job: dict):
         + stage
         + ". 이 단계의 schema에 해당하는 결과만 반환하세요."
     )
+    if stage == "questions" or result_model is Discussion:
+        system += "\n질문의 title은 짧은 업무 주제로 쓰고 배경과 확인 이유는 description에 분리한다. 설명이 필요 없으면 description은 null이다."
     if source:
         source_prompt = prompt_file.with_name("source.v1.md")
         system += "\n" + source_prompt.read_text(encoding="utf-8")

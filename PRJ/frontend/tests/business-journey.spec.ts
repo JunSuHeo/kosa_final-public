@@ -82,7 +82,8 @@ test("첫 초안의 질문 평가에서 여러 사유를 고르고 저장 실패
   const id = await begin(page);
   const survey = page.getByRole("form", { name: "추가 질문의 개수와 내용이 적절했나요?" });
   await expect(survey).toHaveCount(0);
-  await draft(page);
+  await draft(page, { keepFeedbackOpen: true });
+  await expect(page.getByRole("dialog", { name: "기획 질문 평가" })).toBeVisible();
   await expect(survey).toBeVisible();
 
   await survey.getByLabel("개선이 필요해요").check();
@@ -113,6 +114,9 @@ test("첫 초안의 질문 평가에서 여러 사유를 고르고 저장 실패
   expect(current.messages.some((message: { content: string }) => message.content.includes("이미 설명한 업무 흐름"))).toBe(false);
   await confirm(page);
   await expect(survey).toHaveCount(0);
+  await page.getByRole("button", { name: "업무 대화", exact: true }).click();
+  await draft(page, { keepFeedbackOpen: true });
+  await expect(page.getByRole("dialog", { name: "기획 질문 평가" })).toHaveCount(0);
 });
 
 test("질문이 없는 초안의 평가를 건너뛰면 제출하거나 다시 표시하지 않는다", async ({ page }) => {
@@ -128,7 +132,7 @@ test("질문이 없는 초안의 평가를 건너뛰면 제출하거나 다시 �
     submissions += 1;
     return route.continue();
   });
-  await draft(page);
+  await draft(page, { keepFeedbackOpen: true });
   const survey = page.getByRole("form", { name: "추가 질문 없이 초안을 만든 것이 적절했나요?" });
   await survey.getByLabel("개선이 필요해요").check();
   await expect(survey.getByLabel("질문이 필요했는데 없었어요")).toBeVisible();
@@ -139,6 +143,135 @@ test("질문이 없는 초안의 평가를 건너뛰면 제출하거나 다시 �
   await expect(survey).toHaveCount(0);
   expect(submissions).toBe(0);
 });
+
+for (const method of ["닫기", "ESC", "건너뛰기"]) {
+  test(`질문 평가 팝업을 ${method}로 닫으면 제출 없이 초안을 계속 확인한다`, async ({ page }) => {
+    const id = await begin(page);
+    let submissions = 0;
+    page.on("request", request => { if (request.url().endsWith("/question-feedback")) submissions++; });
+    await draft(page, { keepFeedbackOpen: true });
+    const dialog = page.getByRole("dialog", { name: "기획 질문 평가" });
+    const close = dialog.getByRole("button", { name: "질문 평가 닫기" });
+    await expect(close).toBeFocused();
+    expect(await dialog.evaluate(element => element.matches(":modal"))).toBe(true);
+    await page.mouse.click(4, 4);
+    await expect(dialog).toBeVisible();
+    await close.focus();
+    await page.keyboard.press("Shift+Tab");
+    expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    if (method === "ESC") await page.keyboard.press("Escape");
+    else await dialog.getByRole("button", { name: method === "닫기" ? "질문 평가 닫기" : "건너뛰기", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".review-chat-card")).toBeFocused();
+    expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
+    await page.locator(".review-chat-card").click();
+    await expect(page.locator(".decision-footer")).toBeVisible();
+    await page.reload();
+    await expect(page.locator(".studio")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await page.goto("/");
+    await page.goto(`/?project=${id}`);
+    await expect(page.locator(".document-page")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    expect(submissions).toBe(0);
+  });
+}
+
+test("질문 평가 저장 중에는 닫기와 중복 제출을 막고 적절 평가 성공 후 닫는다", async ({ page }) => {
+  await begin(page);
+  await draft(page, { keepFeedbackOpen: true });
+  const dialog = page.getByRole("dialog", { name: "기획 질문 평가" });
+  await dialog.getByLabel("적절했어요", { exact: true }).check();
+  let submissions = 0;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/proposals/*/question-feedback", async route => {
+    submissions++;
+    expect(route.request().postDataJSON()).toEqual({ result: "appropriate", reasons: [], other: "" });
+    await pending;
+    await route.continue();
+  });
+  await dialog.getByRole("button", { name: "평가 보내기" }).click();
+  await expect.poll(() => submissions).toBe(1);
+  await expect(dialog.getByRole("button", { name: "질문 평가 닫기" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "건너뛰기" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "저장 중…" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.mouse.click(4, 4);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  expect(submissions).toBe(1);
+  release();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("생성 중·실패·취소에서는 평가를 열지 않고 완료 후 열어 기존 포커스를 복원한다", async ({ page }) => {
+  const id = await begin(page);
+  let status = "running";
+  await page.route(`**/api/projects/${id}`, async route => {
+    const response = await route.fetch();
+    const current = await response.json();
+    if (current.question_feedback) current.job.status = status;
+    await route.fulfill({ response, json: current });
+  });
+  await page.locator(".draft-action").click();
+  await expect.poll(async () => (await readBundle(page, id)).job.status, { timeout: 20000 }).toBe("waiting_review");
+  const dialog = page.getByRole("dialog", { name: "기획 질문 평가" });
+  await expect(page.locator(".header-status")).toHaveText("기획 정리 중");
+  await expect(dialog).toHaveCount(0);
+  for (const next of ["failed", "cancelled", "running"]) {
+    status = next;
+    await page.reload();
+    await expect(page.locator(".workspace-header input")).toBeVisible();
+    const chat = page.getByRole("button", { name: "업무 대화", exact: true });
+    if (!(await chat.getAttribute("class"))?.includes("active")) await chat.click();
+    if (next === "running") await expect(page.locator(".header-status")).toHaveText("기획 정리 중");
+    else await expect(page.locator(".job-error")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+  }
+  const title = page.locator(".workspace-header input");
+  await title.focus();
+  status = "waiting_review";
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "질문 평가 닫기" }).click();
+  await expect(title).toBeFocused();
+});
+
+for (const width of [1440, 390]) {
+  test(`${width}px 질문 평가 팝업에서 본문만 스크롤하고 배경 문서 공간을 유지한다`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await begin(page);
+    await draft(page, { keepFeedbackOpen: true });
+    const dialog = page.getByRole("dialog", { name: "기획 질문 평가" });
+    await expect(dialog).toBeVisible();
+    const background = page.locator(width === 390 ? ".side-panel" : ".workspace");
+    const before = await background.boundingBox();
+    const bounds = (await dialog.boundingBox())!;
+    expect(bounds.width).toBeLessThanOrEqual(560);
+    expect(bounds.x).toBeGreaterThanOrEqual(16);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 16);
+    await dialog.getByLabel("개선이 필요해요").check();
+    await dialog.getByLabel("기타", { exact: true }).check();
+    await dialog.getByLabel("기타 사유").fill("화면이 작아도 평가와 초안을 확인할 수 있어야 해요.");
+    await page.setViewportSize({ width, height: 420 });
+    const body = dialog.locator(".question-feedback-body");
+    expect(await body.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    for (const button of ["질문 평가 닫기", "평가 보내기"]) {
+      const box = (await dialog.getByRole("button", { name: button }).boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(16);
+      expect(box.y + box.height).toBeLessThanOrEqual(404);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.screenshot({ path: testInfo.outputPath(`question-feedback-${width}.png`) });
+    await page.setViewportSize({ width, height: 844 });
+    await dialog.getByRole("button", { name: "건너뛰기" }).click();
+    expect(await background.boundingBox()).toEqual(before);
+    await page.locator(".review-chat-card").click();
+    await expect(page.locator(".decision-footer")).toBeVisible();
+  });
+}
 
 test("모바일에서 입력·초안 생성이 화면 안에 있고 수정안은 이전과 이번 업무 내용을 보여준다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

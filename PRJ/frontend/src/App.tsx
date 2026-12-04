@@ -1293,14 +1293,6 @@ export default function App() {
               </div>
               {accountMenu}
             </header>
-            {basis && (
-              <div className="workspace-source">
-                <span>
-                  <FolderOpen size={14} /> <strong>{basis.name}</strong>의
-                  업무를 기획하고 있어요.
-                </span>
-              </div>
-            )}
             {staleEdit && (
               <div className="draft-conflict" role="alert">
                 <p>다른 기준 버전에서 작성한 임시 편집이 있습니다. 현재 문서에는 자동 적용하지 않았습니다.</p>
@@ -1312,11 +1304,11 @@ export default function App() {
                 <p>직접 편집 미저장 · {DRAFT_SAVE_FAILED}</p>
               </div>
             )}
-            <div className="journey-stage" role="status">
-              {conversationStage ? "1 업무 대화 · 내용을 정리한 뒤 기획 초안을 만듭니다" :
-                viewIsCandidate ? "2 초안 확인 · 업무와 맞는지 살펴보고 확인본으로 저장하세요" :
-                  "3 현업 확인본 · 내려받거나 새 수정안을 만들 수 있습니다"}
-            </div>
+            {conversationStage && (
+              <div className="journey-stage" role="status">
+                1 업무 대화 · 내용을 정리한 뒤 기획 초안을 만듭니다
+              </div>
+            )}
             {canGiveFeedback && viewIsCandidate && !edit && feedbackDraft && feedbackTarget &&
               feedbackDraft.projectId === bundle.project.id && feedbackDraft.proposalId === feedbackTarget.proposal_id &&
               feedbackDraft.jobId === bundle.job?.id && bundle.job.status === "waiting_review" && (
@@ -1343,112 +1335,75 @@ export default function App() {
                 >
                   <Icon size={15} />
                   {label}
-                  {hasArtifact(snapshot, id) && <span className="tab-ready" />}
                 </button>
               ))}
               <div className="tab-spacer" />
-              <div className="export-wrap">
-                <button
-                  className="secondary small"
-                  disabled={
-                    working ||
-                    viewIsCandidate ||
-                    !visibleVersion ||
-                    !!edit ||
-                    !allowed("plans.export")
-                  }
-                  onClick={() => setExportMenu(!exportMenu)}
-                  title={
-                    viewIsCandidate
-                      ? "확정본을 선택한 후 내보낼 수 있어요"
-                      : "선택한 확정 버전 내보내기"
-                  }
-                >
-                  <ArrowDownToLine size={14} />
-                  <span>내보내기</span>
-                  <ChevronDown size={12} />
-                </button>
-                {exportMenu && (
-                  <div className="dropdown">
-                    {basis && (
-                      <small className="export-basis">
-                        {basis.name} · 현업 확인본 v{visibleVersion}
-                      </small>
-                    )}
-                    <button onClick={() => exportFile("markdown")}>
-                      <FileText size={15} />
-                      문서 파일 (.md)
-                    </button>
-                    <button onClick={() => exportFile("json")}>
-                      <FileText size={15} />
-                      기획 데이터 (.json)
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-            {viewIsCandidate && (
-              <div className="export-guide">
-                <span>초안을 확인본으로 저장하면 내려받을 수 있어요.</span>
-                <button className="text-button" onClick={openReview}>초안 내용 확인</button>
-                {!!bundle.project.current_version && (
-                  <button className="text-button" disabled={working || !allowed("plans.export")}
-                    onClick={() => run(() => download(`/api/projects/${projectId}/revisions/${bundle.project.current_version}/export?format=markdown`))}>
-                    확인본 v{bundle.project.current_version} 내려받기
-                  </button>
-                )}
-              </div>
-            )}
-            {panel === "review" && (
-              <div className="review-document-bar">
-                <span>
-                  {viewIsCandidate
-                    ? "작성 중인 초안을 확인하고 있어요"
-                    : isPast
-                      ? "과거 확인본을 보고 있어요"
-                      : visibleVersion
-                        ? `현업 확인본 v${visibleVersion} · 읽기 전용`
-                        : "아직 확인할 문서가 없어요"}
-                </span>
-                {selectedItem && !isPast && (
+              {!viewIsCandidate && !!visibleVersion && !edit && (
+                <div className="export-wrap">
                   <button
-                    className="text-button"
-                    disabled={busy || working || !!edit || !editable}
-                    onClick={() => discussReviewItem(selectedItem.id)}
+                    className="secondary small"
+                    disabled={working || !allowed("plans.export")}
+                    onClick={() => setExportMenu(!exportMenu)}
+                    aria-label="내보내기"
+                    aria-expanded={exportMenu}
+                    title="선택한 확인본 내보내기"
                   >
-                    이 내용 수정하기
+                    <ArrowDownToLine size={14} />
+                    <span>내보내기</span>
+                    <ChevronDown size={12} />
                   </button>
-                )}
-                <button className="text-button" onClick={openReview}>
-                  <span className="review-return-desktop">확인 안내로 돌아가기</span>
-                  <span className="review-return-mobile">검토로 돌아가기</span>
-                </button>
-              </div>
-            )}
+                  {exportMenu && (
+                    <div className="dropdown">
+                      {basis && (
+                        <small className="export-basis">
+                          {basis.name} · 현업 확인본 v{visibleVersion}
+                        </small>
+                      )}
+                      <button onClick={() => exportFile("markdown")}>
+                        <FileText size={15} />
+                        문서 파일 (.md)
+                      </button>
+                      <button onClick={() => exportFile("json")}>
+                        <FileText size={15} />
+                        기획 데이터 (.json)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="version-bar">
               <div className="snapshot-switch">
-                <button
-                  disabled={!!edit}
-                  className={!viewIsCandidate ? "active" : ""}
-                  onClick={() => {
-                    historyRequest.current++;
-                    setHistorical(null);
-                    setCandidate(false);
-                    if (projectRoute().tab) setArtifactRoute(tab, panel === "review", true);
-                  }}
-                >
-                  {bundle.project.current_version
-                    ? `현업 확인본 v${bundle.project.current_version}`
-                    : "아직 확인본이 없어요"}
-                </button>
+                {(!!bundle.project.current_version || !viewIsCandidate) && (
+                  <button
+                    disabled={!!edit}
+                    className={!viewIsCandidate && !isPast ? "active" : ""}
+                    aria-pressed={!viewIsCandidate && !isPast}
+                    onClick={() => {
+                      historyRequest.current++;
+                      setHistorical(null);
+                      setCandidate(false);
+                      setExportMenu(false);
+                      if (projectRoute().tab) setArtifactRoute(tab, panel === "review", true);
+                    }}
+                  >
+                    {bundle.project.current_version
+                      ? `현업 확인본 v${bundle.project.current_version}`
+                      : "아직 확인본이 없어요"}
+                  </button>
+                )}
                 {bundle.proposal && (
                   <button
                     disabled={!!edit}
+                    aria-label="작성 중인 초안"
+                    aria-pressed={viewIsCandidate}
                     className={viewIsCandidate ? "active candidate" : ""}
-                    onClick={() => openDraft()}
+                    onClick={() => {
+                      setExportMenu(false);
+                      openDraft();
+                    }}
                   >
-                    작성 중인 초안
-                    <span />
+                    초안 · 미확정
                   </button>
                 )}
                 {isPast && (
@@ -1457,6 +1412,9 @@ export default function App() {
                   </span>
                 )}
               </div>
+              {confirmedWithPending && !edit && (
+                <span className="context-hint">작성 중인 초안을 선택한 뒤 편집해 주세요.</span>
+              )}
               <div className="version-actions">
                 {edit ? (
                   <>
@@ -1499,18 +1457,42 @@ export default function App() {
                     이 버전으로 복원 제안
                   </button>
                 ) : (
+                  <>
+                    {panel === "review" && selectedItem && (
+                      <button
+                        className="text-button"
+                        disabled={busy || working || !editable}
+                        onClick={() => discussReviewItem(selectedItem.id)}
+                      >
+                        이 내용 수정하기
+                      </button>
+                    )}
+                    <button
+                      className="text-button"
+                      disabled={working || busy || !hasAnyArtifact || !editable || staleEdit || confirmedWithPending}
+                      onClick={startEditing}
+                    >
+                      <Pencil size={13} />
+                      직접 편집
+                    </button>
+                  </>
+                )}
+                {!edit && (viewIsCandidate || panel === "review") && (
                   <button
-                    className="text-button"
-                    disabled={working || busy || !hasAnyArtifact || !editable || staleEdit || confirmedWithPending}
-                    onClick={startEditing}
+                    className="primary small review-return"
+                    aria-label={panel === "review" ? undefined : "초안 내용 확인"}
+                    onClick={openReview}
                   >
-                    <Pencil size={13} />
-                    직접 편집
+                    {panel === "review" ? (
+                      <>
+                        <span className="review-return-desktop">확인 안내로 돌아가기</span>
+                        <span className="review-return-mobile">검토로 돌아가기</span>
+                      </>
+                    ) : "내용 확인"}
                   </button>
                 )}
               </div>
             </div>
-            {confirmedWithPending && !edit && <p className="journey-stage">작성 중인 초안을 선택한 뒤 편집해 주세요.</p>}
             {!hasArtifact(snapshot, tab) ? (
               <div className="workspace-empty">
                 <div className="empty-orbit">
@@ -1524,7 +1506,7 @@ export default function App() {
                     <h1>이 탭에 표시할 산출물이 없어요.</h1>
                     <p>
                       {hasAnyArtifact
-                        ? "내용이 있는 탭은 위에 점으로 표시돼요."
+                        ? "다른 탭에서 생성된 내용을 확인해 주세요."
                         : "검토 패널에서 생성 결과와 해결할 항목을 확인해 주세요."}
                     </p>
                   </>

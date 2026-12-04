@@ -62,3 +62,5 @@ node --experimental-strip-types PRJ/scripts/check_live_scenarios.mjs PRJ/.resear
 비용 집계는 입력·출력·캐시 읽기·30분/12시간 캐시 쓰기를 구분한다. 공식 단가 기반 추정치와 공급자 청구액은 다르다. 단가 확인일과 원문 링크를 실행 보고에 남기고 단가 변경 시 집계식을 갱신한다. usage가 없는 실패는 0원이 아닌 미확인으로 기록한다.
 
 2026-12-02~03의 [실제 모델 평가 결과](planning-live-validation.md)는 mock 회귀와 별도다. `--resume`은 해당 격리 DB와 job이 남아 있을 때 사용한다. 격리 자원을 정리한 뒤에는 새 실행명·출력 경로로 시작한다.
+
+저장소 기반 시안은 [업무 UI 배치](repository-ui-wireframes.md)를 지원한다. 미리보기와 모의 테스트가 같은 화면 틀을 사용하고 기존 정책·행위 정의와 이전 시안을 유지한다.

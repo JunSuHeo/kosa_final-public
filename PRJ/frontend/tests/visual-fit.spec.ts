@@ -1,5 +1,89 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./server-fixture";
 import { begin, draft, login, readBundle } from "./business-helpers";
+
+test("겹친 좌표와 긴 글자의 업무 흐름을 자동 정리하고 조회 데이터는 보존한다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await login(page);
+  const id = await begin(page);
+  await draft(page);
+  const bundle = await readBundle(page, id);
+  const storedFlow = structuredClone(bundle.proposal.candidate.flow);
+  const flow = bundle.proposal.candidate.flow;
+  const kinds = ["start", "action", "decision", "action", "action", "action", "end"];
+  flow.nodes = flow.nodes.slice(0, 7).map((node, i) => ({
+    ...node, type: kinds[i], x: 0, y: 0,
+    title: `${i + 1} ${"긴한글업무명과LongUnbrokenBusinessTitle".repeat(i === 2 ? 5 : 2)}`,
+    section: "발주 담당자가 내용을 확인하고 처리하는 업무 구간입니다. ".repeat(3),
+  }));
+  const links = [[0, 1], [1, 2], [2, 3], [2, 4], [3, 5], [4, 5], [5, 6], [5, 1], [2, 3], [3, 3]];
+  flow.edges = links.map(([source, target], i) => ({
+    id: `readable-edge-${i}`, source: flow.nodes[source].id, target: flow.nodes[target].id,
+    label: `${i + 1} ${"조건을 확인하고 다음 업무를 진행합니다LongCondition".repeat(3)}`,
+  }));
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes(`/api/projects/${id}`) && request.method() !== "GET") writes.push(request.method());
+  });
+  await page.route(`**/api/projects/${id}`, route => route.fulfill({ json: bundle }));
+  await page.reload();
+  await page.getByRole("tab", { name: "업무 흐름", exact: true }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(7);
+  await expect.poll(() => page.locator(".react-flow__viewport").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)).toBeGreaterThanOrEqual(0.75);
+  await expect(page.locator(".canvas-node.start")).toBeInViewport();
+  // Captured before the assertion so the original overlap remains available on a failing baseline run.
+  const screenshot = (name: string) => process.env.FLOW_SCREENSHOT_DIR ? `${process.env.FLOW_SCREENSHOT_DIR}/${name}.png` : test.info().outputPath(`${name}.png`);
+  await page.screenshot({ path: screenshot("flow-desktop"), fullPage: true });
+  const overlaps = () => page.locator(".react-flow__node, .flow-edge-label:not(.flow-measure-label)").evaluateAll(elements => {
+    const boxes = elements.map(element => element.getBoundingClientRect());
+    return boxes.some((a, i) => boxes.slice(i + 1).some(b =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+  });
+  await expect.poll(overlaps).toBe(false);
+  await expect(page.locator(".canvas-node strong").first()).toHaveCSS("font-size", "14px");
+  await expect.poll(() => page.locator(".canvas-node strong, .canvas-node small, .flow-edge-label").evaluateAll(elements =>
+    elements.every(element => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1),
+  )).toBe(true);
+  const positions = () => page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => (node as HTMLElement).style.transform));
+  const before = await positions();
+  await page.getByRole("button", { name: "흐름도 전체 보기", exact: true }).click();
+  await page.getByRole("button", { name: "업무 대화", exact: true }).click();
+  await page.locator(".canvas-node.decision").click();
+  await expect(page.locator(".inspector")).toBeVisible();
+  expect(await positions()).toEqual(before);
+  await page.getByRole("button", { name: "흐름도 100% 보기", exact: true }).click();
+  await expect.poll(() => page.locator(".react-flow__viewport").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)).toBe(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "산출물", exact: true }).click();
+  await page.getByRole("button", { name: "상세 닫기", exact: true }).click();
+  await expect(page.locator(".react-flow__minimap")).toBeHidden();
+  await expect(page.getByRole("button", { name: "흐름도 전체 보기", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "흐름도 전체 보기", exact: true }).click();
+  await page.screenshot({ path: screenshot("flow-mobile"), fullPage: true });
+  const toolbar = (await page.locator(".flow-view-controls").boundingBox())!;
+  const canvas = (await page.locator(".react-flow").boundingBox())!;
+  expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(canvas.y + 1);
+  await page.getByRole("button", { name: "흐름도 100% 보기", exact: true }).click();
+  await page.screenshot({ path: screenshot("flow-mobile-readable"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await overlaps()).toBe(false);
+  expect(writes).toEqual([]);
+  expect((await readBundle(page, id)).proposal.candidate.flow).toEqual(storedFlow);
+  bundle.proposal.candidate.flow = {
+    nodes: [flow.nodes[0]],
+    edges: [{ id: "broken-edge", source: flow.nodes[0].id, target: "missing-node", label: "연결 확인 필요" }],
+  };
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(1);
+  await expect(page.locator(".react-flow__edge")).toHaveCount(0);
+  bundle.proposal.candidate.flow = { nodes: [], edges: [] };
+  await page.reload();
+  await expect(page.locator(".react-flow__node")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "이 탭에 표시할 산출물이 없어요.", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
 async function expectContained(page: Page) {
   await expect
     .poll(async () =>
@@ -117,8 +201,8 @@ test("흐름도의 모든 유형과 조작 UI는 밝고 목록 시안은 크기 
     "background-color",
     "rgb(255, 255, 255)",
   );
-  await expect(page.locator(".react-flow__edge-textbg").first()).toHaveCSS(
-    "fill",
+  await expect(page.locator(".react-flow__edgelabel-renderer .flow-edge-label").first()).toHaveCSS(
+    "background-color",
     "rgb(255, 255, 255)",
   );
   await page.locator(".canvas-node.action").click();

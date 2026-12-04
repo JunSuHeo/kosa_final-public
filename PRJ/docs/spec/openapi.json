@@ -2532,32 +2532,61 @@
             "name": "project_id",
             "in": "path",
             "required": true,
-            "schema": {"type": "string", "format": "uuid", "title": "Project Id"}
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
           },
           {
             "name": "proposal_id",
             "in": "path",
             "required": true,
-            "schema": {"type": "string", "format": "uuid", "title": "Proposal Id"}
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
           },
           {
             "name": "authorization",
             "in": "header",
             "required": false,
-            "schema": {"type": "string", "default": "", "title": "Authorization"}
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {"schema": {"$ref": "#/components/schemas/QuestionFeedbackInput"}}
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionFeedbackInput"
+              }
+            }
           }
         },
         "responses": {
-          "200": {"description": "Successful Response", "content": {"application/json": {"schema": {}}}},
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -3087,7 +3116,8 @@
               "header",
               "navigation",
               "filters",
-              "actions"
+              "actions",
+              "detail"
             ],
             "title": "Region",
             "default": "content"
@@ -3097,8 +3127,16 @@
               "type": "string"
             },
             "type": "array",
-            "maxItems": 12,
+            "maxItems": 40,
             "title": "Columns"
+          },
+          "column_widths": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "Column Widths"
           },
           "rows": {
             "items": {
@@ -3110,6 +3148,29 @@
             "type": "array",
             "maxItems": 30,
             "title": "Rows"
+          },
+          "source_element_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Element Id"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockPresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -3122,6 +3183,69 @@
           "target_screen_id"
         ],
         "title": "Block"
+      },
+      "BlockPresentation": {
+        "properties": {
+          "control": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "number",
+                  "date",
+                  "select",
+                  "checkbox",
+                  "textarea"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 800.0,
+                "minimum": 40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "emphasis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "primary",
+                  "secondary",
+                  "danger"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emphasis"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Options"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "BlockPresentation"
       },
       "ChangeTask": {
         "properties": {
@@ -4458,6 +4582,47 @@
         ],
         "title": "PublishInput"
       },
+      "QuestionFeedbackInput": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "appropriate",
+              "inappropriate"
+            ],
+            "title": "Result"
+          },
+          "reasons": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "no_question",
+                "too_many",
+                "irrelevant",
+                "repeated",
+                "unclear",
+                "missing",
+                "other"
+              ]
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Reasons"
+          },
+          "other": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Other",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "QuestionFeedbackInput"
+      },
       "Refresh": {
         "properties": {
           "refresh_token": {
@@ -4543,22 +4708,6 @@
           "password"
         ],
         "title": "Reset"
-      },
-      "QuestionFeedbackInput": {
-        "properties": {
-          "result": {"type": "string", "enum": ["appropriate", "inappropriate"], "title": "Result"},
-          "reasons": {
-            "items": {"type": "string", "enum": ["no_question", "too_many", "irrelevant", "repeated", "unclear", "missing", "other"]},
-            "type": "array",
-            "maxItems": 6,
-            "title": "Reasons"
-          },
-          "other": {"type": "string", "maxLength": 2000, "title": "Other", "default": ""}
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": ["result"],
-        "title": "QuestionFeedbackInput"
       },
       "RetryReviewInput": {
         "properties": {
@@ -4895,10 +5044,35 @@
               "form",
               "list",
               "detail",
-              "dashboard"
+              "dashboard",
+              "workspace",
+              "master_detail"
             ],
             "title": "Layout",
             "default": "form"
+          },
+          "source_screen_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Screen Id"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenPresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -4911,6 +5085,82 @@
           "blocks"
         ],
         "title": "Screen"
+      },
+      "ScreenPresentation": {
+        "properties": {
+          "coverage": {
+            "type": "string",
+            "enum": [
+              "matched_source",
+              "common_layout_only"
+            ],
+            "title": "Coverage"
+          },
+          "shell": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "header",
+                  "sidebar",
+                  "plain"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shell"
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabs"
+          },
+          "panels": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "horizontal",
+                  "vertical"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Panels"
+          },
+          "filter_columns": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 6.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Columns"
+          },
+          "style": {
+            "$ref": "#/components/schemas/SourceStyle"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "coverage"
+        ],
+        "title": "ScreenPresentation"
       },
       "Section": {
         "properties": {
@@ -5437,6 +5687,254 @@
           "ref"
         ],
         "title": "SourceInput"
+      },
+      "SourceStyle": {
+        "properties": {
+          "primary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "surface": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surface"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "border": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Border"
+          },
+          "sidebar_background": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Background"
+          },
+          "sidebar_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Text"
+          },
+          "header_background": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Background"
+          },
+          "header_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Text"
+          },
+          "table_header_background": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^#[0-9a-fA-F]{6}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Header Background"
+          },
+          "font": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "system",
+                  "sans",
+                  "serif",
+                  "mono"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font"
+          },
+          "spacing": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 32.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spacing"
+          },
+          "radius": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius"
+          },
+          "font_size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 10.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font Size"
+          },
+          "control_height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 20.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control Height"
+          },
+          "row_height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 20.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Height"
+          },
+          "sidebar_width": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 360.0,
+                "minimum": 80.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sidebar Width"
+          },
+          "header_height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 24.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Height"
+          },
+          "tab_height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 24.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tab Height"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SourceStyle"
       },
       "TableSeed": {
         "properties": {

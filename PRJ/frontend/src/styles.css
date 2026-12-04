@@ -988,12 +988,6 @@ a {
   border-radius: 7px;
   color: #fff;
 }
-.composer-hint {
-  font-size: 8px;
-  text-align: center;
-  color: #72627e;
-  padding-top: 9px;
-}
 .mention {
   display: flex;
   align-items: center;

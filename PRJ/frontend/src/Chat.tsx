@@ -9,7 +9,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { Bundle, Health, Job } from "./types";
+import type { Bundle, Health, Job, Question } from "./types";
 import { DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, useTabDraft } from "./drafts";
 
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
@@ -110,7 +110,8 @@ function Questions({
           {step + 1} / {job.questions.length}
         </span>
       </div>
-      <h3>{q.title}</h3>
+      <h3 className={!q.description?.trim() ? "question-legacy-title" : undefined}>{q.title}</h3>
+      {q.description?.trim() && <p className="question-description">{q.description}</p>}
       {!!job.partial.critical_questions && <p>중요한 정책을 확인하고 있습니다. 아직 결정하지 못한 경우 초안 생성은 대기하며, 취소할 수 있습니다.</p>}
       <div className="question-options">
         {q.options.map((option) => (
@@ -178,7 +179,7 @@ function Questions({
   );
 }
 
-type DialogueQuestion = { key: string; title: string; options: string[] };
+type DialogueQuestion = Question;
 type DialogueDraftState = { pending: boolean; failed: boolean; answer: string };
 function DialogueQuestionCard({
   question,
@@ -215,7 +216,8 @@ function DialogueQuestionCard({
       aria-label="업무 확인 질문"
     >
       <div className="eyebrow">함께 정할 내용</div>
-      <h3>{question.title}</h3>
+      <h3 className={!question.description?.trim() ? "question-legacy-title" : undefined}>{question.title}</h3>
+      {question.description?.trim() && <p className="question-description">{question.description}</p>}
       <div className="question-options">
         {question.options.map((option, index) => (
           <button
@@ -345,7 +347,7 @@ export default function Chat({
   const unsentSaveFailed = (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
   useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
   const questionSuffix = currentQuestions.map((question) =>
-    `\n\n${question.title}\n${question.options.join(" / ")}`,
+    `\n\n${question.title}${question.description ? `\n${question.description}` : ""}\n${question.options.join(" / ")}`,
   ).join("");
   const latestAssistant = bundle.messages.map((message) => message.role).lastIndexOf("assistant");
   useEffect(() => {
@@ -470,37 +472,6 @@ export default function Chat({
         <div ref={bottom} />
       </div>
       <div className="composer-area">
-        {brief && (
-          <details className="conversation-brief">
-            <summary>지금까지 정리한 업무</summary>
-            <dl>
-              <dt>현재 업무</dt>
-              <dd>{brief.current_work || "확인 중"}</dd>
-              <dt>불편한 점</dt>
-              <dd>{brief.problem || "확인 중"}</dd>
-              <dt>원하는 변화</dt>
-              <dd>{brief.desired_change || "확인 중"}</dd>
-              {brief.confirmed_facts.length > 0 && (
-                <>
-                  <dt>기존 시스템에서 확인</dt>
-                  <dd>{brief.confirmed_facts.join("\n")}</dd>
-                </>
-              )}
-              {brief.user_statements.length > 0 && (
-                <>
-                  <dt>말씀해 주신 내용</dt>
-                  <dd>{brief.user_statements.join("\n")}</dd>
-                </>
-              )}
-              {brief.open_questions.length > 0 && (
-                <>
-                  <dt>더 확인할 내용</dt>
-                  <dd>{brief.open_questions.join("\n")}</dd>
-                </>
-              )}
-            </dl>
-          </details>
-        )}
         {!busy &&
         !discussion?.questions?.length &&
         discussion?.suggestions?.length ? (
@@ -526,6 +497,7 @@ export default function Chat({
         )}
         <div className={`composer ${locked ? "is-locked" : ""}`}>
           <textarea
+            rows={2}
             aria-label="업무 대화 입력"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -550,7 +522,11 @@ export default function Chat({
           <div className="composer-bottom">
             <span className="model-label">
               <span className="status-dot" />
-              {health.ai_mode === "mock" ? "로컬 데모" : "업무 기획 AI"}
+              <span>{health.ai_mode === "mock" ? "로컬 데모" : "업무 기획 AI"}
+                {" - "}
+                {health.ai_mode === "mock"
+                  ? "데모 모드 · 예시 결과로 동작합니다"
+                  : "AI가 작성한 내용은 검토 후 확정해 주세요"}</span>
             </span>
             {busy ? (
               <button
@@ -585,11 +561,6 @@ export default function Chat({
         </button>
         {(unsentSaveFailed || stepsSaveFailed) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
         {unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}
-        <div className="composer-hint">
-          {health.ai_mode === "mock"
-            ? "데모 모드 · 예시 결과로 동작합니다"
-            : "AI가 작성한 내용은 검토 후 확정해 주세요"}
-        </div>
       </div>
     </>
   );

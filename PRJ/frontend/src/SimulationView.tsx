@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Snapshot } from "./types";
+import type { Block, Snapshot } from "./types";
+import { BusinessFrame, designStyle, isBusinessScreen } from "./ScreenLayout";
 import {
   expectationMatches,
   initialState,
@@ -97,6 +98,164 @@ function Experience({
       ),
     );
     setSent(false);
+  };
+  const renderBlock = (block: Block) => {
+    const binding = p.simulation.inputs.find(
+      (b) => b.block_id === block.id,
+    );
+    const field =
+      binding &&
+      p.simulation.fields.find((f) => f.id === binding.field_id);
+    const action = p.simulation.actions.find(
+      (a) => a.block_id === block.id,
+    );
+    const table = p.simulation.tables.find(
+      (t) => t.block_id === block.id,
+    );
+    if (field)
+      return (
+        <label key={block.id} className="simulation-field">
+          {block.label}
+          {field.required && " *"}
+          {field.type === "select" || field.type === "role" ? (
+            <select
+              value={String(state.values[field.id] ?? "")}
+              onChange={(e) => setValue(field.id, e.target.value)}
+            >
+              <option value="">선택해 주세요</option>
+              {field.options.map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          ) : field.type === "boolean" ? (
+            <input
+              type="checkbox"
+              checked={state.values[field.id] === true}
+              onChange={(e) => setValue(field.id, e.target.checked)}
+            />
+          ) : block.presentation?.control === "textarea" ? (
+            <textarea value={String(state.values[field.id] ?? "")} onChange={(e) => setValue(field.id, e.target.value)} />
+          ) : (
+            <input
+              type={field.type === "number" ? "number" : block.presentation?.control === "date" ? "date" : "text"}
+              value={String(state.values[field.id] ?? "")}
+              min={field.minimum ?? undefined}
+              max={field.maximum ?? undefined}
+              onChange={(e) =>
+                setValue(
+                  field.id,
+                  field.type === "number"
+                    ? e.target.value === ""
+                      ? null
+                      : Number(e.target.value)
+                    : e.target.value,
+                )
+              }
+            />
+          )}
+        </label>
+      );
+    if (table)
+      return (
+        <div key={block.id} className="wire-table-scroll">
+          <h3>{block.label}</h3>
+          <table>
+            <thead>
+              <tr>
+                {block.columns?.map((v, i) => (
+                  <th key={i} style={block.column_widths?.[i] ? { minWidth: block.column_widths[i], width: block.column_widths[i] } : undefined}>{v}</th>
+                ))}
+                <th>선택</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.tables[table.id]?.map((row, i) => {
+                const values = {
+                  ...state.values,
+                  ...Object.fromEntries(
+                    table.field_ids.map((id, j) => [id, row[j]]),
+                  ),
+                };
+                const enabled = matches(table.select_when, values);
+                return (
+                  <tr key={i}>
+                    {row.map((v, j) => (
+                      <td key={j}>{String(v ?? "")}</td>
+                    ))}
+                    <td>
+                      <button
+                        disabled={!enabled}
+                        onClick={() =>
+                          setState((s) => selectRow(p, s, table, row))
+                        }
+                      >
+                        {enabled ? "선택" : "선택 불가"}
+                      </button>
+                      {!enabled && (
+                        <small>{table.selection_message}</small>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+    if (action) {
+      const enabled =
+        action.status === "ready" &&
+        matches(action.enabled_when, state.values);
+      return (
+        <div key={block.id} className="simulation-action">
+          <button
+            className="primary"
+            disabled={!enabled}
+            onClick={() =>
+              setState((s) =>
+                runAction(
+                  p,
+                  s,
+                  action,
+                  p.simulation.inputs
+                    .filter((b) =>
+                      screen?.blocks.some((x) => x.id === b.block_id),
+                    )
+                    .map((b) => b.field_id),
+                ),
+              )
+            }
+          >
+            {block.label}
+          </button>
+          {!enabled && (
+            <small>
+              {action.status === "unsupported"
+                ? "모의 실행 미지원: "
+                : action.status === "needs_confirmation"
+                  ? "확인 필요: "
+                  : "실행 조건: "}
+              {action.reason || "현재 조건에서 사용할 수 없습니다."}
+            </small>
+          )}
+        </div>
+      );
+    }
+    if (block.type === "heading")
+      return <h3 key={block.id}>{block.label}</h3>;
+    if (["input", "button", "navigation", "table"].includes(block.type))
+      return (
+        <div key={block.id}>
+          <strong>{block.label}</strong>
+          <p>모의 실행 미지원 — 이 요소의 동작 정의가 없습니다.</p>
+        </div>
+      );
+    return (
+      <div key={block.id}>
+        <strong>{block.label}</strong>
+        <p>{block.content}</p>
+      </div>
+    );
   };
   return (
     <div className="simulation-view">
@@ -204,164 +363,9 @@ function Experience({
           </p>
         </details>
       )}
-      <div className="simulation-page" aria-label="모의 테스트 화면">
-        <h2>{screen?.title}</h2>
-        {screen?.blocks.map((block) => {
-          const binding = p.simulation.inputs.find(
-            (b) => b.block_id === block.id,
-          );
-          const field =
-            binding &&
-            p.simulation.fields.find((f) => f.id === binding.field_id);
-          const action = p.simulation.actions.find(
-            (a) => a.block_id === block.id,
-          );
-          const table = p.simulation.tables.find(
-            (t) => t.block_id === block.id,
-          );
-          if (field)
-            return (
-              <label key={block.id} className="simulation-field">
-                {block.label}
-                {field.required && " *"}
-                {field.type === "select" || field.type === "role" ? (
-                  <select
-                    value={String(state.values[field.id] ?? "")}
-                    onChange={(e) => setValue(field.id, e.target.value)}
-                  >
-                    <option value="">선택해 주세요</option>
-                    {field.options.map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
-                  </select>
-                ) : field.type === "boolean" ? (
-                  <input
-                    type="checkbox"
-                    checked={state.values[field.id] === true}
-                    onChange={(e) => setValue(field.id, e.target.checked)}
-                  />
-                ) : (
-                  <input
-                    type={field.type === "number" ? "number" : "text"}
-                    value={String(state.values[field.id] ?? "")}
-                    min={field.minimum ?? undefined}
-                    max={field.maximum ?? undefined}
-                    onChange={(e) =>
-                      setValue(
-                        field.id,
-                        field.type === "number"
-                          ? e.target.value === ""
-                            ? null
-                            : Number(e.target.value)
-                          : e.target.value,
-                      )
-                    }
-                  />
-                )}
-              </label>
-            );
-          if (table)
-            return (
-              <div key={block.id} className="wire-table-scroll">
-                <h3>{block.label}</h3>
-                <table>
-                  <thead>
-                    <tr>
-                      {block.columns?.map((v, i) => (
-                        <th key={i}>{v}</th>
-                      ))}
-                      <th>선택</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {state.tables[table.id]?.map((row, i) => {
-                      const values = {
-                        ...state.values,
-                        ...Object.fromEntries(
-                          table.field_ids.map((id, j) => [id, row[j]]),
-                        ),
-                      };
-                      const enabled = matches(table.select_when, values);
-                      return (
-                        <tr key={i}>
-                          {row.map((v, j) => (
-                            <td key={j}>{String(v ?? "")}</td>
-                          ))}
-                          <td>
-                            <button
-                              disabled={!enabled}
-                              onClick={() =>
-                                setState((s) => selectRow(p, s, table, row))
-                              }
-                            >
-                              {enabled ? "선택" : "선택 불가"}
-                            </button>
-                            {!enabled && (
-                              <small>{table.selection_message}</small>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            );
-          if (action) {
-            const enabled =
-              action.status === "ready" &&
-              matches(action.enabled_when, state.values);
-            return (
-              <div key={block.id} className="simulation-action">
-                <button
-                  className="primary"
-                  disabled={!enabled}
-                  onClick={() =>
-                    setState((s) =>
-                      runAction(
-                        p,
-                        s,
-                        action,
-                        p.simulation.inputs
-                          .filter((b) =>
-                            screen.blocks.some((x) => x.id === b.block_id),
-                          )
-                          .map((b) => b.field_id),
-                      ),
-                    )
-                  }
-                >
-                  {block.label}
-                </button>
-                {!enabled && (
-                  <small>
-                    {action.status === "unsupported"
-                      ? "모의 실행 미지원: "
-                      : action.status === "needs_confirmation"
-                        ? "확인 필요: "
-                        : "실행 조건: "}
-                    {action.reason || "현재 조건에서 사용할 수 없습니다."}
-                  </small>
-                )}
-              </div>
-            );
-          }
-          if (block.type === "heading")
-            return <h3 key={block.id}>{block.label}</h3>;
-          if (["input", "button", "navigation", "table"].includes(block.type))
-            return (
-              <div key={block.id}>
-                <strong>{block.label}</strong>
-                <p>모의 실행 미지원 — 이 요소의 동작 정의가 없습니다.</p>
-              </div>
-            );
-          return (
-            <div key={block.id}>
-              <strong>{block.label}</strong>
-              <p>{block.content}</p>
-            </div>
-          );
-        })}
+      <div className={`simulation-page ${screen && isBusinessScreen(screen) ? "simulation-business" : ""}`} style={designStyle(snapshot.design_profile, screen)} aria-label="모의 테스트 화면">
+        {screen && !isBusinessScreen(screen) && <h2>{screen.title}</h2>}
+        {screen && (isBusinessScreen(screen) ? <BusinessFrame screen={screen} renderBlock={renderBlock} /> : screen.blocks.map(renderBlock))}
       </div>
       <p className="simulation-result" role="status" aria-live="polite">
         {state.message || "입력하거나 버튼을 눌러 동작을 확인하세요."}

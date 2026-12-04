@@ -41,6 +41,8 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 ## 생성·승인 흐름
 
+질문은 기존 key/title/options에 선택적 nullable description을 추가한다. 새 질문의 title은 짧은 주제, description은 배경·확인 이유다. 정책 충돌 질문은 conflict.title과 conflict.reason을 각각 title/description으로 전달하고 대화 기록에도 둘 다 보존한다. 기존 JSONB 질문은 재작성하지 않으며 DB migration은 없다.
+
 첫 AI 초안 평가에서 `main.py`는 프로젝트 소유권과 첫 생성 proposal·최신 job을 검사한다. `question_feedback.py`는 완료된 대화의 질문 카드와 사용자 입력을 평가에 연결하고, PostgreSQL 트랜잭션 advisory lock으로 단일 Markdown에 대한 중복 검사와 원자적 파일 교체를 직렬화한다. 평가는 대화와 revision 밖에 보관한다. `worker.py`는 실제 `business.v2` 대화에서 동일 작성자·업무·모델 설정의 최근 사례를 골라 입력으로 전달한다. `generation.py`는 이 대화에 `requirement_evaluation.md`를 사용한다.
 
 1. `POST /api/projects`는 프로젝트·초기 revision 0·generate job을 한 트랜잭션으로 만든다.
@@ -194,3 +196,9 @@ FastAPI의 `mount`는 앱별로 판단한다.
 ## 정책 기반 생성
 
 `planning_schema.py`는 선택적 Snapshot.planning 계약, `planning.py`는 근거·연결 검사, `planning_pipeline.py`는 구간별 대화 정리·질문 대기·단계별 재개·의미 검토를 담당한다. 정책 근거 검사(`planning.validate_evidence`)는 출처 규칙을 먼저 검사한 뒤 제공되지 않은 근거 ID·원문에 없거나 공백뿐인 인용을 제거하고, 근거가 모두 빠진 확정 정책을 `unresolved`/`inference`로 낮추며 그 정책의 대체를 무효로 한다(대체된 정책은 이전 상태 유지). `call(..., check=)`로 체크포인트 저장 전에 정리해 제거한 인용문을 저장하지 않고, 제거·강등을 `partial.policy_evidence_removed`에 남긴다(job은 계속 진행). 새 업무 대화 job은 business.v3에 고정한다. 기존 JSONB partial/snapshot을 사용하며 신규 테이블은 없다. 중요한 질문은 answers API의 question_round로 검증한다. 승인 때 구조·의미 차단을 다시 확인한다. [계약·검증 안내](../docs/planning-simulation.md).
+
+## 저장소 UI 생성 컨텍스트
+
+worker가 기획의 고정 code_snapshot_id 분석본에서 repository_ui.py로 리터럴 화면 힌트를 추출해 job.partial에 고정한다. 생성·수정·보정 컨텍스트에 전달하며 추가 모델 호출이나 신규 DB 테이블은 없다. 대상 코드는 실행하지 않고 공유 응답에 내부 힌트를 노출하지 않는다. [저장소 업무 UI 시안 계약·검증](../docs/repository-ui-wireframes.md).
+
+저장소 UI v2는 TSX 구문과 고정 분석본 내부의 참조를 읽고 화면·요소 ID를 모델에 전달한다. worker가 선택 참조를 검증한 뒤 안전한 presentation을 화면 JSON에 고정한다. 화면 대응에는 대화 요약·답변·선택 화면도 사용한다. v1 partial은 다시 추출하지 않는다. 직접 편집은 원본 참조·표시 설정을 유지하고 공유는 참조를 제거한다. 새 DB 테이블/마이그레이션은 없다. 추출 상한·지원 값·동적 표현의 한계는 [저장소 UI 안내](../docs/repository-ui-wireframes.md#원본-구성스타일-반영-v2)를 따른다.

@@ -112,10 +112,53 @@ test("확인본에서 직접 편집하여 보관 중인 초안을 덮어쓸 수 
 
 test("확인본이 비어 있어도 보관 중인 초안의 검토 도구를 유지한다", async ({ page }) => {
   await setup(page, { pending: true, empty: true });
-  await page.getByRole("button", { name: "아직 확인본이 없어요", exact: true }).click();
+  await page.goto(`/?project=${A}&confirmed=1`);
   await expect(page.getByRole("button", { name: "내용 확인", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "내용 확인", exact: true }).click();
   await expect(page.locator(".business-review")).toContainText("작성 중인 개선안");
+});
+
+test("초안 상단은 탭과 상태·행동 두 줄이며 내용 확인은 승인 없이 검토를 연다", async ({ page }) => {
+  const state = await setup(page, { pending: true, empty: true });
+  state.all[A].proposal.candidate.source_context = { source_id: source.id, snapshot_id: "code", name: "캐터링", repository: "fixture", ref: "HEAD", commit_sha: "a".repeat(40), analysis_version: "fixture", files_analyzed: 1, analysis_paths: [], excluded: {}, evidence: [] };
+  await page.reload();
+  await page.getByRole("button", { name: "업무 대화", exact: true }).click();
+  const workspace = page.locator(".workspace");
+  await expect(workspace.locator(".workspace-source, .journey-stage, .export-guide, .review-document-bar, .document-toolbar, .tab-ready")).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "아직 확인본이 없어요", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "내보내기", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "작성 중인 초안", exact: true })).toHaveText("초안 · 미확정");
+  await expect(workspace.getByRole("tab", { name: "기획 내용", exact: true })).toHaveCSS("font-size", "12px");
+  const tabs = (await workspace.locator(".workspace-tabs").boundingBox())!;
+  const status = (await workspace.locator(".version-bar").boundingBox())!;
+  const body = (await workspace.locator(".document-scroll").boundingBox())!;
+  expect(status.y).toBeCloseTo(tabs.y + tabs.height, 0);
+  expect(body.y).toBeCloseTo(status.y + status.height, 0);
+  expect(tabs.height + status.height).toBeLessThanOrEqual(96);
+  await workspace.getByRole("button", { name: "초안 내용 확인", exact: true }).click();
+  await expect(page.locator(".business-review")).toBeVisible();
+  expect(state.decisionStarted).toBe(false);
+  expect(state.all[A].project.current_version).toBe(0);
+});
+
+test("초안에서는 내보내기를 숨기고 확인본 선택 시 해당 버전만 내려받는다", async ({ page }) => {
+  const state = await setup(page, { pending: true });
+  const workspace = page.locator(".workspace");
+  await expect(workspace.getByRole("button", { name: "내보내기", exact: true })).toHaveCount(0);
+  const exports: string[] = [];
+  await page.route(`**/api/projects/${A}/revisions/1/export?format=*`, route => {
+    exports.push(route.request().url());
+    return route.fulfill({ contentType: "application/json", headers: { "Content-Disposition": 'attachment; filename="studio-v1.json"' }, body: JSON.stringify({ version: 1, snapshot: state.all[A].revision.snapshot }) });
+  });
+  await workspace.getByRole("button", { name: "현업 확인본 v1", exact: true }).click();
+  await workspace.getByRole("button", { name: "내보내기", exact: true }).click();
+  const downloaded = page.waitForEvent("download");
+  await workspace.getByRole("button", { name: "기획 데이터 (.json)", exact: true }).click();
+  expect((await downloaded).suggestedFilename()).toBe("studio-v1.json");
+  expect(exports).toHaveLength(1);
+  expect(exports[0]).toContain("/revisions/1/export?format=json");
+  await workspace.getByRole("button", { name: "작성 중인 초안", exact: true }).click();
+  await expect(workspace.getByRole("button", { name: "내보내기", exact: true })).toHaveCount(0);
 });
 
 test("프로젝트 생성 응답이 유실되어도 같은 입력의 재시도는 같은 ID를 사용한다", async ({ page }) => {
@@ -533,4 +576,71 @@ test("로그아웃 API가 실패해 재로드되지 않아도 같은 페이지�
   // The URL still names the project, so login returns straight to it.
   await expect(page.getByLabel("업무 대화 입력")).toBeVisible();
   await expect(page.getByLabel("업무 대화 입력")).toHaveValue("");
+});
+
+for (const width of [1440, 390]) {
+  for (const kind of ["discuss", "generate"]) {
+    test(`질문 제목·설명 분리와 두 줄 입력창 ${kind} ${width}px`, async ({ page }) => {
+      const state = await setup(page);
+      state.all[A] = data(A, true);
+      const title = "사용품목·미사용품목 분류 기준";
+      const description = "분류 기준이 정해지지 않아 선택값의 실제 조회 결과를 확정할 수 없습니다.";
+      const current = { ...question, title, description };
+      state.all[A].job = {
+        id: "question-layout", kind, status: kind === "discuss" ? "completed" : "awaiting_answers",
+        stage: "questions", questions: kind === "generate" ? [current] : [],
+        partial: kind === "discuss" ? { discussion: { reply: "정리했어요", questions: [current] } } : {},
+        base_version: 0,
+      };
+      const content = `정리했어요\n\n${title}\n${description}\n${current.options.join(" / ")}`;
+      await page.route(`**/api/projects/${A}`, route => route.fulfill({ json: {
+        ...state.all[A], messages: [{ id: 1, role: "assistant", content }],
+      } }));
+      await page.route("**/health", route => route.fulfill({ json: { auth_mode: "supabase", ai_mode: "live", status: "ok", provider: "openai", model: "fixture-model" } }));
+      await page.setViewportSize({ width, height: 1000 });
+      await page.reload();
+      const card = page.locator(".question-card");
+      await expect(card.locator("h3")).toHaveText(title);
+      await expect(card.locator(".question-description")).toHaveText(description);
+      expect(await card.locator("h3").evaluate(el => Number(getComputedStyle(el).fontWeight))).toBeGreaterThan(400);
+      await expect(card.locator(".question-description")).toHaveCSS("font-weight", "400");
+      if (kind === "discuss") await expect(page.locator(".message.assistant")).not.toContainText(description);
+      await expect(page.locator(".conversation-brief")).toHaveCount(0);
+      await expect(page.locator(".composer-hint")).toHaveCount(0);
+      const label = page.locator(".model-label");
+      await expect(label).toHaveText("업무 기획 AI - AI가 작성한 내용은 검토 후 확정해 주세요");
+      const textarea = page.getByLabel("업무 대화 입력");
+      const size = await textarea.evaluate(el => {
+        const style = getComputedStyle(el);
+        return { height: el.getBoundingClientRect().height, lineHeight: parseFloat(style.lineHeight), minimum: parseFloat(style.minHeight) };
+      });
+      expect(Math.abs(size.height - size.lineHeight * 2)).toBeLessThan(2);
+      expect(Math.abs(size.minimum - size.lineHeight * 2)).toBeLessThan(2);
+      const labelBox = (await label.boundingBox())!;
+      const buttonBox = (await page.locator(".composer-bottom > button").boundingBox())!;
+      expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(buttonBox.x);
+      expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(width);
+      if (width === 1440) await expect(page.locator(".brief-summary")).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath("chat-layout.png") });
+      if (kind === "discuss") {
+        await card.getByRole("button", { name: "팀장", exact: true }).click();
+        await card.getByRole("button", { name: "답변 보내기", exact: true }).click();
+        await expect.poll(() => state.jobs.length).toBe(1);
+        expect(state.jobs[0].request).toBe(`${title}\n답변: 팀장`);
+      } else {
+        await card.getByRole("button", { name: "팀장", exact: true }).click();
+        await card.getByRole("button", { name: "기획 시작", exact: true }).click();
+        await expect.poll(() => state.answers.length).toBe(1);
+        expect(state.answers[0].answers).toEqual({ decision: "팀장" });
+      }
+    });
+  }
+}
+
+test("설명이 없는 기존 질문은 원문을 보통 굵기로 보존하고 데모 안내를 입력창에 표시한다", async ({ page }) => {
+  await setup(page, { questions: true });
+  await expect(page.locator(".dialogue-question h3")).toHaveText(question.title);
+  await expect(page.locator(".dialogue-question h3")).toHaveCSS("font-weight", "400");
+  await expect(page.locator(".question-description")).toHaveCount(0);
+  await expect(page.locator(".model-label")).toHaveText("로컬 데모 - 데모 모드 · 예시 결과로 동작합니다");
 });

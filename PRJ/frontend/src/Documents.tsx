@@ -23,17 +23,18 @@ import {
   X,
 } from "lucide-react";
 import type { Feature, FlowNode, Requirement, Snapshot, Tab } from "./types";
+import { FlowCanvas } from "./FlowCanvas";
 
 type Update = (fn: (snapshot: Snapshot) => void) => void;
 type Selection = (id: string) => void;
-type PlanNode = CanvasNode<
+export type PlanNode = CanvasNode<
   { label: string; kind: string; subtitle: string; priority?: string },
   "plan"
 >;
-function CanvasCard({ data, selected }: NodeProps<PlanNode>) {
+function CanvasCard({ data, selected, measuring = false }: Pick<NodeProps<PlanNode>, "data" | "selected"> & { measuring?: boolean }) {
   return (
-    <div className={`canvas-node ${data.kind} ${selected ? "selected" : ""}`}>
-      <Handle type="target" position={Position.Left} />
+    <div className={`${measuring ? "flow-card-measure" : "canvas-node"} ${data.kind} ${selected ? "selected" : ""}`}>
+      {!measuring && <Handle type="target" position={Position.Left} />}
       <div className="node-meta">
         <span>
           {data.kind === "prd"
@@ -56,26 +57,48 @@ function CanvasCard({ data, selected }: NodeProps<PlanNode>) {
       </div>
       <strong>{data.label}</strong>
       {data.subtitle && <small>{data.subtitle}</small>}
-      <Handle type="source" position={Position.Right} />
+      {!measuring && <Handle type="source" position={Position.Right} />}
     </div>
   );
 }
 const nodeTypes = { plan: CanvasCard };
-export function Canvas({
-  snapshot,
-  mode,
-  selected,
-  onSelect,
-  editing,
-  update,
-}: {
+type CanvasProps = {
   snapshot: Snapshot;
   mode: "features" | "flow";
   selected: string | null;
   onSelect: Selection;
   editing: boolean;
   update: Update;
-}) {
+};
+export function Canvas(props: CanvasProps) {
+  if (props.mode === "flow") {
+    // Coordinates remain editable without remounting the canvas after every drag.
+    const identity = JSON.stringify([
+      props.editing,
+      props.snapshot.flow.nodes.map(node => props.editing ? { ...node, x: 0, y: 0 } : node),
+      props.snapshot.flow.edges,
+    ]);
+    return <FlowCanvas
+      key={identity}
+      flow={props.snapshot.flow}
+      selected={props.selected}
+      onSelect={props.onSelect}
+      editing={props.editing}
+      nodeTypes={nodeTypes}
+      Card={CanvasCard}
+      onMove={(id, x, y) => props.update(snapshot => {
+        const node = snapshot.flow.nodes.find(node => node.id === id);
+        if (node) { node.x = x; node.y = y; }
+      })}
+    />;
+  }
+  return <DocumentCanvas {...props} />;
+}
+function DocumentCanvas({
+  snapshot,
+  selected,
+  onSelect,
+}: Pick<CanvasProps, "snapshot" | "selected" | "onSelect">) {
   const [nodes, setNodes, onNodesChange] = useNodesState<PlanNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const computed = useMemo(() => {
@@ -115,47 +138,38 @@ export function Canvas({
         markerEnd: { type: MarkerType.ArrowClosed },
         style: { stroke: "#94a3b8" },
       });
-    if (mode === "features") {
+    add(
+      "prd-root",
+      snapshot.prd.title,
+      "prd",
+      0,
+      Math.max(0, snapshot.features.length * 65 - 80),
+      `${snapshot.requirements.length}개 요구사항 · ${snapshot.features.length}개 기능`,
+    );
+    let row = 0;
+    snapshot.requirements.forEach((r) => {
+      const children = snapshot.features.filter(
+        (f) => f.requirement_id === r.id,
+      );
+      const y = row * 145;
       add(
-        "prd-root",
-        snapshot.prd.title,
-        "prd",
-        0,
-        Math.max(0, snapshot.features.length * 65 - 80),
-        `${snapshot.requirements.length}개 요구사항 · ${snapshot.features.length}개 기능`,
+        r.id,
+        r.title,
+        "requirement",
+        330,
+        y,
+        `${r.id} · ${children.length}개 기능`,
+        r.priority,
       );
-      let row = 0;
-      snapshot.requirements.forEach((r) => {
-        const children = snapshot.features.filter(
-          (f) => f.requirement_id === r.id,
-        );
-        const y = row * 145;
-        add(
-          r.id,
-          r.title,
-          "requirement",
-          330,
-          y,
-          `${r.id} · ${children.length}개 기능`,
-          r.priority,
-        );
-        edge(`root-${r.id}`, "prd-root", r.id);
-        children.forEach((f, i) => {
-          add(f.id, f.title, "feature", 680, y + i * 145, f.actor);
-          edge(`f-${f.id}`, r.id, f.id);
-        });
-        row += Math.max(1, children.length) + 0.3;
+      edge(`root-${r.id}`, "prd-root", r.id);
+      children.forEach((f, i) => {
+        add(f.id, f.title, "feature", 680, y + i * 145, f.actor);
+        edge(`f-${f.id}`, r.id, f.id);
       });
-    } else {
-      snapshot.flow.nodes.forEach((x) =>
-        add(x.id, x.title, x.type, x.x, x.y, x.section),
-      );
-      snapshot.flow.edges.forEach((x) =>
-        edge(x.id, x.source, x.target, x.label),
-      );
-    }
+      row += Math.max(1, children.length) + 0.3;
+    });
     return { n, e };
-  }, [snapshot, mode, selected]);
+  }, [snapshot, selected]);
   useEffect(() => {
     setNodes(computed.n);
     setEdges(computed.e);
@@ -170,17 +184,7 @@ export function Canvas({
         nodeTypes={nodeTypes}
         onNodeClick={(_, n) => onSelect(n.id)}
         onPaneClick={() => onSelect("")}
-        onNodeDragStop={(_, n) => {
-          if (editing && mode === "flow")
-            update((s) => {
-              const target = s.flow.nodes.find((x) => x.id === n.id);
-              if (target) {
-                target.x = Math.round(n.position.x);
-                target.y = Math.round(n.position.y);
-              }
-            });
-        }}
-        nodesDraggable={editing && mode === "flow"}
+        nodesDraggable={false}
         nodesConnectable={false}
         edgesReconnectable={false}
         deleteKeyCode={null}
@@ -212,23 +216,10 @@ export function Canvas({
         />
       </ReactFlow>
       <div className="canvas-legend">
-        {mode === "features" ? (
-          <>
-            <span className="legend-dot purple" />
-            요구사항
-            <span className="legend-dot" />
-            기능
-          </>
-        ) : (
-          <>
-            <span className="legend-dot purple" />
-            화면
-            <span className="legend-dot amber" />
-            분기
-            <span className="legend-dot" />
-            행동
-          </>
-        )}
+        <span className="legend-dot purple" />
+        요구사항
+        <span className="legend-dot" />
+        기능
         <span className="legend-hint">드래그로 이동 · 스크롤로 확대</span>
       </div>
     </div>
@@ -251,25 +242,8 @@ export function PrdDocument({
   readOnly?: boolean;
 }) {
   const groups = [...new Set(snapshot.prd.sections.map((s) => s.group))];
-  const completion = snapshot.prd.sections.length
-    ? Math.round(
-        (snapshot.prd.sections.filter((s) => s.content.trim()).length /
-          snapshot.prd.sections.length) *
-          100,
-      )
-    : 0;
   return (
     <>
-      <div className="document-toolbar">
-        <div className="completion">
-          <span>기획 내용 작성률</span>
-          <div>
-            <i style={{ width: `${completion}%` }} />
-          </div>
-          <strong>{completion}%</strong>
-        </div>
-        <span className="subtle">{snapshot.prd.sections.length}개 항목</span>
-      </div>
       <div className="document-scroll">
         <div className="document-page">
           <div className="document-cover">

@@ -21,9 +21,9 @@ test("초안 문서로 이동·강조하고 수정 대화와 확인본 저장을
   await expect(page.getByRole("tab")).toHaveCount(0);
   await draft(page);
   const before = await readBundle(page, id);
-  await page
-    .getByRole("button", { name: "아직 확인본이 없어요", exact: true })
-    .click();
+  await expect(
+    page.getByRole("button", { name: "아직 확인본이 없어요", exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "내용 확인", exact: true }).click();
   await expect(
     page.getByRole("tab", { name: "기획 내용", exact: true }),
