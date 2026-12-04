@@ -8,11 +8,12 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from . import api_spec_evidence
-from .api_spec_schema import ApiSpec, ApiSpecError, final_decision, validate_api_spec
+from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .route_verification import VERIFIER_VERSION, verify_routes
+from .route_verification.model import unconfirmed
 from .source_api import CONSENT_SCOPE, require_code_consent, require_project_source
 
 log = logging.getLogger(__name__)
@@ -179,7 +180,12 @@ def _stored_pack(project_id, version, attempt, code, snapshot):
     return stored["evidence_pack"]
 
 
-def _verified(spec, source_context, files):
+REMOVED_EVIDENCE_REASON = "고정 발췌와 맞지 않는 인용이 있어 기존 API 판단을 확인할 수 없습니다."
+
+
+def _verified(spec, source_context, files, removed=None):
+    """removed: validate_api_spec's {reason: {endpoint id: removed evidence IDs}}; those endpoints stay unconfirmed."""
+    removed = {reason: names for reason, names in (removed or {}).items() if names}
     try:
         checks = verify_routes(spec, source_context, files)
     except Exception as exc:
@@ -189,7 +195,18 @@ def _verified(spec, source_context, files):
                          "any_method": False, "config_prefix_excluded": False}
             for item in spec["endpoints"] if item["action"] in ("reuse", "modify")
         }
-    return {"spec": spec, "verification": {"version": VERIFIER_VERSION, **final_decision(spec, checks), "endpoints": checks}}
+    for reason in REMOVAL_REASONS:  # an endpoint with both reasons reports unknown_evidence
+        for name in removed.get(reason, {}):
+            checks[name] = unconfirmed(reason)
+    decision = final_decision(spec, checks)
+    affected = {name for names in removed.values() for name in names}
+    if affected and all(item["id"] in affected for item in spec["endpoints"]):
+        # Every endpoint is an existing API judged only on citations the fixed excerpts do not back.
+        decision = {"decision": "undetermined", "reason": REMOVED_EVIDENCE_REASON}
+    result = {"spec": spec, "verification": {"version": VERIFIER_VERSION, **decision, "endpoints": checks}}
+    for reason, names in removed.items():
+        result[reason] = [{"endpoint_id": name, "evidence_ids": ids} for name, ids in names.items()]
+    return result
 
 
 def _process(project_id, version, lock):
@@ -245,8 +262,12 @@ def _process(project_id, version, lock):
         if not _jsonb_safe(output):
             raise ApiSpecError("AI output cannot be stored")
         spec = ApiSpec.model_validate(output).model_dump()
-        validate_api_spec(spec, snapshot)
-        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"])
+        removed = validate_api_spec(spec, snapshot)
+        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"], removed)
+        if any(removed.values()):
+            # Counts only, never IDs or quotes: lets operators see how often removal replaces a failed spec.
+            log.warning("api_spec_evidence_removed project=%s version=%s %s", project_id, version,
+                        " ".join(f"{reason}={sum(map(len, names.values()))}" for reason, names in removed.items()))
         if pack is not None or retrieval:
             result["retrieval"] = pack["retrieval"] if pack is not None else retrieval
     except Exception as exc:
@@ -322,6 +343,11 @@ def _public_result(result, source_context, pack=None, code=None):
             | {"evidence_id": cited["evidence_id"]}
             for cited in endpoint["evidence"] if cited["evidence_id"] in located
         ]
+    for reason in REMOVAL_REASONS:
+        if reason in public:
+            # Removed citations are not evidence: developers see only which endpoints lost how many.
+            public[reason] = [{"endpoint_id": item["endpoint_id"], "count": len(item["evidence_ids"])}
+                              for item in public[reason]]
     return public
 
 

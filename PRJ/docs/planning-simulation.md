@@ -15,7 +15,7 @@
 ## 서버 계약
 
 - 새 업무 대화 생성/수정/보정 job은 `business.v3`와 `partial.pipeline_version=planning.v1`에 고정한다. 기존 job과 일반 생성 모드의 계약은 유지한다.
-- `partial.history_cutoff`까지의 메시지를 ID 순서로 구간 처리한다. 메시지 ID·정확한 짧은 원문을 검증하고, 과거 정책을 누락한 출력은 실패 처리한다. 확정 사용자 정책에는 사용자 메시지, 코드 동작에는 코드 근거가 필요하다.
+- `partial.history_cutoff`까지의 메시지를 ID 순서로 구간 처리한다. 메시지 ID·정확한 짧은 원문을 검증하고, 과거 정책을 누락한 출력은 실패 처리한다. 출처 규칙(확정 정책은 근거가 있어야 하고 출처에 맞는 종류여야 함, 추정은 확정 불가)은 모델 출력 그대로 먼저 검사해 어기면 실패한다. 그 뒤 제공되지 않은 사용자 메시지·코드 근거 ID(`unknown_evidence`)나 원문에 없거나 공백뿐인 인용(`quote_mismatch`)은 job을 실패시키지 않고 그 근거만 제거하며, 근거가 모두 빠진 확정 정책은 `unresolved`/`inference`(확인 필요)로 낮춘다. 낮춘 정책의 대체(`replaces`)는 무효로 하고, 대체된 정책은 모델에 준 이전 상태로 되돌린다. 검사·정리는 체크포인트를 저장하기 전에 하므로 제거한 인용문은 job에 저장되지 않으며, 제거·강등·대체 취소는 job `partial.policy_evidence_removed`에 단계별로 ID·이유만 남긴다(`planning.validate_evidence`, `planning_pipeline.call`의 `check`). 확정 사용자 정책에는 사용자 메시지, 코드 동작에는 코드 근거가 필요하다.
 - 정책 상태는 confirmed/unresolved/excluded/superseded, 출처는 user/existing_code/inference다. 추론만으로 확정할 수 없다. 명시적 번복은 기존 ID를 보존한 채 대체한다.
 - 중요한 질문은 `partial.question_round`와 회차가 붙은 question key를 사용한다. 기존 answers API에 `question_round`를 전달한다. 답변 key·기준 버전·회차를 검증하며, 같은 회차/답변은 멱등이고 다른 답변은409다. 중요 질문의 가정 진행은 없다.
 - 완료한 구간·생성·검토·보정은 partial에 저장한다. 질문은 worker를 점유하지 않는다. 외부 호출은 저장 직전 중단되면 반복될 수 있다. 새 비용·시간 제한 없이 단계별 usage·소요 시간을 기록하며 비용은 공급자가 보고하는 범위에서만 확인할 수 있다.

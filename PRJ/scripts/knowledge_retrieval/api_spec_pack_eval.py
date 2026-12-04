@@ -164,8 +164,10 @@ def run(args):
             output, record["usage"] = api_specs.generate_api_spec(pins, basis)
             spec = ApiSpec.model_validate(output).model_dump()
             record["decision"] = spec["decision"]
-            validate_api_spec(spec, basis)
-            checks = api_specs._verified(spec, basis["source_context"], analysis["files"])["verification"]["endpoints"]
+            removed = validate_api_spec(spec, basis)
+            checks = api_specs._verified(spec, basis["source_context"], analysis["files"], removed)["verification"]["endpoints"]
+            record["removed_evidence"] = {reason: {name: len(ids) for name, ids in names.items()}  # counts only, as in the API
+                                          for reason, names in removed.items() if names}
             record["endpoints"] = [{
                 "action": e["action"], "route": [e["method"], e["path"]] if e["action"] != "modify"
                 else [e["current"]["method"], e["current"]["path"]],

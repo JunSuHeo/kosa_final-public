@@ -15,9 +15,13 @@ def messages_for(job):
         ).fetchall()
 
 
-def call(stage, context, job, partial, usage, persist, generate, key=None):
+def call(stage, context, job, partial, usage, persist, generate, key=None, check=None):
+    """check(result) validates and cleans a new result before it is stored, so a checkpoint never holds what the
+    check removes (removal records are stored with it)."""
     key = key or stage
     if key in partial:
+        if check:  # no-op for a cleaned checkpoint; cleans one stored before checks ran at store time
+            check(partial[key])
         return partial[key]
     if not persist(job["id"], stage=stage):
         raise RuntimeError("생성이 취소되었습니다.")
@@ -31,8 +35,14 @@ def call(stage, context, job, partial, usage, persist, generate, key=None):
         persist(job["id"], usage=usage, partial=partial)
         raise
     tokens["elapsed_seconds"] = round(time.monotonic() - started, 3)
-    partial[key] = result
     usage.append(tokens)
+    if check:
+        try:
+            check(result)
+        except Exception:
+            persist(job["id"], usage=usage, partial=partial)
+            raise
+    partial[key] = result
     if not persist(job["id"], partial=partial, usage=usage):
         raise RuntimeError("생성이 취소되었습니다.")
     return result
@@ -57,6 +67,15 @@ def wait(job, partial, usage, conflicts):
         c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (job["project_id"], text))
 
 
+def checked(partial, key, messages, source, previous):
+    """Check for call: clean policy evidence and keep the removals with the checkpoint."""
+    def check(result):
+        removed = validate_evidence(result["policies"], messages, source, previous)
+        if removed:
+            partial.setdefault("policy_evidence_removed", {})[key] = removed
+    return check
+
+
 def prepare(job, context, persist, generate):
     partial, usage = job["partial"], job["usage"]
     messages = messages_for(job)
@@ -75,20 +94,20 @@ def prepare(job, context, persist, generate):
     if current:
         chunks.append(current)
     for index, chunk in enumerate(chunks):
+        key = f"policy_chunk_{index}"
         result = call("policy_extract", {"policies": policies, "messages": chunk, "source_context": source}, job,
-                      partial, usage, persist, generate, f"policy_chunk_{index}")
+                      partial, usage, persist, generate, key, checked(partial, key, messages, source, policies))
         if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
             raise RuntimeError("이전 업무 정책이 누락되었습니다.")
         policies = result["policies"]
-        validate_evidence(policies, messages, source)
     decisions = partial.get("decisions", [])
+    answer_messages = [{"id": x["message_id"], "content": x["content"]} for x in decisions]
     # Each answer round has a separate checkpoint so restart never repeats completed work.
-    result = call("policy_check", {**context, "policies": policies, "decisions": decisions}, job,
-                  partial, usage, persist, generate, f"policy_check_{len(decisions)}")
+    key = f"policy_check_{len(decisions)}"
+    result = call("policy_check", {**context, "policies": policies, "decisions": decisions}, job, partial, usage,
+                  persist, generate, key, checked(partial, key, messages + answer_messages, source, policies))
     if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
         raise RuntimeError("이전 업무 정책이 누락되었습니다.")
-    answer_messages = [{"id": x["message_id"], "content": x["content"]} for x in decisions]
-    validate_evidence(result["policies"], messages + answer_messages, source)
     ids = {p["id"] for p in result["policies"]}
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("충돌 질문의 정책 연결을 확인할 수 없습니다.")

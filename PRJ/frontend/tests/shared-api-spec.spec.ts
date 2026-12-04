@@ -53,6 +53,20 @@ test("확인 상태를 구분하고 명세의 HTML을 실행하지 않는다", a
   await expect(reader.getByRole("button", { name: /Try it out|실행/ })).toHaveCount(0);
 });
 
+test("서버가 지어낸 근거를 제외한 항목만 안내한다", async ({ page, browser }) => {
+  const endpoints = [item("api-a", "reuse", "근거 제외"), item("api-b", "reuse", "일반 미확인"), item("api-c", "reuse", "인용 불일치")];
+  const reader = await open(page, browser, completed("none", endpoints, {
+    "api-a": route("unconfirmed", { reason: "unknown_evidence" }),
+    "api-b": route("unconfirmed", { reason: "not_found" }),
+    "api-c": route("unconfirmed", { reason: "quote_mismatch" }),
+  }));
+  for (const [title, notice] of [["근거 제외", "AI가 제공된 코드 발췌에 없는 근거를 인용해 그 근거를 제외했습니다."],
+    ["인용 불일치", "AI가 인용한 문장이 코드 발췌와 달라 그 근거를 제외했습니다."]]) {
+    await expect(reader.locator("details", { hasText: title }).getByText(notice, { exact: true })).toBeVisible();
+    await expect(reader.getByText(notice, { exact: true })).toHaveCount(1);
+  }
+});
+
 for (const [decision, label] of [["none", "분석된 코드 기준 API 변경 없음"], ["undetermined", "API 변경 여부를 판단할 수 없음"]])
   test(label, async ({ page, browser }) => {
     const reader = await open(page, browser, completed(decision));

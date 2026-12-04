@@ -736,3 +736,37 @@ def test_generation_waits_for_source_lock_then_404s_after_assignment_removal(cli
             assert not future.done()
         response = future.result(timeout=10)
     assert response.status_code == 404 and rows(pid) == []
+
+
+def test_unbacked_evidence_completes_with_unconfirmed_endpoint(client, repos, monkeypatch, caplog):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    snapshot = confirmed(pid)
+    value = api_specs.mock_api_spec(snapshot)
+    endpoint, evidence = value["endpoints"][0], snapshot["source_context"]["evidence"][0]
+    endpoint.update(action="reuse", evidence=[{"evidence_id": evidence["id"], "quote": evidence["quote"]},
+                                              {"evidence_id": evidence["id"], "quote": "MISQUOTED-TEXT"},
+                                              {"evidence_id": "made-up-id", "quote": "MADE-UP-QUOTE"}])
+    endpoint["description"] = "made-up-id 와 MISQUOTED-TEXT 를 근거로 함"
+    value["summary"] = "MADE-UP-QUOTE 참고"
+    value["decision"] = "none"
+    usage = {"tokens": {"total_tokens": 7}}
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (copy.deepcopy(value), usage))
+    with caplog.at_level("WARNING", logger="app.api_specs"):
+        api_specs.process_api_spec(pid, 1)
+    assert f"api_spec_evidence_removed project={pid} version=1 quote_mismatch=1 unknown_evidence=1" in caplog.text
+    assert "made-up-id" not in caplog.text
+    row = rows(pid)[0]
+    assert row["status"] == "completed" and row["error"] is None and row["attempts"][-1]["usage"] == usage
+    result = row["result"]
+    assert result["spec"]["endpoints"][0]["evidence"] == value["endpoints"][0]["evidence"][:1]
+    assert result["unknown_evidence"] == [{"endpoint_id": endpoint["id"], "evidence_ids": ["made-up-id"]}]
+    assert result["quote_mismatch"] == [{"endpoint_id": endpoint["id"], "evidence_ids": [evidence["id"]]}]
+    assert result["verification"]["endpoints"][endpoint["id"]]["reason"] == "unknown_evidence"
+    assert (result["verification"]["decision"], result["verification"]["reason"]) == (
+        "undetermined", api_specs.REMOVED_EVIDENCE_REASON)
+    assert "MADE-UP-QUOTE" not in str(row) and "MISQUOTED-TEXT" not in str(row)
+    response = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev"))
+    public = response.json()["result"]
+    assert public["unknown_evidence"] == public["quote_mismatch"] == [{"endpoint_id": endpoint["id"], "count": 1}]
+    assert "made-up-id" not in response.text and rows(pid)[0]["result"] == result

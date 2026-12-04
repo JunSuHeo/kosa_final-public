@@ -37,7 +37,8 @@ def verify():
         errors.append("Example snapshot has blocking validation errors.")
     validate_evidence(review, evidence_items(snapshot))
     api_spec = ApiSpec.model_validate_json((SPEC / "example-api-spec.json").read_text()).model_dump()
-    validate_api_spec(api_spec, snapshot)
+    if any(validate_api_spec(api_spec, snapshot).values()):
+        errors.append("Example API spec cites evidence the example snapshot does not back.")
     return errors
 
 

@@ -10,7 +10,15 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def validate_evidence(policies, messages, source):
+def validate_evidence(policies, messages, source, previous=None):
+    """Check policy provenance in place; raises RuntimeError for a structurally wrong policy.
+
+    Provenance rules (a confirmed policy needs evidence of the kind its origin names) are checked on the model output
+    as given. Then evidence that is not a given user message or code excerpt, or whose quote is blank or not in it, is
+    removed instead of failing the job; a confirmed policy left with no evidence becomes unresolved/inference
+    (inference can never be confirmed). Such a policy cannot replace others: its replaces is cleared and each replaced
+    policy keeps its status from `previous` (the policies the model was given). Returns the removals: IDs and reasons,
+    never quotes."""
     messages = {str(m["id"]): m["content"] for m in messages if m.get("role", "user") == "user"}
     code = {e["id"]: e["quote"] for e in (source or {}).get("evidence", [])}
     ids = {p["id"] for p in policies}
@@ -24,9 +32,33 @@ def validate_evidence(policies, messages, source):
         for evidence in policy["evidence"]:
             if policy["status"] == "confirmed" and ((policy["origin"] == "user" and evidence["kind"] != "message") or (policy["origin"] == "existing_code" and evidence["kind"] != "code")):
                 raise RuntimeError("확정 정책의 출처 종류가 일치하지 않습니다.")
+    removed, before = [], {p["id"]: p["status"] for p in previous or []}
+    by_id = {p["id"]: p for p in policies}
+    for policy in policies:
+        kept, dropped = [], []
+        for evidence in policy["evidence"]:
             original = (messages if evidence["kind"] == "message" else code).get(evidence["id"])
-            if not original or evidence["quote"] not in original:
-                raise RuntimeError("업무 정책의 원문 근거를 확인할 수 없습니다.")
+            reason = ("unknown_evidence" if not original else
+                      None if evidence["quote"].strip() and evidence["quote"] in original else "quote_mismatch")
+            if reason:
+                dropped.append({"kind": evidence["kind"], "id": evidence["id"], "reason": reason})
+            else:
+                kept.append(evidence)
+        if not dropped:
+            continue
+        record = {"policy_id": policy["id"], "evidence": dropped, "downgraded": policy["status"] == "confirmed" and not kept}
+        policy["evidence"] = kept
+        if record["downgraded"]:
+            policy.update(status="unresolved", origin="inference")
+            restored = [name for name in policy["replaces"] if name in before]
+            for name in restored:
+                by_id[name]["status"] = before[name]
+            if policy["replaces"]:
+                record["cancelled_replaces"] = policy["replaces"]
+                record["restored"] = restored
+                policy["replaces"] = []
+        removed.append(record)
+    return removed
 
 
 def planning_issues(snapshot):

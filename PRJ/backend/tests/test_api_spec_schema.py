@@ -35,9 +35,8 @@ def test_valid_specs(value):
     spec("none", endpoint(), endpoint(id="api-2", path="/items/{item_id}", request_fields=[{**endpoint()["request_fields"][0], "name": "item_id"}])),
     spec("none", endpoint(), endpoint(path="/other", request_fields=[])),
     spec("none", endpoint(evidence=[])),
-    spec("none", endpoint(evidence=[{"evidence_id": "code-1", "quote": "invented"}])),
-    spec("none", endpoint(evidence=[{"evidence_id": "missing", "quote": "@app"}])),
     spec("changes", endpoint("create", evidence=endpoint()["evidence"])),
+    spec("changes", endpoint("create", evidence=[{"evidence_id": "missing", "quote": "@app"}])),
     spec("changes", endpoint("modify", current=None)),
     spec("none", endpoint(current={"method": "GET", "path": "/items/{id}"})),
 ])
@@ -106,3 +105,78 @@ def test_note_item_limits(key, item, ok):
     else:
         with pytest.raises(ValidationError):
             build()
+
+
+UNKNOWN = {"evidence_id": "missing", "quote": "@app"}
+MISMATCH = {"evidence_id": "code-1", "quote": "invented"}
+NONE = {"quote_mismatch": {}, "unknown_evidence": {}}
+
+@pytest.mark.parametrize("action", ["reuse", "modify"])
+@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize("bad,reason,cited", [(UNKNOWN, "unknown_evidence", "missing"), (MISMATCH, "quote_mismatch", "code-1"),
+                                              ({"evidence_id": "code-1", "quote": " "}, "quote_mismatch", "code-1")])
+def test_unbacked_citation_is_removed_and_returned(action, keep, bad, reason, cited):
+    known = endpoint()["evidence"]
+    value = ApiSpec.model_validate(spec("none" if action == "reuse" else "changes",
+                                        endpoint(action, evidence=(known if keep else []) + [bad]))).model_dump()
+    assert validate_api_spec(value, SNAPSHOT) == {**NONE, reason: {"api-1": [cited]}}
+    assert value["endpoints"][0]["evidence"] == (known if keep else [])
+
+def test_both_reasons_on_one_endpoint():
+    value = ApiSpec.model_validate(spec("none", endpoint(evidence=[MISMATCH, UNKNOWN]))).model_dump()
+    assert validate_api_spec(value, SNAPSHOT) == {"quote_mismatch": {"api-1": ["code-1"]}, "unknown_evidence": {"api-1": ["missing"]}}
+    assert value["endpoints"][0]["evidence"] == []
+
+def test_valid_spec_removes_nothing():
+    value = ApiSpec.model_validate(spec("none", endpoint())).model_dump()
+    original = copy.deepcopy(value)
+    assert validate_api_spec(value, SNAPSHOT) == NONE and value == original
+
+def test_removed_endpoint_is_unconfirmed_even_when_route_matches():
+    from app.api_specs import REMOVED_EVIDENCE_REASON, _verified
+    files = {"api.py": "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/items/{id}')\ndef item(id): pass\n"
+                      "@app.get('/other')\ndef other(): pass\n"}
+    context = {"evidence": [{**SNAPSHOT["source_context"]["evidence"][0], "path": "api.py"}]}
+    other = endpoint(id="api-2", path="/other", request_fields=[])
+    value = spec("none", endpoint(), other)
+    plain = _verified(copy.deepcopy(value), context, files)["verification"]
+    assert [plain["endpoints"][k]["status"] for k in ("api-1", "api-2")] == ["confirmed", "confirmed"]
+    assert plain["decision"] == "none"
+    # One of two existing APIs lost a citation: only it is unconfirmed; the existing "none" rule makes it undetermined.
+    result = _verified(copy.deepcopy(value), context, files, {**NONE, "quote_mismatch": {"api-1": ["code-1"]}})
+    assert result["verification"]["endpoints"]["api-1"] == {
+        "status": "unconfirmed", "reason": "quote_mismatch", "declarations": [], "any_method": False,
+        "config_prefix_excluded": False}
+    assert result["verification"]["endpoints"]["api-2"]["status"] == "confirmed"
+    assert result["verification"]["decision"] == "undetermined"
+    assert result["verification"]["reason"] != REMOVED_EVIDENCE_REASON
+    assert result["quote_mismatch"] == [{"endpoint_id": "api-1", "evidence_ids": ["code-1"]}] and "unknown_evidence" not in result
+    # Every endpoint lost citations (either reason): undetermined for that reason, whatever the AI decided.
+    modify = spec("changes", endpoint("modify"), {**endpoint("modify"), "id": "api-2", "path": "/items/{id}/x"})
+    result = _verified(modify, context, files, {"unknown_evidence": {"api-1": ["missing"]}, "quote_mismatch": {"api-2": ["code-1"]}})
+    assert result["spec"]["decision"] == "changes"
+    assert (result["verification"]["decision"], result["verification"]["reason"]) == ("undetermined", REMOVED_EVIDENCE_REASON)
+    # Both reasons on one endpoint: unknown_evidence is reported.
+    both = _verified(copy.deepcopy(value), context, files, {"unknown_evidence": {"api-1": ["missing"]}, "quote_mismatch": {"api-1": ["code-1"]}})
+    assert both["verification"]["endpoints"]["api-1"]["reason"] == "unknown_evidence"
+    # A create endpoint still needs a change, so the AI decision stands.
+    mixed = spec("changes", endpoint("modify"), endpoint("create", id="api-2", path="/new", request_fields=[]))
+    result = _verified(mixed, context, files, {**NONE, "unknown_evidence": {"api-1": ["missing"]}})
+    assert result["verification"]["decision"] == "changes"
+    assert result["verification"]["endpoints"]["api-1"]["reason"] == "unknown_evidence"
+    assert not {"unknown_evidence", "quote_mismatch"} & set(_verified(copy.deepcopy(value), context, files, NONE))
+
+
+def test_removed_ids_and_quotes_are_masked_in_free_text():
+    long_quote = {"evidence_id": "code-1", "quote": "invented code text"}
+    value = spec("none", endpoint(evidence=endpoint()["evidence"] + [long_quote, UNKNOWN],
+                                  description="missing 근거와 invented code text 참고, @app 유지"))
+    value["summary"] = "missing / invented code text"
+    value["assumptions"] = ["invented code text"]
+    value = ApiSpec.model_validate(value).model_dump()
+    validate_api_spec(value, SNAPSHOT)
+    item = value["endpoints"][0]
+    # IDs are masked; long removed quotes are masked; a short one ("@app", also part of the kept quote) is not.
+    assert item["description"] == "[제외된 근거] 근거와 [제외된 근거] 참고, @app 유지"
+    assert value["summary"] == "[제외된 근거] / [제외된 근거]" and value["assumptions"] == ["[제외된 근거]"]
+    assert item["id"] == "api-1" and item["evidence"] == endpoint()["evidence"]
