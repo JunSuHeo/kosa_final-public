@@ -183,7 +183,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ### API 경로 확인 결과
 
-`verification`은 확인기 버전, 최종 판단과 이유, 기존 API별 확인 결과를 저장한다. 상태는 `confirmed/unconfirmed`다. 미확인 이유는 `not_found/uncited_file/ambiguous_app/verifier_error` 중 하나다. 확인된 항목에는 선언 파일과 줄 번호, 메서드 제한이 없는지, 설정 접두사를 비교에서 제외했는지가 포함된다. 지원 범위는 [백엔드 안내](../../rules/backend.md#api-경로-확인)를 따른다.
+`verification`은 확인기 버전, 최종 판단과 이유, 기존 API별 확인 결과를 저장한다. 상태는 `confirmed/unconfirmed`다. 미확인 이유는 `not_found/uncited_file/ambiguous_app/verifier_error/unknown_evidence` 중 하나다. 기존 API(reuse/modify)가 모델 입력(기본 근거 + 근거 묶음)에 없는 근거 ID를 인용하면 명세 전체를 실패시키지 않고(추가 모델 호출 없음) 그 인용만 제거하며, 남은 인용과 관계없이 그 항목을 `unknown_evidence`로 미확인 처리한다. 인용이 모두 제거돼 근거가 없어도 형식 오류로 보지 않는다. AI의 `action`·`decision`은 그대로 두고 서버 최종 판단만 기존 규칙(`none`에 미확인 기존 API가 있으면 `undetermined`)을 따르며, 모든 항목이 이렇게 미확인이면(새 API 없음) 최종 판단은 `undetermined`다. 제거 사실은 결과 `unknown_evidence[{endpoint_id, evidence_ids}]`에 저장하고, 개발자 조회에는 위치를 찾을 수 없는 ID를 빼고 `[{endpoint_id, count}]`만 반환한다(제거가 없으면 키 없음). 있는 근거 ID의 인용문이 발췌와 다르거나, 새 API(create)가 근거를 인용하면 기존처럼 형식 오류로 실패한다. 확인된 항목에는 선언 파일과 줄 번호, 메서드 제한이 없는지, 설정 접두사를 비교에서 제외했는지가 포함된다. 지원 범위는 [백엔드 안내](../../rules/backend.md#api-경로-확인)를 따른다.
 
 ## 정책·모의 실행 확장
 

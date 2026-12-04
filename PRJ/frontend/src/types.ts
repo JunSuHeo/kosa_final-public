@@ -242,6 +242,8 @@ export type ApiSpecResult = {
   };
   // Present only when the spec used an evidence pack beside the plan's evidence.
   retrieval?: "vector_graph" | "keyword_graph" | "keyword" | "none" | "consent_scope";
+  // Present only when the server removed citations of evidence the model was never given.
+  unknown_evidence?: { endpoint_id: string; count: number }[];
 };
 export type ApiSpecResponse = {
   version: number;

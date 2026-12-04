@@ -13,6 +13,7 @@ from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .route_verification import VERIFIER_VERSION, verify_routes
+from .route_verification.model import unconfirmed
 from .source_api import CONSENT_SCOPE, require_code_consent, require_project_source
 
 log = logging.getLogger(__name__)
@@ -179,7 +180,12 @@ def _stored_pack(project_id, version, attempt, code, snapshot):
     return stored["evidence_pack"]
 
 
-def _verified(spec, source_context, files):
+UNKNOWN_EVIDENCE_REASON = "AI가 고정 발췌에 없는 근거만 인용해 기존 API 판단을 확인할 수 없습니다."
+
+
+def _verified(spec, source_context, files, unknown=None):
+    """unknown: {endpoint id: removed evidence IDs} from validate_api_spec; those endpoints stay unconfirmed."""
+    unknown = unknown or {}
     try:
         checks = verify_routes(spec, source_context, files)
     except Exception as exc:
@@ -189,7 +195,16 @@ def _verified(spec, source_context, files):
                          "any_method": False, "config_prefix_excluded": False}
             for item in spec["endpoints"] if item["action"] in ("reuse", "modify")
         }
-    return {"spec": spec, "verification": {"version": VERIFIER_VERSION, **final_decision(spec, checks), "endpoints": checks}}
+    for name in unknown:
+        checks[name] = unconfirmed("unknown_evidence")
+    decision = final_decision(spec, checks)
+    if unknown and all(item["id"] in unknown for item in spec["endpoints"]):
+        # Every endpoint is an existing API judged only on evidence the model was never given.
+        decision = {"decision": "undetermined", "reason": UNKNOWN_EVIDENCE_REASON}
+    result = {"spec": spec, "verification": {"version": VERIFIER_VERSION, **decision, "endpoints": checks}}
+    if unknown:
+        result["unknown_evidence"] = [{"endpoint_id": name, "evidence_ids": ids} for name, ids in unknown.items()]
+    return result
 
 
 def _process(project_id, version, lock):
@@ -245,8 +260,8 @@ def _process(project_id, version, lock):
         if not _jsonb_safe(output):
             raise ApiSpecError("AI output cannot be stored")
         spec = ApiSpec.model_validate(output).model_dump()
-        validate_api_spec(spec, snapshot)
-        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"])
+        unknown = validate_api_spec(spec, snapshot)
+        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"], unknown)
         if pack is not None or retrieval:
             result["retrieval"] = pack["retrieval"] if pack is not None else retrieval
     except Exception as exc:
@@ -322,6 +337,10 @@ def _public_result(result, source_context, pack=None, code=None):
             | {"evidence_id": cited["evidence_id"]}
             for cited in endpoint["evidence"] if cited["evidence_id"] in located
         ]
+    if "unknown_evidence" in public:
+        # Removed IDs have no fixed-excerpt location: developers see only which endpoints lost how many.
+        public["unknown_evidence"] = [{"endpoint_id": item["endpoint_id"], "count": len(item["evidence_ids"])}
+                                      for item in public["unknown_evidence"]]
     return public
 
 

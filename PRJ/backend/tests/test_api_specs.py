@@ -736,3 +736,30 @@ def test_generation_waits_for_source_lock_then_404s_after_assignment_removal(cli
             assert not future.done()
         response = future.result(timeout=10)
     assert response.status_code == 404 and rows(pid) == []
+
+
+def test_unknown_evidence_completes_with_unconfirmed_endpoint(client, repos, monkeypatch):
+    pid, source = approved(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    snapshot = confirmed(pid)
+    value = api_specs.mock_api_spec(snapshot)
+    endpoint, evidence = value["endpoints"][0], snapshot["source_context"]["evidence"][0]
+    endpoint.update(action="reuse", evidence=[{"evidence_id": evidence["id"], "quote": evidence["quote"]},
+                                              {"evidence_id": "made-up-id", "quote": "MADE-UP-QUOTE"}])
+    value["decision"] = "none"
+    usage = {"tokens": {"total_tokens": 7}}
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (copy.deepcopy(value), usage))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "completed" and row["error"] is None and row["attempts"][-1]["usage"] == usage
+    result = row["result"]
+    assert result["spec"]["endpoints"][0]["evidence"] == value["endpoints"][0]["evidence"][:1]
+    assert result["unknown_evidence"] == [{"endpoint_id": endpoint["id"], "evidence_ids": ["made-up-id"]}]
+    assert result["verification"]["endpoints"][endpoint["id"]]["reason"] == "unknown_evidence"
+    assert (result["verification"]["decision"], result["verification"]["reason"]) == (
+        "undetermined", api_specs.UNKNOWN_EVIDENCE_REASON)
+    assert "MADE-UP-QUOTE" not in str(row)
+    response = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev"))
+    public = response.json()["result"]
+    assert public["unknown_evidence"] == [{"endpoint_id": endpoint["id"], "count": 1}]
+    assert "made-up-id" not in response.text and rows(pid)[0]["result"] == result

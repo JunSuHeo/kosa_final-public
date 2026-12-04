@@ -164,8 +164,9 @@ def run(args):
             output, record["usage"] = api_specs.generate_api_spec(pins, basis)
             spec = ApiSpec.model_validate(output).model_dump()
             record["decision"] = spec["decision"]
-            validate_api_spec(spec, basis)
-            checks = api_specs._verified(spec, basis["source_context"], analysis["files"])["verification"]["endpoints"]
+            unknown = validate_api_spec(spec, basis)
+            checks = api_specs._verified(spec, basis["source_context"], analysis["files"], unknown)["verification"]["endpoints"]
+            record["unknown_evidence"] = {name: len(ids) for name, ids in unknown.items()}  # counts only, as in the API
             record["endpoints"] = [{
                 "action": e["action"], "route": [e["method"], e["path"]] if e["action"] != "modify"
                 else [e["current"]["method"], e["current"]["path"]],

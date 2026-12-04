@@ -79,8 +79,11 @@ def _variable_names(path: str, label: str) -> list[str]:
     return names
 
 
-def validate_api_spec(spec: dict, snapshot: dict) -> None:
-    """Check an AI result against the confirmed snapshot; raises ApiSpecError."""
+def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, list[str]]:
+    """Check an AI result against the confirmed snapshot; raises ApiSpecError.
+
+    A reuse/modify citation of an evidence ID the model was never given is removed from `spec` instead of failing
+    the whole spec; returns {endpoint id: removed evidence IDs} so the caller leaves those endpoints unconfirmed."""
     features = {item["id"] for item in snapshot.get("features", [])}
     evidence = {item["id"]: item for item in (snapshot.get("source_context") or {}).get("evidence", [])}
     changed = any(item["action"] != "reuse" for item in spec["endpoints"])
@@ -88,7 +91,7 @@ def validate_api_spec(spec: dict, snapshot: dict) -> None:
         raise ApiSpecError("decision changes requires a modify or create endpoint")
     if spec["decision"] != "changes" and changed:
         raise ApiSpecError(f"decision {spec['decision']} cannot include modify or create endpoints")
-    ids, routes = set(), set()
+    ids, routes, removed = set(), set(), {}
     for item in spec["endpoints"]:
         name = item["id"]
         if name in ids:
@@ -115,9 +118,14 @@ def validate_api_spec(spec: dict, snapshot: dict) -> None:
         if item["action"] == "create":
             if item["evidence"]:
                 raise ApiSpecError(f"{name} create must not cite evidence")
-        elif not item["evidence"]:
-            raise ApiSpecError(f"{name} requires evidence")
+        else:
+            unknown = [cited["evidence_id"] for cited in item["evidence"] if cited["evidence_id"] not in evidence]
+            if unknown:
+                item["evidence"] = [cited for cited in item["evidence"] if cited["evidence_id"] in evidence]
+                removed[name] = unknown
+            elif not item["evidence"]:
+                raise ApiSpecError(f"{name} requires evidence")
         for cited in item["evidence"]:
-            source = evidence.get(cited["evidence_id"])
-            if source is None or not cited["quote"].strip() or cited["quote"] not in source["quote"]:
-                raise ApiSpecError(f"{name} cites evidence that is not in the fixed excerpts")
+            if not cited["quote"].strip() or cited["quote"] not in evidence[cited["evidence_id"]]["quote"]:
+                raise ApiSpecError(f"{name} quotes text that is not in the cited excerpt")
+    return removed

@@ -36,8 +36,9 @@ def test_valid_specs(value):
     spec("none", endpoint(), endpoint(path="/other", request_fields=[])),
     spec("none", endpoint(evidence=[])),
     spec("none", endpoint(evidence=[{"evidence_id": "code-1", "quote": "invented"}])),
-    spec("none", endpoint(evidence=[{"evidence_id": "missing", "quote": "@app"}])),
+    spec("none", endpoint(evidence=[{"evidence_id": "code-1", "quote": "invented"}, {"evidence_id": "missing", "quote": "@app"}])),
     spec("changes", endpoint("create", evidence=endpoint()["evidence"])),
+    spec("changes", endpoint("create", evidence=[{"evidence_id": "missing", "quote": "@app"}])),
     spec("changes", endpoint("modify", current=None)),
     spec("none", endpoint(current={"method": "GET", "path": "/items/{id}"})),
 ])
@@ -106,3 +107,50 @@ def test_note_item_limits(key, item, ok):
     else:
         with pytest.raises(ValidationError):
             build()
+
+
+UNKNOWN = {"evidence_id": "missing", "quote": "@app"}
+
+@pytest.mark.parametrize("action", ["reuse", "modify"])
+@pytest.mark.parametrize("keep", [True, False])
+def test_unknown_evidence_is_removed_and_returned(action, keep):
+    known = endpoint()["evidence"]
+    value = ApiSpec.model_validate(spec("none" if action == "reuse" else "changes",
+                                        endpoint(action, evidence=(known if keep else []) + [UNKNOWN]))).model_dump()
+    assert validate_api_spec(value, SNAPSHOT) == {"api-1": ["missing"]}
+    assert value["endpoints"][0]["evidence"] == (known if keep else [])
+
+def test_valid_spec_removes_nothing():
+    value = ApiSpec.model_validate(spec("none", endpoint())).model_dump()
+    original = copy.deepcopy(value)
+    assert validate_api_spec(value, SNAPSHOT) == {} and value == original
+
+def test_unknown_evidence_endpoint_is_unconfirmed_even_when_route_matches():
+    from app.api_specs import UNKNOWN_EVIDENCE_REASON, _verified
+    files = {"api.py": "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/items/{id}')\ndef item(id): pass\n"
+                      "@app.get('/other')\ndef other(): pass\n"}
+    context = {"evidence": [{**SNAPSHOT["source_context"]["evidence"][0], "path": "api.py"}]}
+    other = endpoint(id="api-2", path="/other", request_fields=[])
+    value = spec("none", endpoint(), other)
+    plain = _verified(copy.deepcopy(value), context, files)["verification"]
+    assert [plain["endpoints"][k]["status"] for k in ("api-1", "api-2")] == ["confirmed", "confirmed"]
+    assert plain["decision"] == "none"
+    # One of two existing APIs lost a citation: only it is unconfirmed; the existing "none" rule makes it undetermined.
+    result = _verified(copy.deepcopy(value), context, files, {"api-1": ["missing"]})
+    assert result["verification"]["endpoints"]["api-1"] == {
+        "status": "unconfirmed", "reason": "unknown_evidence", "declarations": [], "any_method": False,
+        "config_prefix_excluded": False}
+    assert result["verification"]["decision"] == "undetermined"
+    assert result["verification"]["reason"] != UNKNOWN_EVIDENCE_REASON
+    assert result["unknown_evidence"] == [{"endpoint_id": "api-1", "evidence_ids": ["missing"]}]
+    # Every endpoint lost citations: the spec is undetermined for that reason, whatever the AI decided.
+    modify = spec("changes", endpoint("modify"), {**endpoint("modify"), "id": "api-2", "path": "/items/{id}/x"})
+    result = _verified(modify, context, files, {"api-1": ["missing"], "api-2": ["other"]})
+    assert result["spec"]["decision"] == "changes"
+    assert (result["verification"]["decision"], result["verification"]["reason"]) == ("undetermined", UNKNOWN_EVIDENCE_REASON)
+    # A create endpoint still needs a change, so the AI decision stands.
+    mixed = spec("changes", endpoint("modify"), endpoint("create", id="api-2", path="/new", request_fields=[]))
+    result = _verified(mixed, context, files, {"api-1": ["missing"]})
+    assert result["verification"]["decision"] == "changes"
+    assert result["verification"]["endpoints"]["api-1"]["reason"] == "unknown_evidence"
+    assert "unknown_evidence" not in _verified(copy.deepcopy(value), context, files, {})
