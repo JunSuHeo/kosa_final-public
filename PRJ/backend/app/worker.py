@@ -127,7 +127,8 @@ def _process(job_id):
     if basis:
         context["snapshot"] = {k: v for k, v in revision.items()
                                if k not in {"source_context", "design_profile", "implementation_evidence"}}
-        context["source_context"] = stage_evidence.merge(basis, pack)
+        # Base evidence only: the consent covers the implementation pack for the implementation stage alone.
+        context["source_context"] = basis
     enhanced = partial.get("pipeline_version") == "planning.v1"
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
@@ -191,16 +192,21 @@ def _process(job_id):
                 ).fetchone()
             if state["status"] == "cancelled":
                 return
-            if stage == "implementation" and pack is None and stage_evidence.enabled(project["code_consent_scope"]):
-                pack = implementation_pack(project, partial, basis)
-                context["source_context"] = stage_evidence.merge(basis, pack)
-                if not persist(job_id, partial=partial):
-                    return
+            stage_context = context
+            if stage == "implementation":
+                # Decided before the stage's model call: a checkpointed result the model wrote without a pack never
+                # gains one.
+                if pack is None and stage not in partial and stage_evidence.enabled(project["code_consent_scope"]):
+                    pack = implementation_pack(project, partial, basis)
+                    if not persist(job_id, partial=partial):
+                        return
+                if pack and stage_evidence.allowed(project["code_consent_scope"]):
+                    stage_context = {**context, "source_context": stage_evidence.merge(basis, pack)}
             if enhanced:
-                result = pipeline.call(stage, {**context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, generate)
+                result = pipeline.call(stage, {**stage_context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, generate)
             else:
                 generated = {k: v for k, v in partial.items() if k != "implementation_evidence"}
-                result, tokens = generate(stage, {**context, "generated": generated}, job)
+                result, tokens = generate(stage, {**stage_context, "generated": generated}, job)
                 partial[stage] = result
                 usage += [tokens]
             if not persist(

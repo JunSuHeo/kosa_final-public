@@ -207,3 +207,19 @@ cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a34
 
 - E2E 실행 중 구현 묶음이 실제로 만들어졌는지는 로그를 남기지 않아 확인하지 못했다.
 - 남은 일: Q62 재측정(측정 DB 54373 유지). 검토 묶음은 `validate_evidence` 방식을 정한 뒤 다시 측정한다.
+
+## gpt-reviewer 리뷰 반영 (3005d66 대상, 2026-12-04)
+
+- 지적별 반영과 회귀 테스트는 [PR 본문의 리뷰 반영 표](pr-stage-packs-body.md#리뷰-반영-gpt-reviewer-3005d66)에 있다.
+- 결정:
+  - 구현 묶음은 `implementation` 단계 호출에만 보낸다. 수정·보정(repair) 호출도 구현 계획을 다시 쓰지만, 동의 문구("구현 계획을 만들 때")를 좁게 읽어 기본 근거만 보낸다. 대신 구현 작업이 인용한 묶음 ID는 서버 검증(기본 근거 ∪ 묶음)에서 유지된다. 품질 영향은 측정하지 않았다.
+  - 정책 단계는 이제 기본 근거만 받는다. 이전 기록의 "정책도 기본 근거 ∪ 구현 묶음 기준"은 더 이상 맞지 않는다(테스트 기대도 바꿨다).
+  - API 명세 개발자 응답은 원래 인용문을 내보내지 않으므로, 자유 텍스트 가림을 기본 근거 인용문까지 넓혔다.
+  - PACK_MISMATCH 재검토는 프론트 변경 없이 기존 "재시도" 버튼으로 동작한다. 응답이 새 검토 `id`이고, 이전 검토는 `target_key …:replaced:<id>`로 DB에만 남는다(조회 API 없음).
+- 변이 확인: 수정 10곳을 하나씩 되돌리면 해당 회귀 테스트가 실패했다.
+- 검증:
+  - docker 표준: 525 passed, 4 skipped.
+  - opt-in(54372): 529 passed.
+  - `check_contracts`: 통과. scripts 테스트: 31 passed. 프런트 build: 통과.
+  - E2E 기본(구현 묶음 on): 121 passed. `role-review-polling`: 10 passed.
+- 측정 DB 54373은 유지한다(Q62). 측정 하네스는 새 시그니처(`review_pack(..., scope)`, `evidence_items(..., scope)`)에 맞게 고쳤고, 측정 조건은 바뀌지 않는다.

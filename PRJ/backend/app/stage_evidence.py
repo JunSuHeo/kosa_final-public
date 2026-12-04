@@ -4,30 +4,37 @@ The revision's source_context.evidence never changes. The implementation pack is
 snapshot as implementation_evidence; a role review pack is stored once on its studio_reviews row, next to the
 hashed snapshot. Both use api_spec_evidence.build (same retriever, limits, fallbacks) and its fixed-excerpt check."""
 
+from pydantic import ValidationError
 from . import api_spec_evidence
 from .api_spec_evidence import QUERY_CHARS, fixed, matches, merge
 from .config import settings
+from .schema import EvidencePack
 
 IMPLEMENTATION_VERSION = "implementation_pack.v1"
 REVIEW_VERSION = "review_pack.v1"
 
 
+def allowed(scope):
+    """The code-transfer consent covers sending these stages' excerpts (checked again right before each use)."""
+    from .source_api import CONSENT_SCOPE
+    return scope == CONSENT_SCOPE
+
+
 def enabled(scope, review=False):
     """Built only with the stage's flag (IMPLEMENTATION_EVIDENCE_PACK, or REVIEW_EVIDENCE_PACK for reviews) on and a
     code-transfer consent that covers these stages."""
-    from .source_api import CONSENT_SCOPE
     s = settings()
-    return (s.review_evidence_pack if review else s.implementation_evidence_pack) and scope == CONSENT_SCOPE
+    return (s.review_evidence_pack if review else s.implementation_evidence_pack) and allowed(scope)
 
 
-def base(snapshot):
-    """The plan's base evidence followed by its implementation pack, when it has one."""
-    return merge(snapshot["source_context"], snapshot.get("implementation_evidence"))
+def base(snapshot, scope):
+    """The plan's base evidence followed by its implementation pack, when it has one and the scope covers it."""
+    return merge(snapshot["source_context"], snapshot.get("implementation_evidence") if allowed(scope) else None)
 
 
-def with_implementation(snapshot):
+def with_implementation(snapshot, scope):
     """A copy whose source_context lists the implementation pack after the base evidence (API spec input)."""
-    return {**snapshot, "source_context": base(snapshot)} if snapshot.get("implementation_evidence") else snapshot
+    return {**snapshot, "source_context": base(snapshot, scope)} if snapshot.get("implementation_evidence") else snapshot
 
 
 def review_queries(snapshot):
@@ -51,12 +58,22 @@ def implementation_pack(connect, code, draft, basis):
     return _build(connect, code, plan, list(api_spec_evidence.queries(plan)), IMPLEMENTATION_VERSION)
 
 
-def review_pack(connect, code, snapshot):
+def review_pack(connect, code, snapshot, scope):
     """Excludes the base and implementation evidence the reviewers already receive."""
-    return _build(connect, code, {**snapshot, "source_context": base(snapshot)}, list(review_queries(snapshot)),
+    return _build(connect, code, {**snapshot, "source_context": base(snapshot, scope)}, list(review_queries(snapshot)),
                   REVIEW_VERSION)
 
 
-def usable(pack, source_context, code):
-    """The stored pack belongs to the plan's code snapshot, is unchanged, and still matches the pinned code."""
-    return matches(pack, source_context) and fixed(pack, code)
+def well_formed(pack, version):
+    """A stored pack of the expected shape and version; anything else (a damaged or foreign value) is never used."""
+    try:
+        EvidencePack.model_validate(pack)
+    except ValidationError:
+        return False
+    return pack["version"] == version
+
+
+def usable(pack, source_context, code, version=REVIEW_VERSION):
+    """The stored pack is well formed, belongs to the plan's code snapshot, is unchanged, and still matches the
+    pinned code."""
+    return well_formed(pack, version) and matches(pack, source_context) and fixed(pack, code)

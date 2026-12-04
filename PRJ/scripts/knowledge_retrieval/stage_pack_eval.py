@@ -124,6 +124,7 @@ def run(args):
     from app.repositories import planning_context, planning_vector
     from app.schema import empty_snapshot
     from app.source_review import source_issues
+    from app.source_api import CONSENT_SCOPE
 
     stage = json.loads(args.cases.read_text())
     data = json.loads((args.cases.parent / stage["cases_file"]).read_text())
@@ -212,19 +213,20 @@ def run(args):
         if first:
             target["implementation"] = first["implementation"]
         reviewed[case["id"]] = target
-        review_packs[case["id"]] = stage_evidence.review_pack(connect, snapshot, target)
+        review_packs[case["id"]] = stage_evidence.review_pack(connect, snapshot, target, CONSENT_SCOPE)
 
     def review(job):
         case, condition, role = job
         target, pack = reviewed[case], review_packs[case] if condition == "pack" else None
-        report = {**{k: pins[k] for k in ("provider", "model", "ai_mode")}, "snapshot": target, "evidence_pack": pack}
+        report = {**{k: pins[k] for k in ("provider", "model", "ai_mode")}, "snapshot": target, "evidence_pack": pack,
+                  "consent_scope": CONSENT_SCOPE}
         record = {"case": case, "condition": condition, "role": role, "error": None, "valid": False,
                   "scores": None, "tokens": None}
         try:
             output, usage = role_reviews.run_agent(role, report)
             record["tokens"] = (usage or {}).get("tokens")
             output = role_reviews.AgentResult.model_validate(output).model_dump()
-            items = role_reviews.evidence_items(target, pack)
+            items = role_reviews.evidence_items(target, pack, CONSENT_SCOPE)
             code_ids = {item["id"] for item in stage_evidence.merge(target["source_context"], pack)["evidence"]}
             record["scores"] = finding_scores(output, items, code_ids, {item["id"] for item in (pack or {"evidence": []})["evidence"]})
             try:

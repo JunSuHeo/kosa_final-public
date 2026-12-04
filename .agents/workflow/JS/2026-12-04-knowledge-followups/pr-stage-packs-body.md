@@ -26,7 +26,7 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
 ## #51 근거 제거 규칙과의 관계 (rebase 후 확인)
 
 - API 명세: `validate_api_spec`는 기본 근거 ∪ 구현 묶음 ∪ API 명세 묶음을 입력으로 받는다. 구현 묶음 ID 인용은 유지된다. 없는 ID는 `unknown_evidence`, 인용문 불일치는 `quote_mismatch`로 제거된다.
-- 업무 정책: worker가 기본 근거 ∪ 구현 묶음을 `source_context`로 넘기므로 `planning.validate_evidence`의 제거·강등도 같은 기준으로 동작한다.
+- 업무 정책: 리뷰 반영 후 worker는 정책 단계에 기본 근거만 넘긴다. 정책에서 묶음 ID를 인용하면 `unknown_evidence`로 제거된다.
 - 두 동작은 `test_removal_rules_treat_the_implementation_pack_as_given_evidence`로 고정했다.
 - **차이(고치지 않음):** `role_reviews.validate_evidence`는 여전히 전체 실패 방식이다. 지적 하나의 근거라도 없는 ID이거나 인용문이 맞지 않으면 그 역할 출력 전체가 `ReviewError`가 되고 역할 재시도로 넘어간다. 검토 묶음 근거도 같은 규칙을 따른다. 제거 방식으로 맞출지는 별도 결정이 필요하다.
 
@@ -60,12 +60,30 @@ API 명세에만 있던 추가 코드 근거 묶음을 구현 계획 단계와 �
 
 - 사전 등록과 dry-run 내용은 [stage-packs.md](stage-packs.md)에 있다.
 
-## 검증 (2026-12-04, 684f6ba 위 rebase, Q61 반영 후)
+## 리뷰 반영 (gpt-reviewer, 3005d66)
+
+| 지적 | 반영 | 회귀 테스트 (`test_stage_evidence.py`) |
+| --- | --- | --- |
+| P1 동의 문구 밖 모델 호출(discuss·정책·수정·보정 등)에 구현 묶음 원문 병합 | worker 공통 context는 기본 근거만 쓴다. 묶음은 `implementation` 단계 호출에만, 동의 범위 v2일 때만 붙인다. 정책 근거 검사도 기본 근거 기준이 됐다. | `test_only_the_implementation_stage_sends_the_pack`(생성 각 단계와 revise), `test_removal_rules_…`(정책 쪽 기대 변경) |
+| P1 롤백으로 묶음이 빠진 수정안 승인 / 이전 검토 API가 저장된 인용문 반환 | 승인 시 수정안에 키가 없으면 현재 확정본의 묶음을 붙인다. 역할 결과를 저장할 때 묶음 인용문을 위치로 바꾸고 자유 텍스트의 복사본은 가린다(`conceal`). 이전 API로 조회해도 원문이 없다. README 롤백 안내를 고쳤다. | `test_approval_keeps_the_pack_of_a_proposal_written_without_it`, `test_review_results_are_stored_without_pack_quotes_and_mask_copies` |
+| P2 모델 전송·공유 조회 직전 v2 범위 재확인 | `stage_evidence.allowed`. `base`·`with_implementation`·`evidence_items`가 범위를 받는다(API 명세 처리·조회, 검토 입력·검증·조회, worker 구현 단계). | `test_an_older_scope_never_sends_or_counts_the_implementation_pack`, `test_model_input_sends_each_excerpt_once`(V1 범위 추가) |
+| P2 손상 묶음 500·무한 running, 사라진 ID의 원문 노출 | `well_formed`(EvidencePack 형식·버전)을 `usable` 앞에 둔다. 손상 묶음은 고정 문구 실패. 조회는 기획 항목·기본 근거 밖 ID 인용을 모두 원문 없이 내보낸다. | `test_a_damaged_pack_fails_once_and_retry_starts_a_new_review`, `test_a_cited_id_outside_the_plan_and_pack_shows_no_quote` |
+| P2 묶음 사용 여부를 첫 호출 전에 고정 | 검토: 시도가 있는 검토에는 묶음을 새로 만들지 않는다. 구현: 구현 단계 결과가 checkpoint돼 있으면 만들지 않는다. | `test_a_review_that_ran_without_a_pack_never_gains_one`, `test_a_checkpointed_implementation_never_gains_a_pack` |
+| P2 자유 텍스트의 묶음 인용문 | 검토는 `conceal`, API 명세 개발자 응답은 인용한 원문(8자 이상)을 #51의 `_mask`로 `[제외된 근거]` 처리한다. 개발자 응답은 원래 인용문을 내보내지 않으므로 기본 근거 인용문도 같이 가린다(지적보다 넓음). | `test_review_results_…`, `test_api_spec_view_masks_quotes_copied_into_free_text` |
+| P2 PACK_MISMATCH 후 재검토 경로 | 그 역할을 재시도하면 기존 검토의 `target_key`를 `…:replaced:<id>`로 바꿔 보존하고, 같은 대상의 새 검토를 만들어 돌려준다(`main.create_review`로 생성 공통화). 고정 문구도 이 동작에 맞게 바꿨다. | `test_a_damaged_pack_fails_once_and_retry_starts_a_new_review` |
+| P3 설정 검증을 묶음 생성 앞으로 | `process_review`가 고정 모델 설정을 먼저 비교한다. 다르면 묶음을 만들지 않는다(역할은 기존처럼 설정 변경으로 실패). | `test_a_changed_model_setting_builds_no_review_pack` |
+| P3 트리거 존재 확인 | `tgrelid='studio_reviews'::regclass` 조건 추가 | 전체 테스트(마이그레이션 적용) |
+
+- 변이 확인: 위 수정을 하나씩 되돌리면 해당 회귀 테스트가 실패했다(10건).
+- 구버전 웹 + 새 API: 키 없는 직접 편집·복원(기존 `test_restoring_…`)과 키 없는 수정안 승인으로 확인했다. 이전 화면에서 위치만 있는 검토 근거는 인용문이 비어 보인다(README에 기록).
+- 고치지 않은 것: `role_reviews.validate_evidence`의 전체 실패 방식(지시대로 보고만 함).
+
+## 검증 (2026-12-04, 684f6ba 위 rebase, Q61·리뷰 반영 후)
 
 | 변경 범위 | 명령 | 결과 | 환경 |
 | --- | --- | --- | --- |
-| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 515 passed, 4 skipped(opt-in) | mock, 격리 DB |
-| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 519 passed | 실제 Graphify·pgvector |
+| 백엔드·worker·migration | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 525 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| 백엔드 opt-in | 전체 `uv run --frozen pytest -q`(격리 pgvector 54372, `STUDIO_TEST_GRAPHIFY`) | 529 passed | 실제 Graphify·pgvector |
 | 계약 | `(cd PRJ/backend && APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py)` | 4 contracts, 4 examples 통과 | mock |
 | 평가 스크립트 | `uv run --frozen pytest ../scripts/tests -q` | 31 passed | 단위 |
 | 프런트엔드 | `(cd PRJ/frontend && npm run build)` | 통과 | 빌드 |

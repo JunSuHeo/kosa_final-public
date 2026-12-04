@@ -16,7 +16,7 @@ from .schema import Snapshot, empty_snapshot
 from .review import review
 from . import question_feedback
 from .role_reviews import (
-    Role, ROLES, snapshot_hash, read_report, review_prompt_version,
+    PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
 
 from .api_specs import enqueue_on_approval
@@ -467,33 +467,39 @@ def start_role_review(project_id: UUID, inp: ReviewInput, owner: User):
         ).fetchone()
         if old:
             return read_report(c, old["id"])
-        require_project_source(c, p)
-        require_code_consent(p)
-        s = settings()
-        report_id = uuid4()
+        return create_review(c, p, key, snapshot, version, inp.proposal_id)
+
+
+def create_review(c, p, key, snapshot, version, proposal_id):
+    """A new queued review of one target (proposal or revision) with every role waiting."""
+    project_id = p["id"]
+    require_project_source(c, p)
+    require_code_consent(p)
+    s = settings()
+    report_id = uuid4()
+    c.execute(
+        "INSERT INTO studio_reviews(id,project_id,target_key,proposal_id,version,snapshot,snapshot_hash,status,provider,model,ai_mode,prompt_version,code_snapshot_id) VALUES (%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s)",
+        (
+            report_id,
+            project_id,
+            key,
+            proposal_id,
+            version,
+            Jsonb(snapshot),
+            snapshot_hash(snapshot),
+            s.llm_provider,
+            s.model,
+            s.ai_mode,
+            review_prompt_version(snapshot),
+            p["code_snapshot_id"],
+        ),
+    )
+    for role in ROLES:
         c.execute(
-            "INSERT INTO studio_reviews(id,project_id,target_key,proposal_id,version,snapshot,snapshot_hash,status,provider,model,ai_mode,prompt_version,code_snapshot_id) VALUES (%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s)",
-            (
-                report_id,
-                project_id,
-                key,
-                inp.proposal_id,
-                version,
-                Jsonb(snapshot),
-                snapshot_hash(snapshot),
-                s.llm_provider,
-                s.model,
-                s.ai_mode,
-                review_prompt_version(snapshot),
-                p["code_snapshot_id"],
-            ),
+            "INSERT INTO studio_review_agents(review_id,role,status) VALUES (%s,%s,'queued')",
+            (report_id, role),
         )
-        for role in ROLES:
-            c.execute(
-                "INSERT INTO studio_review_agents(review_id,role,status) VALUES (%s,%s,'queued')",
-                (report_id, role),
-            )
-        return read_report(c, report_id)
+    return read_report(c, report_id)
 
 
 @app.post("/api/projects/{project_id}/reviews/{review_id}/retry")
@@ -511,6 +517,11 @@ def retry_role_review(
             raise HTTPException(404, "검토 결과를 찾을 수 없습니다.")
         if report["status"] in ("queued", "running"):
             raise HTTPException(409, "진행 중인 역할 검토가 있습니다.")
+        if c.execute("SELECT 1 FROM studio_review_agents WHERE review_id=%s AND role=%s AND status='failed' AND error=%s",
+                     (review_id, inp.role, PACK_MISMATCH)).fetchone():
+            # Its stored pack can never match again: keep this review under another key and review the target anew.
+            c.execute("UPDATE studio_reviews SET target_key=target_key || ':replaced:' || id WHERE id=%s", (review_id,))
+            return create_review(c, p, report["target_key"], report["snapshot"], report["version"], report["proposal_id"])
         row = c.execute(
             "UPDATE studio_review_agents SET status='queued',error=NULL,updated_at=now() WHERE review_id=%s AND role=%s AND status='failed' RETURNING role",
             (review_id, inp.role),
@@ -762,7 +773,11 @@ def decide(
                 "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s",
                 (project_id, p["current_version"]),
             ).fetchone()["snapshot"]
-            issues, _ = review(before, proposal["candidate"])
+            candidate = proposal["candidate"]
+            if before.get("implementation_evidence") and "implementation_evidence" not in candidate:
+                # Written without the pack (an older API or worker during a rollback): the plan keeps its pack.
+                candidate = {**candidate, "implementation_evidence": before["implementation_evidence"]}
+            issues, _ = review(before, candidate)
             from .planning_pipeline import saved_semantic_issues
             issues += saved_semantic_issues(c, proposal)
             if not proposal.get("job_id"):
@@ -777,7 +792,7 @@ def decide(
                 (
                     project_id,
                     version,
-                    Jsonb(proposal["candidate"]),
+                    Jsonb(candidate),
                     proposal["summary"],
                 ),
             )

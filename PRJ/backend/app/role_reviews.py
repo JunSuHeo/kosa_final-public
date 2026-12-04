@@ -12,6 +12,7 @@ from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .schema import StrictModel
+from .api_spec_schema import MASK_MIN_QUOTE, _mask
 from . import stage_evidence
 
 
@@ -19,7 +20,7 @@ class ReviewError(RuntimeError):
     """Public review validation error."""
 
 
-PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 새 검토를 시작해 주세요."
+PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 재시도하면 이 기록을 남기고 새 검토를 시작합니다."
 REVIEW_PROMPT_VERSION = "review.v1"
 SOURCE_REVIEW_PROMPT_VERSION = "review.source.v1"
 Role = Literal["developer", "planner", "security", "ux", "qa"]
@@ -104,8 +105,9 @@ def snapshot_hash(snapshot):
     ).hexdigest()
 
 
-def evidence_items(snapshot, pack=None):
-    """Plan items by ID, then the code excerpts: base evidence, the implementation pack and the review pack."""
+def evidence_items(snapshot, pack=None, scope=None):
+    """Plan items by ID, then the code excerpts: base evidence, the implementation pack (only under the consent scope
+    that covers it) and the review pack."""
     items = [
         *snapshot["prd"]["sections"],
         *snapshot["requirements"],
@@ -128,7 +130,7 @@ def evidence_items(snapshot, pack=None):
     result = {item["id"]: {k: v for k, v in item.items() if k != "blocks"} for item in items}
     basis = snapshot.get("source_context")
     if basis:
-        for item in stage_evidence.merge(stage_evidence.base(snapshot), pack)["evidence"]:
+        for item in stage_evidence.merge(stage_evidence.base(snapshot, scope), pack)["evidence"]:
             result[item["id"]] = {"quote": item["quote"]}
     return result
 
@@ -172,7 +174,7 @@ def run_agent(role, report):
             "모델 설정이 바뀌었습니다. 검토에 고정된 설정을 확인해 주세요."
         )
     name, checks = ROLES[role]
-    items = evidence_items(report["snapshot"], report.get("evidence_pack"))
+    items = evidence_items(report["snapshot"], report.get("evidence_pack"), report.get("consent_scope"))
     if report["ai_mode"] == "mock":
         target, item = next(iter(items.items()))
         quote = next(
@@ -239,39 +241,53 @@ def read_report(c, report_id):
         "SELECT role,status,result,error,usage,attempts,updated_at FROM studio_review_agents WHERE review_id=%s ORDER BY role",
         (report_id,),
     ).fetchall()
-    pack_ids, located = pack_locations(c, report_id, report["code_snapshot_id"])
+    plain, located = pack_locations(c, report_id, report["code_snapshot_id"])
     # As the API spec developer view: review pack citations carry locations, never quotes; only while the stored
-    # pack still matches the plan and the pinned code snapshot.
+    # pack still matches the plan and the pinned code snapshot. Results are stored that way already (conceal); this
+    # also covers any cited ID the plan and its base excerpts do not have (a damaged pack, an older result).
     for agent in report["agents"]:
-        for finding in (agent["result"] or {}).get("findings", []):
-            finding["evidence"] = [
-                {"target_id": e["target_id"], **located.get(e["target_id"], {})} if e["target_id"] in pack_ids else e
-                for e in finding["evidence"]
-            ]
+        if agent["result"]:
+            conceal(agent["result"], plain, located)
     report["evidence_locations"] = [{"evidence_id": key, **value} for key, value in located.items()]
     return report
 
 
+def conceal(result, plain, located):
+    """Citations of anything but the plan items and base excerpts (plain) keep no quote, only a location when known;
+    their quotes copied into the free text are masked like removed API spec evidence."""
+    needles = set()
+    for finding in result.get("findings", []):
+        kept = []
+        for evidence in finding["evidence"]:
+            if evidence["target_id"] in plain:
+                kept.append(evidence)
+                continue
+            if len((evidence.get("quote") or "").strip()) >= MASK_MIN_QUOTE:
+                needles.add(evidence["quote"])
+            kept.append({"target_id": evidence["target_id"], **located.get(evidence["target_id"], {})})
+        finding["evidence"] = kept
+    _mask(result, needles)
+    return result
+
+
 def pack_locations(c, report_id, code_snapshot_id):
-    """IDs of the stored review pack and the locations of those still usable under the project's consent scope."""
-    from .source_api import CONSENT_SCOPE
+    """IDs a result may quote (plan items and base excerpts under the project's consent scope) and the locations of
+    the stored review pack, when it is still usable under that scope."""
     row = c.execute(
-        "SELECT r.evidence_pack, r.snapshot->'source_context' AS basis, p.code_consent_scope FROM studio_reviews r "
+        "SELECT r.evidence_pack, r.snapshot, p.code_consent_scope FROM studio_reviews r "
         "JOIN studio_projects p ON p.id=r.project_id WHERE r.id=%s", (report_id,)
     ).fetchone()
+    plain = set(evidence_items(row["snapshot"], None, row["code_consent_scope"]))
     pack = row["evidence_pack"]
-    if pack is None:
-        return set(), {}
-    ids = {item["id"] for item in pack.get("evidence") or [] if isinstance(item, dict) and "id" in item}
-    if row["code_consent_scope"] != CONSENT_SCOPE or not code_snapshot_id:
-        return ids, {}
+    if pack is None or not stage_evidence.allowed(row["code_consent_scope"]) or not code_snapshot_id:
+        return plain, {}
     code = c.execute(
         "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
         "FROM studio_code_snapshots WHERE id=%s", (code_snapshot_id,)
     ).fetchone()
-    if not stage_evidence.usable(pack, row["basis"], code):
-        return ids, {}
-    return ids, {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")} for item in pack["evidence"]}
+    if not stage_evidence.usable(pack, row["snapshot"].get("source_context"), code):
+        return plain, {}
+    return plain, {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")} for item in pack["evidence"]}
 
 
 def process_role(report, role):
@@ -298,8 +314,12 @@ def process_role(report, role):
             )
         output, usage = run_agent(role, report)
         output = AgentResult.model_validate(output).model_dump()
-        validate_evidence(output, evidence_items(report["snapshot"], report.get("evidence_pack")))
-        result = output
+        pack = report.get("evidence_pack")
+        validate_evidence(output, evidence_items(report["snapshot"], pack, report.get("consent_scope")))
+        # Stored without review pack quotes, so no reader (including an older API after a rollback) can show them.
+        located = {item["id"]: {k: item[k] for k in ("path", "start_line", "end_line")}
+                   for item in (pack or {}).get("evidence", [])}
+        result = conceal(output, set(evidence_items(report["snapshot"], None, report.get("consent_scope"))), located)
     except Exception as exc:
         error = (
             str(exc)
@@ -324,20 +344,21 @@ def review_evidence(report):
     """The review's stored pack, built and stored once when enabled. Called with no transaction open.
 
     Kept in its own column, so snapshot_hash still covers exactly the reviewed snapshot. Projects whose code-transfer
-    consent predates these excerpts use none, even when a pack is stored."""
-    from .source_api import CONSENT_SCOPE
-    if not report["code_snapshot_id"]:
+    consent predates these excerpts use none, even when a pack is stored. Whether a review uses a pack is fixed before
+    its first role call: a review that has run roles without one never gains one (a flag turned on later)."""
+    scope = report["consent_scope"]
+    if not report["code_snapshot_id"] or not stage_evidence.allowed(scope):
         return None
+    pack = report["evidence_pack"]
     with connect() as c:
-        scope = c.execute("SELECT code_consent_scope FROM studio_projects WHERE id=%s",
-                          (report["project_id"],)).fetchone()["code_consent_scope"]
-        pack = report["evidence_pack"]
-        if scope != CONSENT_SCOPE or (pack is None and not stage_evidence.enabled(scope, review=True)):
+        if pack is None and (not stage_evidence.enabled(scope, review=True) or c.execute(
+                "SELECT 1 FROM studio_review_agents WHERE review_id=%s AND attempts <> '[]'::jsonb",
+                (report["id"],)).fetchone()):
             return None
         code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
                          (report["code_snapshot_id"],)).fetchone()
     if pack is None:
-        pack = stage_evidence.review_pack(connect, code, report["snapshot"])
+        pack = stage_evidence.review_pack(connect, code, report["snapshot"], scope)
         with connect() as c:
             c.execute("UPDATE studio_reviews SET evidence_pack=%s WHERE id=%s AND evidence_pack IS NULL",
                       (Jsonb(pack), report["id"]))
@@ -370,6 +391,8 @@ def process_review(report_id):
                     str(report["code_snapshot_id"]) != report["snapshot"].get("source_context", {}).get("snapshot_id")
                 ):
                     raise RuntimeError("Review code snapshot mismatch")
+                report["consent_scope"] = c.execute("SELECT code_consent_scope FROM studio_projects WHERE id=%s",
+                                                    (report["project_id"],)).fetchone()["code_consent_scope"]
                 c.execute(
                     "UPDATE studio_reviews SET status='running',updated_at=now() WHERE id=%s",
                     (report_id,),
@@ -381,8 +404,11 @@ def process_review(report_id):
                         (report_id,),
                     ).fetchall()
                 ]
+            s = settings()
             try:
-                report["evidence_pack"] = review_evidence(report)
+                # A changed model setting fails every role (run_agent) before any pack is built or embedded.
+                pinned = (report["provider"], report["model"], report["ai_mode"]) == (s.llm_provider, s.model, s.ai_mode)
+                report["evidence_pack"] = review_evidence(report) if pinned else None
             except ReviewError as exc:
                 # The stored pack can never match again: fail the waiting roles instead of retrying forever.
                 with connect() as c:

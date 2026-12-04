@@ -8,7 +8,8 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from . import api_spec_evidence, stage_evidence
-from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
+from .api_spec_schema import (MASK_MIN_QUOTE, REMOVAL_REASONS, ApiSpec, ApiSpecError, _mask, final_decision,
+                              validate_api_spec)
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
@@ -224,7 +225,7 @@ def _process(project_id, version, lock):
                             (project_id,)).fetchone()
         snapshot = stage_evidence.with_implementation(c.execute(
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (project_id, version)
-        ).fetchone()["snapshot"])
+        ).fetchone()["snapshot"], project["code_consent_scope"])
         attempts = row["attempts"]
         if attempts and attempts[-1]["status"] == "running":
             attempts[-1].update(status="interrupted", error="worker 재시작. 공급자 응답 기록 없음.", finished_at=_now())
@@ -337,6 +338,9 @@ def _public_result(result, source_context, pack=None, code=None):
         source_context = api_spec_evidence.merge(source_context, pack)
     located = {item["id"]: item for item in (source_context or {}).get("evidence", [])}
     public = copy.deepcopy(result)
+    # Quotes the model copied into free text are masked like removed evidence (excerpt text stays out of this view).
+    _mask(public["spec"], {cited["quote"] for endpoint in public["spec"]["endpoints"] for cited in endpoint["evidence"]
+                           if len(cited.get("quote", "").strip()) >= MASK_MIN_QUOTE})
     for endpoint in public["spec"]["endpoints"]:
         endpoint["evidence"] = [
             {key: located[cited["evidence_id"]][key] for key in ("path", "start_line", "end_line")}
@@ -373,7 +377,7 @@ def _revision_snapshot(c, project, version):
     if not revision:
         raise HTTPException(404, NOT_FOUND)
     # The implementation plan's pack counts as base evidence: its tasks cite those IDs.
-    return stage_evidence.with_implementation(revision["snapshot"])
+    return stage_evidence.with_implementation(revision["snapshot"], project.get("code_consent_scope"))
 
 
 def read_api_spec(c, project, version):

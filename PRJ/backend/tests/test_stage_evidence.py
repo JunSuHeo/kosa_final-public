@@ -1,5 +1,6 @@
 import copy
 import json
+from uuid import uuid4
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
@@ -15,6 +16,9 @@ from test_api_specs import confirmed, rows
 from test_business_planning import job, setup_business
 from test_source_planning import git, repos  # noqa: F401  (fixture)
 from test_studio import approve, bundle
+
+from app.api_spec_schema import MASK
+from app.source_api import CONSENT_SCOPE
 
 V1 = "plan+api_spec_pack.v1"
 
@@ -54,6 +58,11 @@ def drafted(client, repos):
     pid, source, _, _ = setup_business(client, repos)
     process(bundle(client, pid)["job"]["id"])
     return pid, source, job(client, pid, "generate")["proposal"]
+
+
+def project_scope_of(pid):
+    with connect() as c:
+        return c.execute("SELECT code_consent_scope FROM studio_projects WHERE id=%s", (pid,)).fetchone()["code_consent_scope"]
 
 
 def project_scope(pid, scope):
@@ -207,7 +216,7 @@ def reviewed(client, pid, monkeypatch, cite=True):
 
     def agent(role, report):
         output, usage = original(role, report)
-        inputs[role] = role_reviews.evidence_items(report["snapshot"], report.get("evidence_pack"))
+        inputs[role] = role_reviews.evidence_items(report["snapshot"], report.get("evidence_pack"), report.get("consent_scope"))
         pack = report.get("evidence_pack")
         if cite and role == "qa" and pack:
             item = pack["evidence"][-1]
@@ -232,7 +241,7 @@ def test_review_pack_is_stored_beside_the_hashed_snapshot(client, repos, monkeyp
     assert row["status"] == "completed"
     assert row["snapshot"] == snapshot and row["snapshot_hash"] == role_reviews.snapshot_hash(snapshot)
     assert pack["version"] == "review_pack.v1" and stage_evidence.usable(pack, snapshot["source_context"], code(snapshot))
-    known = {item["id"] for item in stage_evidence.base(snapshot)["evidence"]}
+    known = {item["id"] for item in stage_evidence.base(snapshot, CONSENT_SCOPE)["evidence"]}
     assert snapshot["implementation_evidence"]["evidence"][0]["id"] in known
     assert pack["evidence"] and not {item["id"] for item in pack["evidence"]} & known
     assert known | {item["id"] for item in pack["evidence"]} <= set(inputs["qa"])
@@ -277,13 +286,17 @@ def test_model_input_sends_each_excerpt_once(client, repos, monkeypatch, stage_o
     snapshot = confirmed(pid)
     pack = {"evidence": [{"id": "extra", "quote": "order handler"}]}
     report = {"provider": settings().llm_provider, "model": settings().model, "ai_mode": "live",
-              "snapshot": snapshot, "evidence_pack": pack}
+              "snapshot": snapshot, "evidence_pack": pack, "consent_scope": CONSENT_SCOPE}
     with pytest.raises(role_reviews.ModelError):
         role_reviews.run_agent("qa", report)
-    sent = seen["review_qa"]
+    sent = seen.pop("review_qa")
     assert "implementation_evidence" not in sent["snapshot"] and "evidence" not in sent["snapshot"]["source_context"]
     assert sent["evidence_items"]["extra"] == {"quote": "order handler"}
     assert snapshot["implementation_evidence"]["evidence"][0]["id"] in sent["evidence_items"]
+    # A stored implementation pack under an older scope (moved or restored data) is never sent.
+    with pytest.raises(role_reviews.ModelError):
+        role_reviews.run_agent("qa", {**report, "evidence_pack": None, "consent_scope": V1})
+    assert not {item["id"] for item in snapshot["implementation_evidence"]["evidence"]} & set(seen["review_qa"]["evidence_items"])
 
 
 @pytest.mark.parametrize("case", ["flag_off", "older_scope", "api_spec_scope"])
@@ -297,7 +310,7 @@ def test_review_pack_needs_the_flag_and_the_stage_scope(client, repos, monkeypat
     monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("must not build a pack"))
     row, inputs = reviewed(client, pid, monkeypatch, cite=False)
     assert row["status"] == "completed" and row["evidence_pack"] is None
-    assert set(inputs["qa"]) == set(role_reviews.evidence_items(confirmed(pid)))
+    assert set(inputs["qa"]) == set(role_reviews.evidence_items(confirmed(pid), None, project_scope_of(pid)))
 
 
 def test_stored_review_pack_is_not_used_for_an_older_scope(client, repos, monkeypatch, stage_on):
@@ -387,15 +400,223 @@ def test_removal_rules_treat_the_implementation_pack_as_given_evidence():
     from app.planning import validate_evidence
     from test_api_spec_schema import SNAPSHOT, endpoint, spec
     pack = {"evidence": [{"id": "impl-1", "path": "svc.py", "start_line": 1, "end_line": 1, "quote": "def order(): pass"}]}
-    snapshot = stage_evidence.with_implementation({**SNAPSHOT, "implementation_evidence": pack})
+    snapshot = stage_evidence.with_implementation({**SNAPSHOT, "implementation_evidence": pack}, CONSENT_SCOPE)
     good, unknown, mismatch = ({"evidence_id": "impl-1", "quote": "def order"}, {"evidence_id": "nope", "quote": "def"},
                                {"evidence_id": "impl-1", "quote": "invented"})
     value = ApiSpec.model_validate(spec("none", endpoint(evidence=[good, unknown, mismatch]))).model_dump()
     assert validate_api_spec(value, snapshot) == {"unknown_evidence": {"api-1": ["nope"]}, "quote_mismatch": {"api-1": ["impl-1"]}}
     assert value["endpoints"][0]["evidence"] == [good]
-    # Policies (worker passes base + pack as source_context): pack citations count, unbacked ones are removed.
+    # Policies: the worker passes base evidence only (the pack is sent to the implementation stage alone), so a policy
+    # citing a pack excerpt is treated like any other unknown evidence and removed.
     policy = {"id": "p", "statement": "기존 주문", "status": "confirmed", "origin": "existing_code", "replaces": [],
-              "evidence": [{"kind": "code", "id": "impl-1", "quote": "def order"}, {"kind": "code", "id": "nope", "quote": "def"}]}
-    removed = validate_evidence([policy], [], snapshot["source_context"])
-    assert removed == [{"policy_id": "p", "evidence": [{"kind": "code", "id": "nope", "reason": "unknown_evidence"}], "downgraded": False}]
+              "evidence": [{"kind": "code", "id": "code-1", "quote": "@app.get"}, {"kind": "code", "id": "impl-1", "quote": "def order"}]}
+    removed = validate_evidence([policy], [], SNAPSHOT["source_context"])
+    assert removed == [{"policy_id": "p", "evidence": [{"kind": "code", "id": "impl-1", "reason": "unknown_evidence"}], "downgraded": False}]
     assert policy["status"] == "confirmed"
+
+
+
+# ---- review findings (gpt-reviewer on 3005d66) ----
+
+def test_only_the_implementation_stage_sends_the_pack(client, repos, monkeypatch, stage_on):
+    sent = []
+    original = worker.generate
+
+    def generate(stage, context, job):
+        sent.append((stage, {item["id"] for item in (context.get("source_context") or {}).get("evidence", [])}))
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", generate)
+    pid, _, proposal = drafted(client, repos)
+    pack = {item["id"] for item in proposal["candidate"]["implementation_evidence"]["evidence"]}
+    assert [stage for stage, ids in sent if ids & pack] == ["implementation"]
+    assert approve(client, pid, proposal).status_code == 200
+    # Later jobs (a revise here) keep the stored pack but never send it.
+    sent.clear()
+    revised = job(client, pid, "revise", "문구 수정")["proposal"]["candidate"]
+    assert sent and not [stage for stage, ids in sent if ids & pack]
+    assert {item["id"] for item in revised["implementation_evidence"]["evidence"]} == pack
+
+
+def test_a_checkpointed_implementation_never_gains_a_pack(client, repos, monkeypatch, stage_on):
+    monkeypatch.setattr(settings(), "implementation_evidence_pack", False)
+    routes_fixture(repos)
+    pid, _, _, _ = setup_business(client, repos)
+    original, calls = worker.generate, []
+
+    def fail_after_implementation(stage, context, job):
+        calls.append(stage)
+        if calls[-2:-1] == ["implementation"] and calls.count("implementation") == 1:
+            raise RuntimeError("구현 단계 저장 직후 중단")
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", fail_after_implementation)
+    process(bundle(client, pid)["job"]["id"])
+    created = client.post(f"/api/projects/{pid}/jobs", json={"id": str(uuid4()), "base_version": 0, "kind": "generate",
+                                                             "request": "정리한 업무로 기획해 주세요", "base_proposal_id": None})
+    assert created.status_code == 201, created.text
+    jid = created.json()["id"]
+    process(jid)
+    assert bundle(client, pid)["job"]["status"] == "failed", calls
+    # The flag is turned on before the restart: the stored implementation result was written without a pack.
+    monkeypatch.setattr(settings(), "implementation_evidence_pack", True)
+    monkeypatch.setattr(stage_evidence, "implementation_pack", lambda *args: pytest.fail("must not add a pack"))
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (jid,))
+    process(jid)
+    result = bundle(client, pid)
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert "implementation_evidence" not in result["proposal"]["candidate"]
+
+
+def test_approval_keeps_the_pack_of_a_proposal_written_without_it(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    pack = confirmed(pid)["implementation_evidence"]
+    edited = {**confirmed(pid), "prd": {**confirmed(pid)["prd"], "title": "직접 편집"}}
+    created = client.post(f"/api/projects/{pid}/proposals", json={"base_version": 1, "snapshot": edited, "summary": "편집"})
+    assert created.status_code == 201, created.text
+    with connect() as c:  # as written by an older API or worker during a rollback
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_proposals SET candidate=candidate - 'implementation_evidence' WHERE id=%s",
+                  (created.json()["id"],))
+    assert approve(client, pid, created.json(), 1).status_code == 200
+    assert confirmed(pid, 2)["implementation_evidence"] == pack
+
+
+def test_review_results_are_stored_without_pack_quotes_and_mask_copies(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    original = role_reviews.run_agent
+
+    def agent(role, report):
+        output, usage = original(role, report)
+        if role == "qa":
+            item = report["evidence_pack"]["evidence"][-1]
+            quote = item["quote"][:200]
+            output["findings"][0].update(evidence=[{"target_id": item["id"], "quote": quote}],
+                                         rationale=f"발췌 {quote} 때문입니다.")
+            output["summary"] = quote
+        return output, usage
+    monkeypatch.setattr(role_reviews, "run_agent", agent)
+    report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
+    role_reviews.process_review(report["id"])
+    with connect() as c:
+        row = c.execute("SELECT evidence_pack FROM studio_reviews WHERE id=%s", (report["id"],)).fetchone()
+        stored = c.execute("SELECT result FROM studio_review_agents WHERE review_id=%s AND role='qa'",
+                           (report["id"],)).fetchone()["result"]
+    item = row["evidence_pack"]["evidence"][-1]
+    # What an older API would return after a rollback holds no pack quote either.
+    assert item["quote"][:200] not in json.dumps(stored, ensure_ascii=False)
+    assert stored["findings"][0]["evidence"] == [
+        {"target_id": item["id"], **{k: item[k] for k in ("path", "start_line", "end_line")}}]
+    assert stored["summary"] == MASK and MASK in stored["findings"][0]["rationale"]
+
+
+def test_a_damaged_pack_fails_once_and_retry_starts_a_new_review(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
+    with connect() as c:
+        c.execute("UPDATE studio_reviews SET evidence_pack='[1, 2]'::jsonb WHERE id=%s", (report["id"],))
+    monkeypatch.setattr(role_reviews, "run_agent", lambda *args: pytest.fail("must not review with a damaged pack"))
+    role_reviews.process_review(report["id"])
+    view = client.get(f"/api/projects/{pid}/reviews?version=1")
+    assert view.status_code == 200 and view.json()["status"] == "failed" and view.json()["evidence_locations"] == []
+    assert {agent["error"] for agent in view.json()["agents"]} == {role_reviews.PACK_MISMATCH}
+    # Retrying keeps the failed review (under another key) and reviews the same target anew.
+    monkeypatch.undo()
+    retried = client.post(f"/api/projects/{pid}/reviews/{report['id']}/retry", json={"role": "qa"})
+    assert retried.status_code == 200 and retried.json()["id"] != report["id"]
+    assert {agent["status"] for agent in retried.json()["agents"]} == {"queued"}
+    with connect() as c:
+        old = c.execute("SELECT target_key, evidence_pack FROM studio_reviews WHERE id=%s", (report["id"],)).fetchone()
+    assert old == {"target_key": f"revision:1:replaced:{report['id']}", "evidence_pack": [1, 2]}
+    assert client.get(f"/api/projects/{pid}/reviews?version=1").json()["id"] == retried.json()["id"]
+
+
+def test_a_cited_id_outside_the_plan_and_pack_shows_no_quote(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    row, _ = reviewed(client, pid, monkeypatch, cite=False)
+    secret = "숨겨야 하는 이전 발췌 원문"
+    with connect() as c:  # an older result citing an ID the stored pack no longer has
+        result = c.execute("SELECT result FROM studio_review_agents WHERE review_id=%s AND role='qa'",
+                           (row["id"],)).fetchone()["result"]
+        result["findings"][0].update(evidence=[{"target_id": "ghost-1", "quote": secret}], rationale=f"{secret}입니다.")
+        c.execute("UPDATE studio_review_agents SET result=%s WHERE review_id=%s AND role='qa'", (Jsonb(result), row["id"]))
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    assert secret not in json.dumps(view, ensure_ascii=False)
+    qa = next(agent for agent in view["agents"] if agent["role"] == "qa")
+    assert qa["result"]["findings"][0]["evidence"] == [{"target_id": "ghost-1"}]
+
+
+def test_a_review_that_ran_without_a_pack_never_gains_one(client, repos, monkeypatch, stage_on):
+    monkeypatch.setattr(settings(), "review_evidence_pack", False)
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    row, _ = reviewed(client, pid, monkeypatch, cite=False)
+    assert row["evidence_pack"] is None
+    with connect() as c:
+        c.execute("UPDATE studio_review_agents SET status='failed' WHERE review_id=%s AND role='qa'", (row["id"],))
+        c.execute("UPDATE studio_reviews SET status='partial' WHERE id=%s", (row["id"],))
+    monkeypatch.setattr(settings(), "review_evidence_pack", True)
+    monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("must not add a pack on retry"))
+    assert client.post(f"/api/projects/{pid}/reviews/{row['id']}/retry", json={"role": "qa"}).status_code == 200
+    role_reviews.process_review(row["id"])
+    with connect() as c:
+        again = c.execute("SELECT status, evidence_pack FROM studio_reviews WHERE id=%s", (row["id"],)).fetchone()
+    assert again == {"status": "completed", "evidence_pack": None}
+
+
+def test_a_changed_model_setting_builds_no_review_pack(client, repos, monkeypatch, stage_on):
+    pid, _, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
+    monkeypatch.setattr(settings(), "ai_mode", "live")
+    monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("must check the model first"))
+    role_reviews.process_review(report["id"])
+    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    assert view["status"] == "failed" and all("모델 설정" in agent["error"] for agent in view["agents"])
+
+
+def test_an_older_scope_never_sends_or_counts_the_implementation_pack(client, repos, monkeypatch, stage_on):
+    from test_assignments import auth
+    pid, source, proposal = drafted(client, repos)
+    assert approve(client, pid, proposal).status_code == 200
+    client.put(f"/api/sources/{source}/assignments/dev")
+    implementation = confirmed(pid)["implementation_evidence"]["evidence"]
+    project_scope(pid, V1)  # data moved in with an older consent
+    monkeypatch.setattr(settings(), "api_spec_evidence_pack", False)  # base evidence only, so the check is exact
+    seen = {}
+
+    def generate(row, snapshot):
+        seen["ids"] = {item["id"] for item in snapshot["source_context"]["evidence"]}
+        value = api_specs.mock_api_spec(snapshot)
+        value["endpoints"][0].update(action="reuse", evidence=[
+            {"evidence_id": implementation[-1]["id"], "quote": implementation[-1]["quote"]}])
+        value["decision"] = "none"
+        return value, {}
+    monkeypatch.setattr(api_specs, "generate_api_spec", generate)
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "completed", row["error"]
+    assert not seen["ids"] & {item["id"] for item in implementation}
+    assert row["result"]["unknown_evidence"] == [{"endpoint_id": row["result"]["spec"]["endpoints"][0]["id"],
+                                                 "evidence_ids": [implementation[-1]["id"]]}]
+    value = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev")).json()
+    assert value["result"]["spec"]["endpoints"][0]["evidence"] == []
+
+
+def test_api_spec_view_masks_quotes_copied_into_free_text(client, repos, monkeypatch):
+    from test_assignments import auth
+    pid, source = approved_with_routes(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+
+    def generate(row, snapshot):
+        value = reuse_citing_last(snapshot)
+        value["summary"] = "근거: " + snapshot["source_context"]["evidence"][-1]["quote"]
+        return value, {}
+    monkeypatch.setattr(api_specs, "generate_api_spec", generate)
+    api_specs.process_api_spec(pid, 1)
+    assert rows(pid)[0]["status"] == "completed", rows(pid)[0]["error"]
+    value = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev")).json()
+    assert value["result"]["spec"]["summary"] == "근거: " + MASK

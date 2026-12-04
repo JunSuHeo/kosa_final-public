@@ -10,7 +10,8 @@ BEGIN
   RETURN NEW;
 END; $$;
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='studio_review_pack_immutable') THEN
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='studio_review_pack_immutable'
+                 AND tgrelid='studio_reviews'::regclass) THEN
     CREATE TRIGGER studio_review_pack_immutable BEFORE UPDATE ON studio_reviews
     FOR EACH ROW EXECUTE FUNCTION studio_immutable_review_pack();
   END IF;
