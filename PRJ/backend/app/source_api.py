@@ -39,10 +39,18 @@ class PublicationPreviewInput(StrictModel):
     design_profile: DesignProfile | None = None
 
 
+class ConsentModel(StrictModel):
+    provider: str
+    model: str
+
+
 class PublishInput(StrictModel):
     snapshot_id: UUID
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     design_profile: DesignProfile
+    # What the confirmation screen showed: the previewed model and consent scope, checked against the server's.
+    consent_scope: str | None = None
+    model: ConsentModel | None = None
 
 
 def owned_source(c, source_id, owner, *, lock=False):
@@ -86,8 +94,22 @@ def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED):
     return planning_context(source, snapshot, idea, c, vector)
 
 
+# What a code-transfer confirmation covers. Recorded on each project (and publication); "plan+api_spec_pack.v1"
+# adds the extra API spec excerpts from the same snapshot. Older rows (NULL) covered planning evidence only.
+CONSENT_SCOPE = "plan+api_spec_pack.v1"
+
+
 def source_fingerprint(context, consent, idea):
-    return snapshot_hash([context, consent, idea])
+    return snapshot_hash([context, consent, idea, CONSENT_SCOPE])
+
+
+SCOPE_CHANGED = "코드 전송 범위 안내가 바뀌었습니다. 미리보기를 다시 확인해 주세요."
+
+
+def check_confirmed_scope(scope, model=None, *, check_model=False):
+    """The client must echo the consent scope (and, when asked, the model) of the preview it showed."""
+    if scope != CONSENT_SCOPE or (check_model and model != model_consent()):
+        raise HTTPException(409, SCOPE_CHANGED)
 
 
 def model_consent():
@@ -145,9 +167,9 @@ def publication_preview(c, source, snapshot_id, profile=None):
     scope = sorted(analysis["manifest"], key=lambda item: item["path"])
     consent = model_consent()
     context = planning_context(source, snapshot, source["name"] + " " + source["description"])
-    fingerprint = snapshot_hash([str(source["id"]), str(snapshot_id), scope, consent, profile])
+    fingerprint = snapshot_hash([str(source["id"]), str(snapshot_id), scope, consent, profile, CONSENT_SCOPE])
     return {"context": context, "model": consent, "fingerprint": fingerprint,
-            "scope": scope, "design_profile": profile}
+            "scope": scope, "design_profile": profile, "consent_scope": CONSENT_SCOPE}
 
 
 def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
@@ -316,14 +338,15 @@ def preview_publication(source_id: UUID, snapshot_id: UUID, inp: PublicationPrev
 def publish_source(source_id: UUID, inp: PublishInput, owner: User):
     with connect() as c:
         source = owned_source(c, source_id, owner, lock=True)
+        check_confirmed_scope(inp.consent_scope, inp.model.model_dump() if inp.model else None, check_model=True)
         preview = publication_preview(c, source, inp.snapshot_id, inp.design_profile)
         if preview["fingerprint"] != inp.fingerprint:
             raise HTTPException(409, "코드 범위와 디자인 설정을 다시 확인한 후 게시해 주세요.")
         publication = c.execute(
-            "INSERT INTO studio_source_publications(id,source_id,snapshot_id,owner_id,consent,scope,design_profile,fingerprint) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(source_id,fingerprint) DO NOTHING RETURNING *",
+            "INSERT INTO studio_source_publications(id,source_id,snapshot_id,owner_id,consent,scope,design_profile,fingerprint,consent_scope) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(source_id,fingerprint) DO NOTHING RETURNING *",
             (uuid4(), source_id, inp.snapshot_id, owner, Jsonb(preview["model"]), Jsonb(preview["scope"]),
-             Jsonb(preview["design_profile"]), inp.fingerprint),
+             Jsonb(preview["design_profile"]), inp.fingerprint, preview["consent_scope"]),
         ).fetchone()
         if not publication:
             publication = c.execute("SELECT * FROM studio_source_publications WHERE source_id=%s AND fingerprint=%s", (source_id, inp.fingerprint)).fetchone()
@@ -352,7 +375,8 @@ def preview(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owner: User):
     with connect() as c:
         context = ready_basis(c, source_id, snapshot_id, owner, idea, vector)
     consent = model_consent()
-    return {"context": context, "model": consent, "fingerprint": source_fingerprint(context, consent, idea)}
+    return {"context": context, "model": consent, "fingerprint": source_fingerprint(context, consent, idea),
+            "consent_scope": CONSENT_SCOPE}
 
 
 @router.post("/{source_id}/snapshots/{snapshot_id}/knowledge/search")

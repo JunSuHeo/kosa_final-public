@@ -7,12 +7,13 @@ from pathlib import Path
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
+from . import api_spec_evidence
 from .api_spec_schema import ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .route_verification import VERIFIER_VERSION, verify_routes
-from .source_api import require_code_consent, require_project_source
+from .source_api import CONSENT_SCOPE, require_code_consent, require_project_source
 
 log = logging.getLogger(__name__)
 NOT_FOUND = "공유된 기획을 찾을 수 없습니다."
@@ -152,6 +153,32 @@ def _check_pins(row, project, snapshot):
         raise ModelError("명세의 코드 기준을 확인할 수 없습니다. 다시 생성해 주세요.")
 
 
+# A worker writes only while the row still holds its own attempt: one whose advisory lock session was lost
+# may still be running after another worker started a newer attempt.
+ATTEMPT = "AND status='running' AND jsonb_array_length(attempts)=%s AND attempts->-1->>'started_at'=%s"
+
+
+def _attempt(attempts):
+    return len(attempts), attempts[-1]["started_at"]
+
+
+def _stored_pack(project_id, version, attempt, code, snapshot):
+    """Build the evidence pack once and store it; a stored pack is never rebuilt or changed."""
+    # Called after the pins are checked; build embeds with no connection open.
+    pack = api_spec_evidence.build(connect, code, snapshot)
+    if not api_spec_evidence.fixed(pack, code):
+        raise RuntimeError("evidence pack does not match the code snapshot")
+    with connect() as c:
+        stored = c.execute(
+            "UPDATE studio_api_specs SET evidence_pack=%s WHERE project_id=%s AND version=%s "
+            "AND evidence_pack IS NULL " + ATTEMPT + " RETURNING evidence_pack",
+            (Jsonb(pack), project_id, version, *attempt),
+        ).fetchone()
+    if not stored:
+        raise RuntimeError("evidence pack was not stored")
+    return stored["evidence_pack"]
+
+
 def _verified(spec, source_context, files):
     try:
         checks = verify_routes(spec, source_context, files)
@@ -165,16 +192,19 @@ def _verified(spec, source_context, files):
     return {"spec": spec, "verification": {"version": VERIFIER_VERSION, **final_decision(spec, checks), "endpoints": checks}}
 
 
-def _process(project_id, version):
-    # The row lock is held only while recording the attempt; no transaction stays open during AI or verification.
-    with connect() as c:
+def _process(project_id, version, lock):
+    # The attempt is recorded on the connection holding the advisory lock, in a short transaction: a worker whose
+    # lock session is gone cannot register one. No transaction stays open during AI or verification.
+    with lock.transaction():
+        c = lock
         row = c.execute(
             "SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s AND status IN ('queued','running') FOR UPDATE",
             (project_id, version),
         ).fetchone()
         if not row:
             return
-        project = c.execute("SELECT code_snapshot_id FROM studio_projects WHERE id=%s", (project_id,)).fetchone()
+        project = c.execute("SELECT code_snapshot_id, code_consent_scope FROM studio_projects WHERE id=%s",
+                            (project_id,)).fetchone()
         snapshot = c.execute(
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (project_id, version)
         ).fetchone()["snapshot"]
@@ -190,19 +220,35 @@ def _process(project_id, version):
             (Jsonb(attempts), project_id, version),
         )
     usage, result, error = None, None, None
+    attempt = _attempt(attempts)
     try:
         _check_pins(row, project, snapshot)
+        with connect() as c:
+            code = c.execute(
+                "SELECT id, analysis FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
+            ).fetchone()
+        pack, retrieval = row["evidence_pack"], None
+        if project["code_consent_scope"] != CONSENT_SCOPE:
+            # Consented before API spec excerpts were in scope: base evidence only, even with a stored pack.
+            if pack is not None or settings().api_spec_evidence_pack:
+                retrieval = "consent_scope"
+            pack = None
+        elif pack is None and settings().api_spec_evidence_pack:
+            pack = _stored_pack(project_id, version, attempt, code, snapshot)
+        if pack is not None and not (api_spec_evidence.matches(pack, snapshot["source_context"])
+                                     and api_spec_evidence.fixed(pack, code)):
+            raise ModelError("명세의 코드 기준을 확인할 수 없습니다. 다시 생성해 주세요.")
+        # Base evidence plus the pack for the model input, evidence checks and route checks alike.
+        snapshot = {**snapshot, "source_context": api_spec_evidence.merge(snapshot["source_context"], pack)}
         output, raw_usage = generate_api_spec(row, snapshot)
         usage = _storable_usage(raw_usage)
         if not _jsonb_safe(output):
             raise ApiSpecError("AI output cannot be stored")
         spec = ApiSpec.model_validate(output).model_dump()
         validate_api_spec(spec, snapshot)
-        with connect() as c:
-            files = c.execute(
-                "SELECT analysis->'files' AS files FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
-            ).fetchone()["files"]
-        result = _verified(spec, snapshot["source_context"], files)
+        result = _verified(spec, snapshot["source_context"], code["analysis"]["files"])
+        if pack is not None or retrieval:
+            result["retrieval"] = pack["retrieval"] if pack is not None else retrieval
     except Exception as exc:
         # Never log prompts, AI output, code or exception text.
         log.warning("api_spec_failed project=%s version=%s type=%s", project_id, version, type(exc).__name__)
@@ -218,7 +264,7 @@ def _process(project_id, version):
         result, status, error = None, "failed", SAVE_ERROR
     attempts[-1].update(status=status, usage=usage, error=error, finished_at=_now())
     try:
-        _save(project_id, version, status, result, error, attempts)
+        _save(project_id, version, attempt, status, result, error, attempts)
     except psycopg.DataError:
         # Deterministic: this output can never be stored. Fail it instead of regenerating forever.
         log.warning("api_spec_save_failed project=%s version=%s type=DataError", project_id, version)
@@ -226,17 +272,18 @@ def _process(project_id, version):
         keep = {k: attempts[-1][k] for k in ("provider", "model", "ai_mode", "prompt_version", "started_at")}
         keep.update(status="failed", error=SAVE_ERROR, finished_at=_now())
         try:
-            _save(project_id, version, "failed", None, SAVE_ERROR, [*attempts[:-1], {**keep, "usage": _minimal_usage(usage)}])
+            _save(project_id, version, attempt, "failed", None, SAVE_ERROR,
+                  [*attempts[:-1], {**keep, "usage": _minimal_usage(usage)}])
         except psycopg.DataError:
-            _save(project_id, version, "failed", None, SAVE_ERROR, [*attempts[:-1], {**keep, "usage": None}])
+            _save(project_id, version, attempt, "failed", None, SAVE_ERROR, [*attempts[:-1], {**keep, "usage": None}])
 
 
-def _save(project_id, version, status, result, error, attempts):
+def _save(project_id, version, attempt, status, result, error, attempts):
     with connect() as c:
         c.execute(
             "UPDATE studio_api_specs SET status=%s,result=%s,error=%s,attempts=%s,updated_at=now() "
-            "WHERE project_id=%s AND version=%s AND status='running'",
-            (status, Jsonb(result) if result is not None else None, error, Jsonb(attempts), project_id, version),
+            "WHERE project_id=%s AND version=%s " + ATTEMPT,
+            (status, Jsonb(result) if result is not None else None, error, Jsonb(attempts), project_id, version, *attempt),
         )
 
 
@@ -247,7 +294,7 @@ def process_api_spec(project_id, version):
         if not lock.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,4)) AS acquired", (key,)).fetchone()["acquired"]:
             return
         try:
-            _process(project_id, version)
+            _process(project_id, version, lock)
         finally:
             lock.execute("SELECT pg_advisory_unlock(hashtextextended(%s,4))", (key,))
 
@@ -260,8 +307,13 @@ def _consent_block(project):
     return None
 
 
-def _public_result(result, source_context):
-    """Copy of a stored result for developers: no quotes, evidence reduced to fixed-excerpt locations."""
+def _public_result(result, source_context, pack=None, code=None):
+    """Copy of a stored result for developers: no quotes, evidence reduced to fixed-excerpt locations.
+
+    Pack locations are used only when the pack still matches the plan and the pinned code snapshot."""
+    if (pack is not None and code is not None and api_spec_evidence.matches(pack, source_context)
+            and api_spec_evidence.fixed(pack, code)):
+        source_context = api_spec_evidence.merge(source_context, pack)
     located = {item["id"]: item for item in (source_context or {}).get("evidence", [])}
     public = copy.deepcopy(result)
     for endpoint in public["spec"]["endpoints"]:
@@ -273,13 +325,14 @@ def _public_result(result, source_context):
     return public
 
 
-def _spec_view(version, row, project, snapshot):
+def _spec_view(version, row, project, snapshot, code=None):
     status = row["status"] if row else "missing"
     blocked = _consent_block(project) if status in ("missing", "failed") else None
     return {
         "version": version,
         "status": status,
-        "result": _public_result(row["result"], snapshot.get("source_context")) if status == "completed" else None,
+        "result": _public_result(row["result"], snapshot.get("source_context"), row["evidence_pack"], code)
+        if status == "completed" else None,
         "error": row["error"] if status == "failed" else None,
         "updated_at": row["updated_at"] if row else None,
         "can_generate": status in ("missing", "failed") and blocked is None,
@@ -300,7 +353,14 @@ def read_api_spec(c, project, version):
     """Stored state only. Never creates or changes a row."""
     snapshot = _revision_snapshot(c, project, version)
     row = c.execute("SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s", (project["id"], version)).fetchone()
-    return _spec_view(version, row, project, snapshot)
+    code = None
+    if (row and row["status"] == "completed" and row["evidence_pack"] is not None
+            and project.get("code_consent_scope") == CONSENT_SCOPE):
+        code = c.execute(
+            "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
+            "FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
+        ).fetchone()
+    return _spec_view(version, row, project, snapshot, code)
 
 
 def request_api_spec(c, project, version):

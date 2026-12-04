@@ -19,7 +19,8 @@ def publish(client, source, snapshot):
     preview = client.post(f"/api/sources/{source}/snapshots/{snapshot}/publication-preview", json={})
     assert preview.status_code == 200, preview.text
     preview = preview.json()
-    body = {"snapshot_id": snapshot, "fingerprint": preview["fingerprint"], "design_profile": preview["design_profile"]}
+    body = {"snapshot_id": snapshot, "fingerprint": preview["fingerprint"], "design_profile": preview["design_profile"],
+            "consent_scope": preview["consent_scope"], "model": preview["model"]}
     result = client.post(f"/api/sources/{source}/publish", json=body)
     assert result.status_code == 200, result.text
     return result.json(), body

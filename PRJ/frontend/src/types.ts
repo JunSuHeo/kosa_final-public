@@ -240,6 +240,8 @@ export type ApiSpecResult = {
     reason: string;
     endpoints: Record<string, RouteCheck>;
   };
+  // Present only when the spec used an evidence pack beside the plan's evidence.
+  retrieval?: "vector_graph" | "keyword_graph" | "keyword" | "none" | "consent_scope";
 };
 export type ApiSpecResponse = {
   version: number;
@@ -357,6 +359,7 @@ export type SourcePreview = {
   context: SourceContext;
   model: { provider: string; model: string } | null;
   fingerprint: string;
+  consent_scope: string;
 };
 export type SourceSelection = {
   source_id: string;

@@ -22,7 +22,7 @@
 - 기존 비동기 AccountService에 서버 구현을 추가하고 실제 인증 모드의 관리자 메뉴를 연결했다.
 - 006·007 SQL은 계정 관련 테이블, 서버 실행 역할·RLS, 지연 가능한 FK를 추가한다.
 - `python -m app.manage`는 `migrate`, `runtime-role`, `bootstrap-admin`, `recover-admin`, `transfer` 명령을 제공한다. 초기 비밀번호는 대화형 입력 또는 `--password-file`로 받는다.
-- `transfer`는 별도 원본/대상 DB에서 기본 dry-run으로 동작한다. 명시적 `--apply`만 이전을 수행하며 대상 앱 테이블이 비어 있어야 한다. `SOURCE_DATABASE_URL`은 환경 파일로 전달하고 `--transfer-id`는 재시도에 같은 UUID를 사용한다.
+- `transfer`는 별도 원본/대상 DB에서 기본 dry-run으로 동작한다. 명시적 `--apply`만 이전을 수행하며 대상 앱 테이블이 비어 있어야 한다. `SOURCE_DATABASE_URL`은 환경 파일로 전달하고 `--transfer-id`는 재시도에 같은 UUID를 사용한다. 대상 DB에만 있는 열(원본보다 나중 migration)은 nullable·기본값 없음·생성/identity 아님일 때만 허용해 NULL로 비교한다. 원본 열이 대상에 없거나, 대상 전용 열이 그 조건을 벗어나거나, 공통 열의 선언 타입(`format_type`: 길이·정밀도 포함, 예 `timestamptz(0)`)이 다르면 dry-run에서 중단한다.
 - 실제 이전 시 기획과 연결 업무 소유권은 기존 admin 내부 ID로 통합한다. 일반 사용자 배정은 제거한다. 불변 revision·publication 문서는 그대로 보존한다.
 
 ## 향후 운영 데이터 이전이 필요한 경우

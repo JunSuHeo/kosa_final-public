@@ -1,0 +1,148 @@
+{
+  "generated_at": "2026-12-03T22:10:11+00:00",
+  "code": "e916013",
+  "raw_copy": "PRJ/.research/knowledge-retrieval/raw/pr3-live-realworld-v2-2026-12-04.json (Git 제외, 근거 경로·엔드포인트 경로 포함 원본)",
+  "repo": {
+    "id": "realworld",
+    "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a",
+    "analysis_version": "git-text.v1.knowledge-v4",
+    "files_analyzed": 109,
+    "index_embedding_model": "embeddinggemma"
+  },
+  "model": {
+    "provider": "openai",
+    "model": "gpt-6-luna",
+    "prompt_version": "api_spec.v1"
+  },
+  "repeats": 2,
+  "inputs": {
+    "article-draft": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15828,
+      "pack_files": 8
+    },
+    "comment-moderation": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 14151,
+      "pack_files": 9
+    },
+    "follow-feed": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 14853,
+      "pack_files": 9
+    },
+    "tag-explore": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15321,
+      "pack_files": 9
+    },
+    "account-settings": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "analysis_version": "git-text.v1.knowledge-v4",
+      "verifiable_routes": 19,
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15896,
+      "pack_files": 9
+    }
+  },
+  "summary": {
+    "baseline": {
+      "runs": 10,
+      "failed_runs": 2,
+      "reuse_modify": 8,
+      "confirmed": 8,
+      "pass_rate": 1,
+      "expected_found": 8,
+      "expected_total": 36,
+      "expected_recall": 0.2222,
+      "create": 13,
+      "reasons": {},
+      "decisions": {
+        "changes": 9,
+        "none": 0,
+        "undetermined": 1,
+        "null": 0
+      },
+      "tokens": {
+        "input_tokens": 117558,
+        "output_tokens": 16004,
+        "total_tokens": 133562
+      }
+    },
+    "pack": {
+      "runs": 10,
+      "failed_runs": 2,
+      "reuse_modify": 26,
+      "confirmed": 26,
+      "pass_rate": 1,
+      "expected_found": 26,
+      "expected_total": 36,
+      "expected_recall": 0.7222,
+      "create": 3,
+      "reasons": {},
+      "decisions": {
+        "changes": 10,
+        "none": 0,
+        "undetermined": 0,
+        "null": 0
+      },
+      "tokens": {
+        "input_tokens": 161906,
+        "output_tokens": 22156,
+        "total_tokens": 184062
+      }
+    }
+  },
+  "failures": [
+    {
+      "case": "article-draft",
+      "condition": "pack",
+      "repeat": 1,
+      "error": "ApiSpecError",
+      "error_detail": "api-update-article cites evidence that is not in the fixed excerpts"
+    },
+    {
+      "case": "tag-explore",
+      "condition": "baseline",
+      "repeat": 0,
+      "error": "ApiSpecError",
+      "error_detail": "api-favorite-article cites evidence that is not in the fixed excerpts"
+    },
+    {
+      "case": "tag-explore",
+      "condition": "baseline",
+      "repeat": 1,
+      "error": "ApiSpecError",
+      "error_detail": "api-unfavorite-article cites evidence that is not in the fixed excerpts"
+    },
+    {
+      "case": "account-settings",
+      "condition": "pack",
+      "repeat": 1,
+      "error": "ApiSpecError",
+      "error_detail": "api-current-user cites evidence that is not in the fixed excerpts"
+    }
+  ]
+}

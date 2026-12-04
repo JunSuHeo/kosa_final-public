@@ -1,0 +1,775 @@
+{
+  "version": 1,
+  "repo": "jpetstore",
+  "description": "PR3 api_spec evidence pack 측정용 대표 기획. 고객 화면 개선 요청을 한국어 기획 산출물(요구사항·기능·흐름)로 직접 작성했다. expected_routes는 고정 커밋의 Spring MVC 컨트롤러에서 이 기획이 재사용·수정해야 할 기존 경로다(사전 등록, 결과를 보고 바꾸지 않음).",
+  "cases": [
+    {
+      "id": "order-history",
+      "request": "주문 내역 화면에서 기간과 주문 상태로 주문을 걸러 보고, 주문을 눌러 상세 내용을 확인하고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/order/list"
+        ],
+        [
+          "GET",
+          "/order/view"
+        ]
+      ],
+      "plan": {
+        "prd": {
+          "title": "주문 내역 필터와 상세 보기",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "주문 내역 화면에서 기간과 주문 상태로 주문을 걸러 보고, 주문을 눌러 상세 내용을 확인하고 싶어요."
+            }
+          ],
+          "roles": [
+            "고객"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "주문 내역 필터",
+            "description": "로그인한 고객은 자신의 주문 목록을 기간과 상태로 걸러 볼 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "주문 상세 확인",
+            "description": "고객은 주문 목록에서 한 주문을 골라 상품, 금액, 배송지를 확인할 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "주문 목록 필터",
+            "description": "내 주문 목록 화면에서 기간(최근 1개월, 3개월)과 주문 상태를 선택하면 조건에 맞는 주문만 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r2",
+            "title": "주문 상세 보기",
+            "description": "주문 번호를 누르면 주문 상품, 수량, 결제 금액, 배송지 정보를 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "내 주문 목록",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "주문 상세",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 600,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "cart-quantity",
+      "request": "장바구니에서 수량을 바꿀 때 재고보다 많이 담으면 바로 알려 주고, 상품을 장바구니에 담을 때도 같은 확인을 하고 싶어요.",
+      "expected_routes": [
+        [
+          "POST",
+          "/cart/update"
+        ],
+        [
+          "GET",
+          "/cart/addItem"
+        ],
+        [
+          "GET",
+          "/cart"
+        ]
+      ],
+      "plan": {
+        "prd": {
+          "title": "장바구니 수량 재고 확인",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "장바구니에서 수량을 바꿀 때 재고보다 많이 담으면 바로 알려 주고, 상품을 장바구니에 담을 때도 같은 확인을 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "고객"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "수량 변경 시 재고 확인",
+            "description": "장바구니 수량을 변경하면 재고를 넘는 상품을 알려야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "담기 시 재고 확인",
+            "description": "상품을 장바구니에 담을 때 재고가 없으면 담지 않고 알려야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "장바구니 수량 변경",
+            "description": "장바구니 화면에서 상품별 수량을 고치고 갱신을 누르면 새 수량과 합계를 보여 주고, 재고를 넘으면 경고한다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r2",
+            "title": "장바구니 담기",
+            "description": "상품 화면에서 장바구니 담기를 누르면 재고를 확인한 뒤 장바구니에 추가한다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r1",
+            "title": "장바구니 보기",
+            "description": "장바구니에 담긴 상품 목록, 수량, 재고 여부, 합계를 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "상품 화면",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "장바구니",
+              "section": "main",
+              "feature_ids": [
+                "f1",
+                "f3"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 600,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "product-search",
+      "request": "상품 검색 결과를 카테고리별로 좁혀 보고, 카테고리 화면에서도 상품을 바로 찾을 수 있게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/catalog/searchProducts"
+        ],
+        [
+          "GET",
+          "/catalog/viewCategory"
+        ],
+        [
+          "GET",
+          "/catalog/viewProduct"
+        ]
+      ],
+      "plan": {
+        "prd": {
+          "title": "상품 검색 카테고리 필터",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "상품 검색 결과를 카테고리별로 좁혀 보고, 카테고리 화면에서도 상품을 바로 찾을 수 있게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "고객"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "검색 결과 좁히기",
+            "description": "상품 검색 결과를 카테고리로 좁혀 볼 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "카테고리 화면 탐색",
+            "description": "카테고리 화면에서 그 카테고리의 상품 목록을 볼 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "상품 검색",
+            "description": "검색어를 입력하면 이름이나 설명이 일치하는 상품 목록을 보여 주고, 카테고리를 고르면 그 카테고리 상품만 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r2",
+            "title": "카테고리별 상품 보기",
+            "description": "카테고리를 고르면 그 카테고리에 속한 상품 목록을 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r2",
+            "title": "상품 상세 보기",
+            "description": "상품을 고르면 그 상품의 품목(아이템) 목록을 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "상품 검색",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "카테고리",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "screen",
+              "title": "상품 상세",
+              "section": "main",
+              "feature_ids": [
+                "f3"
+              ],
+              "x": 600,
+              "y": 0
+            },
+            {
+              "id": "n4",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 800,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "account-edit",
+      "request": "회원정보 수정 화면에서 연락처와 주소를 바꿀 때 변경 내용을 한 번 더 확인하고 저장하게 하고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/account/edit"
+        ],
+        [
+          "POST",
+          "/account/edit"
+        ]
+      ],
+      "plan": {
+        "prd": {
+          "title": "회원정보 수정 확인 단계",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "회원정보 수정 화면에서 연락처와 주소를 바꿀 때 변경 내용을 한 번 더 확인하고 저장하게 하고 싶어요."
+            }
+          ],
+          "roles": [
+            "고객"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "회원정보 수정 확인",
+            "description": "로그인한 고객이 연락처와 주소를 수정하면 저장 전에 변경 내용을 확인해야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "회원정보 수정 화면",
+            "description": "현재 회원정보(이름, 이메일, 전화번호, 주소)를 채운 수정 화면을 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r1",
+            "title": "회원정보 저장",
+            "description": "변경 내용을 확인한 뒤 저장하면 회원정보를 갱신하고 결과를 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "회원정보 수정",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "변경 확인",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 600,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    },
+    {
+      "id": "checkout-shipping",
+      "request": "주문을 확정하기 전에 배송지를 확인하고 필요하면 다른 배송지를 입력하는 단계를 넣고 싶어요.",
+      "expected_routes": [
+        [
+          "GET",
+          "/cart/checkout"
+        ],
+        [
+          "GET",
+          "/order/new"
+        ],
+        [
+          "POST",
+          "/order/new"
+        ]
+      ],
+      "plan": {
+        "prd": {
+          "title": "주문 전 배송지 확인",
+          "sections": [
+            {
+              "id": "s1",
+              "group": "개요",
+              "title": "배경",
+              "content": "주문을 확정하기 전에 배송지를 확인하고 필요하면 다른 배송지를 입력하는 단계를 넣고 싶어요."
+            }
+          ],
+          "roles": [
+            "고객"
+          ],
+          "platforms": [
+            "web"
+          ],
+          "assumptions": []
+        },
+        "requirements": [
+          {
+            "id": "r1",
+            "title": "배송지 확인",
+            "description": "주문 확정 전에 배송지를 확인하고 바꿀 수 있어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          },
+          {
+            "id": "r2",
+            "title": "주문 확정",
+            "description": "확인한 배송지로 주문을 만들어야 한다.",
+            "priority": "P0",
+            "acceptance": []
+          }
+        ],
+        "features": [
+          {
+            "id": "f1",
+            "requirement_id": "r1",
+            "title": "결제 진행",
+            "description": "장바구니에서 결제하기를 누르면 주문서 화면으로 이동한다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f2",
+            "requirement_id": "r1",
+            "title": "배송지 확인 화면",
+            "description": "주문서에서 기본 배송지를 보여 주고 다른 배송지 입력을 선택할 수 있게 한다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          },
+          {
+            "id": "f3",
+            "requirement_id": "r2",
+            "title": "주문 확정",
+            "description": "배송지와 결제 정보를 확인한 뒤 주문을 확정하면 주문을 생성하고 주문 결과를 보여 준다.",
+            "actor": "고객",
+            "preconditions": [],
+            "steps": [],
+            "exceptions": [],
+            "acceptance": []
+          }
+        ],
+        "flow": {
+          "nodes": [
+            {
+              "id": "n0",
+              "type": "start",
+              "title": "시작",
+              "section": "main",
+              "feature_ids": [],
+              "x": 0,
+              "y": 0
+            },
+            {
+              "id": "n1",
+              "type": "screen",
+              "title": "장바구니",
+              "section": "main",
+              "feature_ids": [
+                "f1"
+              ],
+              "x": 200,
+              "y": 0
+            },
+            {
+              "id": "n2",
+              "type": "screen",
+              "title": "주문서",
+              "section": "main",
+              "feature_ids": [
+                "f2"
+              ],
+              "x": 400,
+              "y": 0
+            },
+            {
+              "id": "n3",
+              "type": "screen",
+              "title": "주문 결과",
+              "section": "main",
+              "feature_ids": [
+                "f3"
+              ],
+              "x": 600,
+              "y": 0
+            },
+            {
+              "id": "n4",
+              "type": "end",
+              "title": "종료",
+              "section": "main",
+              "feature_ids": [],
+              "x": 800,
+              "y": 0
+            }
+          ],
+          "edges": [
+            {
+              "id": "e0",
+              "source": "n0",
+              "target": "n1",
+              "label": ""
+            },
+            {
+              "id": "e1",
+              "source": "n1",
+              "target": "n2",
+              "label": ""
+            },
+            {
+              "id": "e2",
+              "source": "n2",
+              "target": "n3",
+              "label": ""
+            },
+            {
+              "id": "e3",
+              "source": "n3",
+              "target": "n4",
+              "label": ""
+            }
+          ]
+        },
+        "screens": []
+      }
+    }
+  ]
+}

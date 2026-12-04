@@ -16,6 +16,15 @@ test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 �
 }) => {
   const repository = process.env.E2E_FIXTURE_REPO;
   test.skip(!repository, "Run scripts/e2e.sh to mount the isolated fixture.");
+  // A stale tab: the first preview was computed under an older model and consent scope.
+  let first = true;
+  await page.route("**/publication-preview", async (route) => {
+    const response = await route.fetch();
+    if (!first) return route.fulfill({ response });
+    first = false;
+    const { consent_scope: _ignored, ...stale } = await response.json();
+    await route.fulfill({ response, json: { ...stale, model: { provider: "old-provider", model: "old-model" } } });
+  });
   await page.goto("/");
   await expect(
     page
@@ -48,10 +57,15 @@ test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 �
   await expect(page.getByLabel("주요 버튼", { exact: true })).toHaveValue(
     "#0c7a6b",
   );
+  await expect(page.getByText(/old-provider \/ old-model에 관련 코드 발췌가 전송되며/)).toBeVisible();
+  await expect(page.getByText(/API 명세를 만들 때/)).toHaveCount(0);
   await page.getByLabel("주요 버튼", { exact: true }).fill("#126c60");
   await page
     .getByRole("button", { name: "이 코드 범위와 디자인으로 준비" })
     .click();
+  // The final confirmation shows the preview that will be submitted, not the stale one.
+  await expect(page.getByText("old-provider / old-model")).toHaveCount(0);
+  await expect(page.getByText("API 명세를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다.")).toBeVisible();
   await page.getByRole("button", { name: "확인하고 업무 게시" }).click();
   await expect(page.getByRole("status")).toContainText("업무를 게시했어요");
   const assignments = page.getByRole("region", { name: "유저 배정", exact: true });

@@ -1,0 +1,210 @@
+{
+  "generated_at": "2026-12-04",
+  "note": "Q45: dry-run of the 2bfa781 retriever on the realworld cases vs the paid measurement packs (raw pr3-live-realworld). No model calls. overlap = |old ∩ new| / |old files|.",
+  "repo": {
+    "id": "realworld",
+    "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a",
+    "analysis_version": "git-text.v1.knowledge-v4",
+    "files_analyzed": 109
+  },
+  "dry_run_raw": "PRJ/.research/knowledge-retrieval/q45/api-spec-pack-2026-12-03T213210+0000.json",
+  "pack": {
+    "cases": {
+      "article-draft": {
+        "old": 10,
+        "new": 8,
+        "inter": 6,
+        "overlap": 0.6,
+        "jaccard": 0.5,
+        "dropped": [
+          "ArticleFavorite.java",
+          "User.java",
+          "AuthenticationException.java",
+          "CommentMapper.xml"
+        ],
+        "added": [
+          "ArticleQueryService.java",
+          "CommentMutation.java"
+        ]
+      },
+      "comment-moderation": {
+        "old": 9,
+        "new": 9,
+        "inter": 6,
+        "overlap": 0.667,
+        "jaccard": 0.5,
+        "dropped": [
+          "CurrentUserApi.java",
+          "UsersApi.java",
+          "User.java"
+        ],
+        "added": [
+          "ArticlesApi.java",
+          "ArticleRepository.java",
+          "CommentDatafetcher.java"
+        ]
+      },
+      "follow-feed": {
+        "old": 10,
+        "new": 9,
+        "inter": 8,
+        "overlap": 0.8,
+        "jaccard": 0.727,
+        "dropped": [
+          "ResourceNotFoundException.java",
+          "User.java"
+        ],
+        "added": [
+          "UserMapper.xml"
+        ]
+      },
+      "tag-explore": {
+        "old": 10,
+        "new": 9,
+        "inter": 8,
+        "overlap": 0.8,
+        "jaccard": 0.727,
+        "dropped": [
+          "ArticleMutation.java",
+          "ArticlesApiTest.java"
+        ],
+        "added": [
+          "User.java"
+        ]
+      },
+      "account-settings": {
+        "old": 10,
+        "new": 9,
+        "inter": 6,
+        "overlap": 0.6,
+        "jaccard": 0.462,
+        "dropped": [
+          "Util.java",
+          "CommentsApi.java",
+          "GraphQLCustomizeExceptionHandler.java",
+          "UserReadService.xml"
+        ],
+        "added": [
+          "ArticleApi.java",
+          "ArticlesApi.java",
+          "UserQueryService.java"
+        ]
+      }
+    },
+    "total": {
+      "inter": 34,
+      "old": 49,
+      "new": 44,
+      "overlap": 0.694,
+      "jaccard": 0.576
+    }
+  },
+  "base": {
+    "cases": {
+      "article-draft": {
+        "old": 20,
+        "new": 20,
+        "inter": 18,
+        "overlap": 0.9,
+        "jaccard": 0.818,
+        "dropped": [
+          "Article.java",
+          "CommentMapper.java"
+        ],
+        "added": [
+          "ArticleReadService.java",
+          "ArticleReadService.xml"
+        ]
+      },
+      "comment-moderation": {
+        "old": 18,
+        "new": 18,
+        "inter": 17,
+        "overlap": 0.944,
+        "jaccard": 0.895,
+        "dropped": [
+          "UserService.java"
+        ],
+        "added": [
+          "ArticleCommandService.java"
+        ]
+      },
+      "follow-feed": {
+        "old": 17,
+        "new": 17,
+        "inter": 17,
+        "overlap": 1,
+        "jaccard": 1,
+        "dropped": [],
+        "added": []
+      },
+      "tag-explore": {
+        "old": 20,
+        "new": 20,
+        "inter": 20,
+        "overlap": 1,
+        "jaccard": 1,
+        "dropped": [],
+        "added": []
+      },
+      "account-settings": {
+        "old": 21,
+        "new": 21,
+        "inter": 20,
+        "overlap": 0.952,
+        "jaccard": 0.909,
+        "dropped": [
+          "User.java"
+        ],
+        "added": [
+          "NewArticleParam.java"
+        ]
+      }
+    },
+    "total": {
+      "inter": 92,
+      "old": 96,
+      "new": 96,
+      "overlap": 0.958,
+      "jaccard": 0.92
+    }
+  },
+  "inputs": {
+    "article-draft": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15828
+    },
+    "comment-moderation": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 14151
+    },
+    "follow-feed": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 14853
+    },
+    "tag-explore": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15321
+    },
+    "account-settings": {
+      "base": 40,
+      "base_retrieval": "hybrid",
+      "pack": 20,
+      "pack_retrieval": "vector_graph",
+      "pack_bytes": 15896
+    }
+  },
+  "decision": "pack overlap 0.694 < 0.9: previous result not kept; paid re-measurement proposed (main session)"
+}

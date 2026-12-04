@@ -564,10 +564,10 @@ def test_fallback_never_reuses_usage_that_just_failed(client, repos, monkeypatch
     with connect() as c:
         c.execute("UPDATE studio_api_specs SET status='running',attempts='[{\"status\":\"completed\",\"note\":\"keep\"},{\"status\":\"running\"}]' WHERE project_id=%s", (pid,))
     real = api_specs._save
-    def save(project_id, version, status, result, error, attempts):
+    def save(project_id, version, attempt, status, result, error, attempts):
         if rejects(attempts[-1].get("usage")):
             raise psycopg.errors.UntranslatableCharacter("test")
-        return real(project_id, version, status, result, error, attempts)
+        return real(project_id, version, attempt, status, result, error, attempts)
     monkeypatch.setattr(api_specs, "_save", save)
     calls, row = twice_once(pid, monkeypatch, api_specs.mock_api_spec(confirmed(pid)), FULL_USAGE)
     assert len(calls) == 1 and row["status"] == "failed" and row["result"] is None and row["error"] == api_specs.SAVE_ERROR
@@ -647,7 +647,9 @@ def test_public_result_removes_quotes_and_provider_details_without_changing_stor
     response = client.get(path, headers=auth("dev"))
     value = response.json()
     assert set(value) == {"version", "status", "result", "error", "updated_at", "can_generate", "blocked_reason"}
-    assert set(value["result"]) == {"spec", "verification"} and "endpoints" in value["result"]["verification"]
+    # The evidence pack is on by default; without a knowledge index it falls back to keyword retrieval.
+    assert set(value["result"]) == {"spec", "verification", "retrieval"} and value["result"]["retrieval"] == "keyword"
+    assert "endpoints" in value["result"]["verification"]
     assert value["result"]["spec"]["endpoints"][0]["evidence"] == [
         {k: evidence[k] for k in ("path", "start_line", "end_line")} | {"evidence_id": evidence["id"]}]
     assert "QUOTE" not in response.text and "attempts" not in response.text and "usage" not in response.text

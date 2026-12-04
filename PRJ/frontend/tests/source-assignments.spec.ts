@@ -153,7 +153,7 @@ test("업무 전환은 미저장 선택을 초기화하고 이전 업무의 늦�
   const snapshot = await (await request.post(`/api/sources/${other.id}/analyze`, { headers, data: {} })).json();
   await expect.poll(async () => (await (await request.get(`/api/sources/${other.id}/snapshots/${snapshot.id}`, { headers })).json()).status).toBe("ready");
   const preview = await (await request.post(`/api/sources/${other.id}/snapshots/${snapshot.id}/publication-preview`, { headers, data: {} })).json();
-  expect((await request.post(`/api/sources/${other.id}/publish`, { headers, data: { snapshot_id: snapshot.id, fingerprint: preview.fingerprint, design_profile: preview.design_profile } })).ok()).toBeTruthy();
+  expect((await request.post(`/api/sources/${other.id}/publish`, { headers, data: { snapshot_id: snapshot.id, fingerprint: preview.fingerprint, design_profile: preview.design_profile, consent_scope: preview.consent_scope, model: preview.model } })).ok()).toBeTruthy();
   const user1 = (await (await request.get("/api/accounts/assignment-options", { headers })).json()).find((a: { loginId: string }) => a.loginId === "user1");
   await request.put(`/api/sources/${other.id}/assignments/${user1.id}`, { headers });
   await login(page, `/?view=settings&source=${source.id}`);
