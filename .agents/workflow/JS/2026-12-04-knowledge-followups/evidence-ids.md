@@ -101,3 +101,22 @@
 | — | 유료 재측정(Q51 적용 후) | 미실행 | — |
 
 신규·변경 테스트: `test_api_spec_schema.py`(이유별 제거 6조합×action, 한 항목에 두 이유, 미확인·전체 `undetermined`·create 유지), `test_api_specs.py::test_unbacked_evidence_completes_with_unconfirmed_endpoint`, `test_planning_pipeline.py`(제거·강등 단위, 미확정 정책 유지, 실패 유지 조건, job이 `waiting_review`까지 진행하고 `partial.policy_evidence_removed` 기록).
+
+## JS 결정 (Q54·Q55)과 rebase
+
+- Q54: `user` 출처 확정 정책까지 강등하는 범위 확장을 유지한다. PR 본문에도 명시한다.
+- Q55: Q51 적용 후 유료 재측정은 생략한다. 근거: 인용 오류는 드물어 20회로 재현이 보장되지 않는다(직전 재측정에서 ID 환각 0건, 인용문 불일치 1건). 처리 자체는 단위·통합 테스트로 검증했고, 운영에서는 로그로 빈도를 확인한다.
+- 운영 확인 수단: Q55의 "운영 로그로 확인"을 실제로 할 수 있도록 worker가 제거가 있을 때 `api_spec_evidence_removed project=… version=… quote_mismatch=N unknown_evidence=N`(개수만, ID·인용문 없음)을 WARNING으로 남기게 했다. 평가 스크립트의 실행 기록 키는 `removed_evidence`다. 기획 단계는 job `partial.policy_evidence_removed`로 확인한다(로그 없음).
+- PR 순서(Q60): #49 ← graph-cache ← evidence-ids ← stage-packs. 이 브랜치를 로컬 `feat/knowledge-followup-graph-cache`(45bb7a0) 위로 rebase했다. 충돌 없음(graph-cache는 `repositories.py`·`source_knowledge.py`·`conftest.py`·`test_source_knowledge.py`·`rules/backend.md`의 다른 줄을 바꿈).
+
+### rebase 후 검증 (45bb7a0 기준)
+
+| 실행 위치 | 명령 | 결과 | 구분 |
+| --- | --- | --- | --- |
+| 루트 | `git diff --check feat/knowledge-followup-graph-cache` | 통과 | 정적 |
+| PRJ/frontend | `npm run build` | 통과 | 빌드 |
+| PRJ/ | `sh scripts/e2e.sh tests/shared-api-spec.spec.ts tests/business-journey.spec.ts` | 20 passed | mock, 격리 Compose |
+| PRJ/ | 표준 백엔드 테스트(`studio-evidence-ids-test`) | 489 passed, 4 skipped(opt-in Graphify) (로그 추가 후 재실행) | mock, 격리 DB |
+| PRJ/backend | `APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 24 passed | 단위 |
+| — | opt-in Graphify·전체 E2E·유료 재측정 | 미실행(무관 범위·Q55) | — |

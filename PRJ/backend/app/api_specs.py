@@ -264,6 +264,10 @@ def _process(project_id, version, lock):
         spec = ApiSpec.model_validate(output).model_dump()
         removed = validate_api_spec(spec, snapshot)
         result = _verified(spec, snapshot["source_context"], code["analysis"]["files"], removed)
+        if any(removed.values()):
+            # Counts only, never IDs or quotes: lets operators see how often removal replaces a failed spec.
+            log.warning("api_spec_evidence_removed project=%s version=%s %s", project_id, version,
+                        " ".join(f"{reason}={sum(map(len, names.values()))}" for reason, names in removed.items()))
         if pack is not None or retrieval:
             result["retrieval"] = pack["retrieval"] if pack is not None else retrieval
     except Exception as exc:

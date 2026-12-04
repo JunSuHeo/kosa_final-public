@@ -738,7 +738,7 @@ def test_generation_waits_for_source_lock_then_404s_after_assignment_removal(cli
     assert response.status_code == 404 and rows(pid) == []
 
 
-def test_unbacked_evidence_completes_with_unconfirmed_endpoint(client, repos, monkeypatch):
+def test_unbacked_evidence_completes_with_unconfirmed_endpoint(client, repos, monkeypatch, caplog):
     pid, source = approved(client, repos)
     client.put(f"/api/sources/{source}/assignments/dev")
     snapshot = confirmed(pid)
@@ -750,7 +750,10 @@ def test_unbacked_evidence_completes_with_unconfirmed_endpoint(client, repos, mo
     value["decision"] = "none"
     usage = {"tokens": {"total_tokens": 7}}
     monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (copy.deepcopy(value), usage))
-    api_specs.process_api_spec(pid, 1)
+    with caplog.at_level("WARNING", logger="app.api_specs"):
+        api_specs.process_api_spec(pid, 1)
+    assert f"api_spec_evidence_removed project={pid} version=1 quote_mismatch=1 unknown_evidence=1" in caplog.text
+    assert "made-up-id" not in caplog.text
     row = rows(pid)[0]
     assert row["status"] == "completed" and row["error"] is None and row["attempts"][-1]["usage"] == usage
     result = row["result"]
