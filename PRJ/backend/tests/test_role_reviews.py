@@ -167,7 +167,7 @@ def test_fabricated_evidence_is_removed_and_superseded_review_is_not_reused(
         assert finding["evidence"] == [] and finding["severity"] == "suggestion"
         assert agent["result"]["evidence_removed"] == [
             {"finding": 0, "target_id": prop["candidate"]["prd"]["sections"][0]["id"], "reason": "quote_mismatch"},
-            {"finding": 0, "target_id": "absent", "reason": "unknown_evidence"},
+            {"finding": 0, "target_id": None, "reason": "unknown_evidence"},
         ]
     assert "원문에는 존재하지 않는 근거" not in str(done) and "없는 항목의 인용" not in str(done)
     assert caplog.text.count("role_review_evidence_removed") == len(ROLES)
@@ -225,12 +225,13 @@ def test_role_schema_is_strict_and_only_unbacked_evidence_is_removed(client):
     quote = next(v for k, v in item.items() if k != "id" and isinstance(v, str) and v)[:20]
     output = {"summary": "요약", "reviewed_checks": [], "findings": [
         {"title": "t", "rationale": "r", "recommendation": "p", "acceptance": [], "evidence": [
-            {"target_id": target, "quote": quote}, {"target_id": "absent", "quote": "abc"}]},
+            {"target_id": target, "quote": quote}, {"target_id": "absent", "quote": "abc"}, {"target_id": "a\x00b", "quote": "abc"}]},
         {"title": "t", "rationale": "r", "recommendation": "p", "acceptance": [], "evidence": [
             {"target_id": target, "quote": "  "}]},
     ]}
     removed = [
-        {"finding": 0, "target_id": "absent", "reason": "unknown_evidence"},
+        {"finding": 0, "target_id": None, "reason": "unknown_evidence"},
+        {"finding": 0, "target_id": None, "reason": "unknown_evidence"},
         {"finding": 1, "target_id": target, "reason": "quote_mismatch"},
     ]
     assert validate_evidence(output, items) == removed and output["evidence_removed"] == removed

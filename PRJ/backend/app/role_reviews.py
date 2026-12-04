@@ -170,7 +170,9 @@ def validate_evidence(result, items):
             else:
                 kept.append(evidence)
                 continue
-            removed.append({"finding": index, "target_id": evidence["target_id"], "reason": reason})
+            # An unknown ID is model text (it can hold NUL, which JSONB rejects, or a copied quote): never store it.
+            target = evidence["target_id"] if item is not None else None
+            removed.append({"finding": index, "target_id": target, "reason": reason})
             quotes.append(quote)
         finding["evidence"] = kept
     if removed:

@@ -336,7 +336,7 @@ def test_stored_review_pack_is_not_used_for_an_older_scope(client, repos, monkey
         qa = c.execute("SELECT status, result FROM studio_review_agents WHERE review_id=%s AND role='qa'",
                        (row["id"],)).fetchone()
     assert qa["status"] == "completed" and qa["result"]["findings"][0]["evidence"] == []
-    assert qa["result"]["evidence_removed"] == [{"finding": 0, "target_id": item["id"], "reason": "unknown_evidence"}]
+    assert qa["result"]["evidence_removed"] == [{"finding": 0, "target_id": None, "reason": "unknown_evidence"}]
     assert item["quote"][:200] not in json.dumps(qa["result"], ensure_ascii=False)
 
 
