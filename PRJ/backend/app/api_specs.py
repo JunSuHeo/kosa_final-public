@@ -7,14 +7,14 @@ from pathlib import Path
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
-from . import api_spec_evidence
+from . import api_spec_evidence, stage_evidence
 from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
 from .generation import ModelError, structured_completion
 from .route_verification import VERIFIER_VERSION, verify_routes
 from .route_verification.model import unconfirmed
-from .source_api import CONSENT_SCOPE, require_code_consent, require_project_source
+from .source_api import API_SPEC_SCOPES, require_code_consent, require_project_source
 
 log = logging.getLogger(__name__)
 NOT_FOUND = "공유된 기획을 찾을 수 없습니다."
@@ -222,9 +222,9 @@ def _process(project_id, version, lock):
             return
         project = c.execute("SELECT code_snapshot_id, code_consent_scope FROM studio_projects WHERE id=%s",
                             (project_id,)).fetchone()
-        snapshot = c.execute(
+        snapshot = stage_evidence.with_implementation(c.execute(
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (project_id, version)
-        ).fetchone()["snapshot"]
+        ).fetchone()["snapshot"])
         attempts = row["attempts"]
         if attempts and attempts[-1]["status"] == "running":
             attempts[-1].update(status="interrupted", error="worker 재시작. 공급자 응답 기록 없음.", finished_at=_now())
@@ -245,7 +245,7 @@ def _process(project_id, version, lock):
                 "SELECT id, analysis FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)
             ).fetchone()
         pack, retrieval = row["evidence_pack"], None
-        if project["code_consent_scope"] != CONSENT_SCOPE:
+        if project["code_consent_scope"] not in API_SPEC_SCOPES:
             # Consented before API spec excerpts were in scope: base evidence only, even with a stored pack.
             if pack is not None or settings().api_spec_evidence_pack:
                 retrieval = "consent_scope"
@@ -372,7 +372,8 @@ def _revision_snapshot(c, project, version):
     ).fetchone()
     if not revision:
         raise HTTPException(404, NOT_FOUND)
-    return revision["snapshot"]
+    # The implementation plan's pack counts as base evidence: its tasks cite those IDs.
+    return stage_evidence.with_implementation(revision["snapshot"])
 
 
 def read_api_spec(c, project, version):
@@ -381,7 +382,7 @@ def read_api_spec(c, project, version):
     row = c.execute("SELECT * FROM studio_api_specs WHERE project_id=%s AND version=%s", (project["id"], version)).fetchone()
     code = None
     if (row and row["status"] == "completed" and row["evidence_pack"] is not None
-            and project.get("code_consent_scope") == CONSENT_SCOPE):
+            and project.get("code_consent_scope") in API_SPEC_SCOPES):
         code = c.execute(
             "SELECT id, jsonb_build_object('manifest', analysis->'manifest', 'files', analysis->'files') AS analysis "
             "FROM studio_code_snapshots WHERE id=%s", (project["code_snapshot_id"],)

@@ -104,7 +104,16 @@ export type Snapshot = {
   screens: Screen[];
   source_context?: SourceContext;
   implementation?: Implementation;
+  implementation_evidence?: EvidencePack | null;
   design_profile?: DesignProfile;
+};
+/** Extra fixed excerpts for the implementation plan, stored once next to source_context.evidence. */
+export type EvidencePack = {
+  version: string;
+  snapshot_id: string;
+  retrieval: "vector_graph" | "keyword_graph" | "keyword" | "none";
+  evidence: CodeEvidence[];
+  hash: string;
 };
 export type Project = {
   id: string;

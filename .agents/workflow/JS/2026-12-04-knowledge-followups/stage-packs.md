@@ -1,0 +1,115 @@
+# 후속: 구현 계획·역할 검토 단계별 근거 묶음 (원래 계획 PR4 + 다음 단계)
+
+- 날짜: 2026-12-04 (Asia/Seoul)
+- 브랜치: `feat/knowledge-followup-stage-packs` (`origin/feat/knowledge-retrieval-api-spec-pack` 3556549, PR #49 위)
+- 담당 팀원: JS
+- 참여 AI 에이전트: Claude(dev-opus) — 구현·검증·측정 준비. 유료 모델 호출 없음.
+- 상위 기록: [../2026-12-03-knowledge-retrieval/pr3-api-spec-pack.md](../2026-12-03-knowledge-retrieval/pr3-api-spec-pack.md). README는 수정하지 않는다(지시).
+
+## 목표·완료 조건
+
+- 구현 계획(implementation 단계)과 역할 검토에 API 명세와 같은 방식의 추가 근거 묶음을 둔다. 기본 `source_context.evidence`는 바뀌지 않는다.
+- 구현 계획 묶음: revision snapshot의 새 키 `implementation_evidence`, 한 번 쓰면 불변(`source_issues` 규칙). 역할 검토 묶음: `studio_reviews.evidence_pack`(012), `snapshot_hash` 검증과 독립.
+- 검색·상한·fallback·트랜잭션 밖 임베딩·`fixed` 대조는 `api_spec_evidence` 재사용. 근거 ID 검증은 기본 ∪ 해당 묶음.
+- 동의 범위 `plan+stage_packs.v2`: v2 프로젝트만 구현·검토 묶음, v1은 API 명세 묶음만, 구 범위(NULL)는 기본 근거만.
+- 기능 플래그 `STAGE_EVIDENCE_PACKS` 기본 false. 측정 지표는 측정 전에 등록하고, 무료 dry-run까지만 실행한다.
+
+## 결정과 근거
+
+1. **공통 모듈 추출은 최소화.** `api_spec_evidence.py`의 코드를 옮기지 않고 `build(connect, snapshot, plan, texts=None, version=PACK_VERSION)`로 질의·버전 인자 2개만 더했다(본문 3줄 변경, 기존 호출은 그대로). 새 `stage_evidence.py`(약 70줄)가 질의 구성·버전·저장 전 `fixed` 대조만 맡는다. 근거: 다른 에이전트가 같은 파일(근거 ID 환각 처리)을 수정 중이라 이동하면 충돌이 커진다. 로그 문구 `api_spec_pack_fallback`은 단계 묶음에서도 그대로 나온다(바꾸지 않음).
+2. **구현 계획 묶음 위치·시점.** 생성 job의 implementation 단계 직전, 같은 job이 만든 요구사항·기능·흐름으로 기능별 질의(API 명세와 같은 `queries`). 묶음은 `partial.implementation_evidence`에 checkpoint한 뒤(재시작 시 재사용) 초안의 `implementation_evidence`로 넣는다. 기준 snapshot(확정본·초안)에 이미 묶음이 있으면 다시 만들지 않고 그대로 복사한다. revise/repair job은 새로 만들지 않는다(기존 묶음만 유지). 질문 답변으로 단계 결과를 지울 때 checkpoint도 함께 지운다(`main.py` 기존 목록에 키 추가).
+3. **불변 규칙.** `source_issues`: 이전 snapshot에 묶음이 있는데 바뀌거나 지워지면, 또는 새 묶음의 version·snapshot_id·hash가 맞지 않으면 blocking. 직접 편집은 기준(초안 또는 확정본)과 묶음이 다르면 422(`main.py`, `source_context`와 같은 방식). 따라서 묶음을 추가할 수 있는 경로는 worker뿐이다.
+4. **역할 검토 묶음은 별도 열.** `studio_reviews.snapshot`은 그대로 두고 `evidence_pack` 열(012, 한 번 쓰면 트리거가 변경 거부)에 둔다. `snapshot_hash`가 덮는 대상이 바뀌지 않아 기존 검증과 충돌이 없다. 묶음은 `process_review`의 FOR UPDATE 트랜잭션이 끝난 뒤, 역할 실행 전에 만든다(임베딩 중 열린 트랜잭션 없음, 회귀 테스트). 재시도는 저장된 묶음을 `usable`(snapshot_id·hash·`fixed`)로 다시 대조해 쓰고, 불일치면 예외(기존 snapshot hash 불일치와 같은 처리). 질의는 기능별 질의 + 구현 작업별 질의(작업 설명·기존·신규 대상). 기본 ∪ 구현 묶음과 ID가 겹치지 않는다.
+5. **API 명세와의 관계.** 구현 계획 묶음이 있는 확정본의 API 명세는 그 발췌를 기본 근거 뒤에 붙여 쓴다(`stage_evidence.with_implementation`, `api_specs.py` 2곳). 이유: 구현 작업이 묶음 ID를 인용하므로, 명세 모델이 그 ID를 인용하면 기존 코드로는 "fixed excerpts에 없음" 실패가 된다. API 명세 묶음 검색의 중복 제외에도 포함된다.
+6. **동의 범위.** `CONSENT_SCOPE = "plan+stage_packs.v2"`, `API_SPEC_SCOPES = (v1, v2)`. 문구는 v1 문장과 합쳐 한 문장: "API 명세·구현 계획·역할 검토를 만들 때 같은 코드 기준에서 관련 발췌가 추가로 전송될 수 있습니다."(mock: "…사용할 수 있습니다."). 화면은 응답의 `consent_scope`로 문장을 고른다(v1 응답이면 이전 문장). 서버 409·fingerprint는 상수만 바뀌어 기존 검사(`check_confirmed_scope`, fingerprint 입력)가 그대로 v2를 요구한다. 마이그레이션 012는 열 추가만이고 동의 범위 열은 011 그대로다.
+7. **역할 검토 모델 입력.** 발췌 원문은 `evidence_items`로 한 번만 보낸다(snapshot의 `implementation_evidence`는 모델 입력에서 뺌). `evidence_items(snapshot, pack)` = 기획 항목 + 기본 ∪ 구현 묶음 ∪ 검토 묶음.
+8. **화면.** 구현 지침 문서에 "구현 계획 추가 근거" 목록, 검토 근거 이동(`App.tsx`)이 구현 묶음 ID도 구현 탭으로 보낸다. 검토 묶음 ID는 snapshot에 없어 이동 대상이 없다(기존처럼 흐름 탭으로 감, 원문은 카드에 표시됨). 응답에 검토 묶음을 넣지 않았다.
+
+대안(채택 안 함): 검토 묶음을 snapshot에 넣고 hash를 다시 계산 — 기존 `snapshot_hash` 의미(검토 대상 고정)가 바뀌어 제외. 공통 모듈로 코드 이동 — 병렬 작업 충돌로 제외.
+
+## 측정 설계 (모델 호출 전 사전 등록, 2026-12-04)
+
+- 저장소·기획: realworld(gothinkster/spring-boot-realworld-example-app @ ee17e31) 기획 5개(`api_spec_cases_realworld.json` 재사용). 분석 knowledge-v4(Graphify 0.9.124, Ollama embeddinggemma), 격리 pgvector `studio-stagepack-eval`(127.0.0.1:54373, tmpfs).
+- 기대 파일(`PRJ/scripts/knowledge_retrieval/stage_pack_cases_realworld.json`, 결과를 보기 전 고정): 각 기획을 구현하려면 고쳐야 할 기존 Java 파일 23개(케이스별 3~6개). 사람이 저장소 구조만 보고 정했다.
+- 조건: `baseline`(기본 근거만) vs `pack`(기본 + 해당 단계 묶음). 같은 기본 근거·같은 묶음을 반복마다 재사용.
+- 구현 계획: 제품 `generate("implementation")`(studio.v1 + source 지침), 5 × 2 × 2 = **20회**.
+  - 주 지표: 기대 파일 재현율 = 작업 `existing_targets`의 파일 경로가 맞힌 기대 파일 수 / 기대 파일 수(실패 실행 포함 분모).
+  - 보조: 대상 정밀도(맞힌 수 / 제시한 기존 대상 파일 수), blocking `source_issues`가 있는 실행 수(근거 ID·원문 불일치 등), 근거 없는 작업 경고 수, 묶음을 인용한 작업 수, 토큰.
+- 역할 검토: 제품 `run_agent`, 5 기획 × 2 조건 × 5 역할 = **50회**. 검토 대상은 각 기획 + baseline 1회차 구현 계획(기본 근거 ID만 인용해 두 조건에서 같은 대상). 1회차가 실패한 기획은 구현 계획 없이 검토(기록에 표시).
+  - 주 지표: 코드 근거 지적 비율 = 유효한 코드 발췌 인용(기본·구현·검토 묶음 ID, 원문 일치)이 하나 이상인 지적 / 전체 지적.
+  - 보조: 근거 인용 유효율(제품 `validate_evidence` 통과 역할 출력 / 실행 수), 유효 근거 항목 비율, 검토 묶음을 인용한 지적 수, 토큰.
+- 판정(사전 등록): 구현 계획은 pack 재현율 > baseline 이고 blocking 실행 수 pack ≤ baseline, 역할 검토는 pack 코드 근거 지적 비율 > baseline 이고 인용 유효율 pack ≥ baseline 이면 해당 단계 기본 on 후보. 최종 기본값은 메인 세션·JS가 정한다. 표본이 작아 통계 검정은 하지 않는다.
+- 하네스: `PRJ/scripts/knowledge_retrieval/stage_pack_eval.py`(preflight: 기대 파일이 분석 manifest에 없으면 호출 없이 중단, 호출 수를 호출 전에 출력, 코드·모델 원문은 결과 파일에 저장하지 않음: 경로·ID·고정 서버 문구·수치만).
+
+### 무료 dry-run (2026-12-04, 모델 호출 0회)
+
+- 격리 DB 54373, 실제 Graphify·Ollama·pgvector. preflight: 기대 파일 23개 모두 분석 manifest에 있음(`missing_expected: []`). 분석 109개 파일.
+
+| 기획 | 기본 근거 | 구현 계획 묶음 | 기대 파일 ⊂ 기본 근거 | 기대 파일 ⊂ 기본+묶음 |
+| --- | --- | --- | --- | --- |
+| article-draft | 40 (hybrid) | 20·15,828 bytes·vector_graph | 3/6 | 6/6 |
+| comment-moderation | 40 (hybrid) | 20·14,151 bytes·vector_graph | 3/3 | 3/3 |
+| follow-feed | 40 (hybrid) | 20·14,853 bytes·vector_graph | 4/4 | 4/4 |
+| tag-explore | 40 (hybrid) | 20·15,321 bytes·vector_graph | 5/5 | 5/5 |
+| account-settings | 40 (hybrid) | 20·15,896 bytes·vector_graph | 5/5 | 5/5 |
+
+- 검토 묶음은 dry-run에 구현 계획이 없어 구현 묶음과 같은 질의 → 같은 경로였다. 실제 측정에서는 baseline 1회차 구현 계획의 작업 질의가 더해진다.
+- 제품 mock AI로 전체 호출 경로(구현 20 + 검토 50, 외부 호출 없음)를 돌려 하네스가 끝까지 동작함을 확인했다(`stage-pack-…` scratch 결과, 수치는 mock이라 의미 없음). 이때 검토 대상 5개 모두 구현 계획을 포함했다.
+- **측정 전 주의(판별력):** 기대 파일 23개 중 20개가 이미 기본 근거 파일에 있다(기본 근거 40개가 파일당 여러 창을 포함). 묶음이 새 파일을 더하는 기획은 article-draft(3/6 → 6/6)뿐이다. 따라서 구현 계획 주 지표는 천장 효과로 차이가 작게 나올 수 있다. 사전 등록 원칙상 기대 파일·지표는 바꾸지 않았고, 이 한계를 결과 해석에 함께 적는다.
+
+### 유료 측정 명령 (실행하지 않음, 메인 세션용)
+
+- 격리 DB `studio-stagepack-eval-db-1`(127.0.0.1:54373, tmpfs)에 realworld 분석·인덱스가 있어 그대로 둔다. 내려가 있으면 `KNOWLEDGE_EVAL_DB_PORT=54373 docker compose -p studio-stagepack-eval -f <worktree>/PRJ/scripts/knowledge_retrieval/compose.yaml up -d --wait` 뒤 같은 명령이 다시 분석한다.
+- 필요: 호스트 Ollama(127.0.0.1:11434, embeddinggemma), scratch Graphify, 서비스 `PRJ/.env`의 공급자·모델·키(값 출력 없음).
+
+```bash
+cd /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a347c9e46c99d763d/PRJ/backend && \
+  uv run --frozen python /Users/jsheo/Desktop/vscode/prj/kosa_final-public/.claude/worktrees/agent-a347c9e46c99d763d/PRJ/scripts/knowledge_retrieval/stage_pack_eval.py \
+  --database-url postgresql://studio:studio@127.0.0.1:54373/studio_knowledge_eval \
+  --repos-root /private/tmp/claude-501/s/899843797911/scratchpad/pack-eval-repos \
+  --graphify /private/tmp/claude-501/s/899843797911/scratchpad/graphify/venv/bin/graphify \
+  --llm-env /Users/jsheo/Desktop/vscode/prj/kosa_final-public/PRJ/.env \
+  --repeats 2 --workers 4
+```
+
+- 예상 호출: 구현 계획 20회 + 역할 검토 50회 = **70회**. 입력 토큰은 PR3 측정(호출당 약 12~17k)을 근거로 약 1.1M, 출력 약 0.2M로 추정(미확인 추정치, 단가 미확인으로 금액 미산출). 줄이려면 `--roles developer qa`(검토 20회, 합계 40회)도 가능하지만 사전 등록 설계는 5역할이다.
+- 측정 후 정리: `docker compose -p studio-stagepack-eval -f <worktree>/PRJ/scripts/knowledge_retrieval/compose.yaml down`.
+
+## 구현
+
+- `backend/app/stage_evidence.py`(신규): `enabled(scope)`, `base`, `with_implementation`, `review_queries`, `implementation_pack`, `review_pack`, `usable`.
+- `api_spec_evidence.py`: `build`에 `texts`·`version` 인자(기본값은 기존 동작).
+- `worker.py`: 묶음 checkpoint·생성·후보/보정 결과에 묶음 유지, 모델 입력 `source_context` = 기본 ∪ 묶음, 모델 입력 snapshot에서 묶음 키 제외.
+- `source_review.py`: 불변 규칙, 근거 ID = 기본 ∪ 묶음, 인계 Markdown 코드 근거에 묶음 포함. `planning.py`: ID 중복 검사에 묶음 ID 포함(`validate_evidence`는 worker가 넘기는 `source_context`가 이미 기본 ∪ 묶음).
+- `role_reviews.py`: `review_evidence`, `evidence_items(snapshot, pack)`, 모델 입력.
+- `api_specs.py`: `API_SPEC_SCOPES`, 구현 묶음을 기본 근거로. `source_api.py`: 범위 상수. `main.py`: 직접 편집 422, checkpoint 삭제 목록. `schema.py`: `EvidencePack`, `Snapshot.implementation_evidence`. `config.py`: 플래그.
+- `migrations/012_stage_evidence_packs.sql`, 프론트 `Sources.tsx`·`types.ts`·`App.tsx`, E2E `source-planning.spec.ts` 기대 문구.
+- 문서: `docs/spec/README.md`·`openapi.json`·`snapshot.schema.json`(생성 결과에서 해당 부분만), `rules/backend.md`·`frontend.md`·`infra.md`, `PRJ/README.md`(012 롤아웃), `.env.example`.
+- 테스트: `tests/test_stage_evidence.py`(17개), 기존 범위 상수 단언 2곳(`test_api_spec_evidence.py`, `test_source_knowledge.py`) 갱신, `scripts/tests/test_stage_pack_eval.py`(7개).
+- 병렬 작업 파일: `api_spec_evidence.py`(위 1번, 인자 2개), `api_specs.py`(위 5·6번, 6줄). `source_knowledge.py`·`repositories.py`·`golden.json`·`evaluate.py`는 수정하지 않았다(`evaluate.checkout/analyzed/index_options` import).
+
+## 검증
+
+| 위치 | 명령 | 결과 | 구분 |
+| --- | --- | --- | --- |
+| PRJ/ | `docker compose -p studio-stagepack-test --profile test run --build --rm test` | 486 passed, 4 skipped(opt-in) | mock, 격리 DB |
+| PRJ/backend | 전체 `uv run --frozen pytest -q`(격리 pgvector `studio-stagepack-optin` 127.0.0.1:54372 tmpfs, `STUDIO_TEST_GRAPHIFY`) | 490 passed(opt-in 포함, skip 0) | 실제 Graphify·pgvector, 임베딩 fixture |
+| PRJ/backend | `uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | 정적 |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 31 passed | 단위 |
+| PRJ/frontend | `npm run build` | 통과 | 빌드 |
+| PRJ/ | `sh scripts/e2e.sh`(기본 `STAGE_EVIDENCE_PACKS=false`) | 120 passed | mock AI, 격리 Compose |
+| PRJ/ | `sh scripts/e2e.sh`(`.env.example`을 실행 동안만 `STAGE_EVIDENCE_PACKS=true`) | 120 passed(실행 중 묶음이 실제로 만들어졌는지는 로그를 남기지 않아 미확인) | mock AI, 격리 Compose |
+| PRJ/backend | `stage_pack_eval.py --dry-run`(격리 DB 54373) | 위 표 | 실측, 모델 호출 없음 |
+| PRJ/backend | `stage_pack_eval.py` 유료 측정 | 미실행(지시: 메인 세션 실행) | — |
+
+- 변이 확인: 직접 편집 422 검사, `source_issues` 불변 규칙, API 명세의 구현 묶음 기본 근거 처리를 각각 제거하면 해당 테스트가 실패함을 확인했다.
+- 미실행: live AI E2E, 서비스 DB 마이그레이션 적용, 유료 측정.
+
+## 인계·남은 질문
+
+1. 유료 측정(70회) 실행 여부와 역할 수(5역할 70회 / 2역할 40회). 결과 전까지 `STAGE_EVIDENCE_PACKS=false`.
+2. 구현 계획 주 지표의 천장 효과(기대 파일 20/23이 이미 기본 근거에 있음). 판별력이 부족하면 측정 후 지표 보강(예: 인용 원문과 기존 대상 심볼 일치율)은 사후 변경으로 기록해야 한다.
+3. revise/repair job은 묶음을 새로 만들지 않는다. 플래그를 켜기 전에 확정된 기획은 다음 "생성" job부터 묶음을 얻는다. revise에서도 만들지 여부.
+4. 검토 묶음 근거는 화면에서 이동 대상이 없다(원문은 카드에 표시). 개발자 응답처럼 위치를 내보낼지.
+5. 저장된 검토 묶음이 `fixed`와 맞지 않으면 기존 snapshot hash 불일치처럼 예외로 재시도만 반복된다(역할이 queued로 남음). 실패 처리로 바꿀지.
+6. 병합 순서: 이 브랜치는 PR #49 위다. #49가 바뀌면 `api_spec_evidence.build` 인자와 `api_specs.py` 범위 상수 부분이 충돌 지점이다.

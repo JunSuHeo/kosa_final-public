@@ -152,6 +152,8 @@ SOURCE_EMBEDDING_MODEL=embeddinggemma
 SOURCE_HYBRID_RETRIEVAL=true
 # API 명세 생성 때 추가 근거 묶음. 기본 true. 인덱스가 없으면 키워드로 진행하며 API·worker 모두 같은 값으로 둔다.
 API_SPEC_EVIDENCE_PACK=true
+# 구현 계획·역할 검토 추가 근거 묶음. 기본 false(측정 전). 동의 범위 plan+stage_packs.v2 프로젝트에만 적용하며 API·worker 모두 같은 값으로 둔다.
+STAGE_EVIDENCE_PACKS=false
 ```
 
 `make up`은 `infra/dev.compose.yaml`로 위 세 값을 API와 worker에 설정한다. 임베딩 주소의 기본값은 `http://host.docker.internal:11434`다. 다른 주소를 쓰는 장비에서만 `PRJ/.env`에 컨테이너에서 접속할 수 있는 `SOURCE_EMBEDDING_URL`을 설정한다. 컨테이너에서 `localhost`는 컨테이너 자신을 가리킨다.

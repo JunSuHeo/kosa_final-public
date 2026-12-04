@@ -148,6 +148,15 @@ class SourceContext(StrictModel):
     modules: list[SourceModule] | None = Field(default=None, max_length=10)
 
 
+class EvidencePack(StrictModel):
+    """Extra fixed excerpts stored once next to the base evidence (stage_evidence)."""
+    version: str
+    snapshot_id: str
+    retrieval: Literal["vector_graph", "keyword_graph", "keyword", "none"]
+    evidence: list[CodeEvidence] = Field(max_length=20)
+    hash: str
+
+
 class AcceptanceCase(StrictModel):
     id: str
     scenario: str = Field(min_length=1, max_length=1500)
@@ -200,6 +209,7 @@ class Snapshot(DraftSnapshot):
     planning: Planning | None = None
     source_context: SourceContext | None = None
     implementation: ImplementationPlan | None = None
+    implementation_evidence: EvidencePack | None = None
     design_profile: DesignProfile | None = None
 
 

@@ -349,7 +349,7 @@ def test_consent_scope_is_recorded_and_part_of_the_fingerprint(client, repos):
     from app.source_api import CONSENT_SCOPE
     from test_business_planning import setup_business
     pid, source, snapshot, _ = setup_business(client, repos)
-    assert project_row(pid)["code_consent_scope"] == CONSENT_SCOPE == "plan+api_spec_pack.v1"
+    assert project_row(pid)["code_consent_scope"] == CONSENT_SCOPE == "plan+stage_packs.v2"
     with connect() as c:
         assert c.execute("SELECT consent_scope FROM studio_source_publications WHERE source_id=%s",
                          (source,)).fetchone()["consent_scope"] == CONSENT_SCOPE

@@ -589,7 +589,7 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
             message = c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s) RETURNING id", (project_id, text)).fetchone()
             partial.setdefault("decisions", []).append({"round": inp.question_round, "answers": inp.answers, "questions": job["questions"], "content": text, "message_id": str(message["id"])})
             for key in list(partial):
-                if key in {"prd", "features", "flow", "wireframes", "implementation", "revise", "repair", "repair_result", "experience", "experience_repaired", "semantic_initial", "semantic_final", "semantic_validation"}:
+                if key in {"prd", "features", "flow", "wireframes", "implementation", "implementation_evidence", "revise", "repair", "repair_result", "experience", "experience_repaired", "semantic_initial", "semantic_final", "semantic_validation"}:
                     partial.pop(key)
             return c.execute("UPDATE studio_jobs SET answers=%s,partial=%s,status='queued',stage='policy_check',updated_at=now() WHERE id=%s RETURNING *", (Jsonb(inp.answers), Jsonb(partial), job_id)).fetchone()
         result = c.execute(
@@ -660,6 +660,8 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
                 issues += [{**i, "target": "planning-semantic"} for i in carried]
         if before.get("source_context") != candidate.get("source_context"):
             raise HTTPException(422, "기획에 고정된 코드 기준과 근거를 변경할 수 없습니다.")
+        if basis.get("implementation_evidence") != candidate.get("implementation_evidence"):
+            raise HTTPException(422, "구현 계획의 추가 코드 근거는 변경할 수 없습니다.")
         if before.get("design_profile") != candidate.get("design_profile"):
             raise HTTPException(422, "업무에 고정된 디자인 설정을 변경할 수 없습니다.")
         if not diff:

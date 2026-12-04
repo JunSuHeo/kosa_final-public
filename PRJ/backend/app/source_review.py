@@ -1,5 +1,7 @@
 """Validation and export for repository-based implementation plans."""
 
+from . import stage_evidence
+
 HANDOFF = (
     "작업 공간의 저장소와 HEAD, 미커밋 변경을 먼저 확인하세요. "
     "현재 HEAD와 문서의 기준 커밋이 다르면 영향 파일과 명세 차이를 확인한 뒤 구현하세요. "
@@ -17,13 +19,18 @@ def source_issues(before, candidate):
 
     if basis != candidate.get("source_context") or (not basis and plan):
         add("source_context", "기획에 고정된 코드 기준과 근거를 변경할 수 없습니다.")
+    # The implementation pack is written once (by the worker) and then kept as it is.
+    pack = candidate.get("implementation_evidence")
+    if (before.get("implementation_evidence") and pack != before["implementation_evidence"]) or (pack and not (
+            basis and pack.get("version") == stage_evidence.IMPLEMENTATION_VERSION and stage_evidence.matches(pack, basis))):
+        add("implementation_evidence", "구현 계획의 추가 코드 근거는 변경할 수 없습니다.")
     if not basis:
         return issues
     if not plan:
         add("implementation", "기준 프로젝트의 구현 지침이 필요합니다.")
         return issues
 
-    evidence = {item["id"]: item for item in basis["evidence"]}
+    evidence = {item["id"]: item for item in stage_evidence.merge(basis, pack)["evidence"]}
     requirements = {item["id"] for item in candidate["requirements"]}
     acceptance = {item["id"] for item in plan["acceptance"]}
     task_ids = {task["id"] for task in plan["tasks"]}
@@ -110,7 +117,7 @@ def source_markdown(snapshot):
         lines.append(f"- {item['id']} {item['scenario']}")
     used = {code for item in plan["tasks"] + plan["scope"] for code in item["evidence_ids"]}
     lines += ["", "## 코드 근거"]
-    for item in source["evidence"]:
+    for item in stage_evidence.merge(source, snapshot.get("implementation_evidence"))["evidence"]:
         if item["id"] in used:
             lines += [
                 "", f"### {item['id']}",

@@ -6,6 +6,7 @@ from psycopg.types.json import Jsonb
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
+from . import stage_evidence
 from .generation import generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
@@ -120,10 +121,13 @@ def _process(job_id):
         "design_profile": revision.get("design_profile"),
     }
     basis = revision.get("source_context")
-    if basis:
-        context["snapshot"] = {k: v for k, v in revision.items() if k not in {"source_context", "design_profile"}}
-        context["source_context"] = basis
     partial, usage = job["partial"], job["usage"]
+    # The implementation pack of the base snapshot, or one this job already stored; never rebuilt or changed.
+    pack = revision.get("implementation_evidence") or partial.get("implementation_evidence")
+    if basis:
+        context["snapshot"] = {k: v for k, v in revision.items()
+                               if k not in {"source_context", "design_profile", "implementation_evidence"}}
+        context["source_context"] = stage_evidence.merge(basis, pack)
     enhanced = partial.get("pipeline_version") == "planning.v1"
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
@@ -187,10 +191,16 @@ def _process(job_id):
                 ).fetchone()
             if state["status"] == "cancelled":
                 return
+            if stage == "implementation" and pack is None and stage_evidence.enabled(project["code_consent_scope"]):
+                pack = implementation_pack(project, partial, basis)
+                context["source_context"] = stage_evidence.merge(basis, pack)
+                if not persist(job_id, partial=partial):
+                    return
             if enhanced:
                 result = pipeline.call(stage, {**context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, generate)
             else:
-                result, tokens = generate(stage, {**context, "generated": partial}, job)
+                generated = {k: v for k, v in partial.items() if k != "implementation_evidence"}
+                result, tokens = generate(stage, {**context, "generated": generated}, job)
                 partial[stage] = result
                 usage += [tokens]
             if not persist(
@@ -210,6 +220,8 @@ def _process(job_id):
             candidate["implementation"] = partial["implementation"]
     if basis:
         candidate["source_context"] = basis
+        if pack:
+            candidate["implementation_evidence"] = pack
     if revision.get("design_profile"):
         candidate["design_profile"] = revision["design_profile"]
     if enhanced:
@@ -223,7 +235,7 @@ def _process(job_id):
             return
         issues += semantic["issues"]
     if any(i["severity"] == "blocking" for i in issues):
-        repair_context = {**context, "snapshot": {k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, "issues": issues}
+        repair_context = {**context, "snapshot": {k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning", "implementation_evidence"}}, "issues": issues}
         if enhanced:
             repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, generate, "repair_result")
             repaired = copy.deepcopy(repaired)
@@ -232,6 +244,8 @@ def _process(job_id):
             usage += [tokens]
         if basis:
             repaired["source_context"] = basis
+            if pack:
+                repaired["implementation_evidence"] = pack
         if revision.get("design_profile"):
             repaired["design_profile"] = revision["design_profile"]
         if all(not original or updated for original, updated in zip(
@@ -302,6 +316,17 @@ def _process(job_id):
                 else "기획 내용·기능 상세·업무 흐름·화면 시안을 준비했어요. 대화로 더 다듬거나 내용 확인에서 현업 확인본으로 저장해 주세요.",
             ),
         )
+
+
+def implementation_pack(project, partial, basis):
+    """Build the implementation plan's pack from this job's features and flow and checkpoint it in partial."""
+    with connect() as c:
+        code = c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
+                         (project["code_snapshot_id"],)).fetchone()
+    draft = {"requirements": partial["features"]["requirements"], "features": partial["features"]["features"],
+             "flow": partial["flow"]}
+    partial["implementation_evidence"] = stage_evidence.implementation_pack(connect, code, draft, basis)
+    return partial["implementation_evidence"]
 
 
 def _process_api_specs():
