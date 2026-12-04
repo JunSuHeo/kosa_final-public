@@ -120,3 +120,22 @@
 | PRJ/backend | `APP_ENV=local AUTH_MODE=mock AI_MODE=mock uv run --frozen python ../scripts/check_contracts.py` | 4 contracts, 4 examples 통과 | mock |
 | PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 24 passed | 단위 |
 | — | opt-in Graphify·전체 E2E·유료 재측정 | 미실행(무관 범위·Q55) | — |
+
+## gpt-reviewer 리뷰 반영 (e23ddd9 위 rebase 후)
+
+- rebase: `feat/knowledge-followup-graph-cache` 최신 e23ddd9(origin) 위로 다시 rebase했다. 충돌 없음.
+- 반영 내용과 회귀 테스트는 [PR 본문](pr-evidence-ids-body.md#리뷰-반영-gpt-reviewer)의 표에 정리했다. 요약:
+  - 제거 ID·8자 이상 인용문을 저장 전에 명세 자유 텍스트에서 가린다. 8자 기준은 짧은 인용이 일반 단어를 가리지 않게 하려는 값이다.
+  - 강등된 대체안은 대체를 무효로 하고 대체된 정책을 이전 상태로 복원한다.
+  - 출처 규칙은 제거 전에 검사한다. 정책 검사·정리는 체크포인트 저장 전에 하고, 원본 그대로 저장된 옛 체크포인트는 재개 때 정리한다.
+  - `check_contracts.py`는 예시 명세의 제거를 오류로 본다. 판단 이유 문구를 바꿨고, 공백뿐인 정책 인용도 제거한다.
+- 주의: 작성자 조회(`GET /api/projects/{id}`)는 job 행 전체를 반환하므로 `partial.policy_evidence_removed`(ID·이유, 인용문 없음)가 작성자에게 보인다. 기존 partial 노출 범위와 같다.
+
+| 실행 위치 | 명령 | 결과 | 구분 |
+| --- | --- | --- | --- |
+| PRJ/ | 표준 백엔드 테스트 | 496 passed, 4 skipped | mock, 격리 DB |
+| PRJ/backend | `check_contracts.py`(mock) | 통과 | mock |
+| PRJ/backend | `pytest ../scripts/tests -q` | 24 passed | 단위 |
+| PRJ/frontend | `npm run build` | 통과 | 빌드 |
+| PRJ/ | E2E `shared-api-spec`·`business-journey` | 20 passed | mock, 격리 Compose |
+| 루트 | `git diff --check` | 통과 | 정적 |

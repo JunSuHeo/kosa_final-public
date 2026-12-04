@@ -180,7 +180,7 @@ def _stored_pack(project_id, version, attempt, code, snapshot):
     return stored["evidence_pack"]
 
 
-REMOVED_EVIDENCE_REASON = "AI가 고정 발췌와 맞지 않는 근거만 인용해 기존 API 판단을 확인할 수 없습니다."
+REMOVED_EVIDENCE_REASON = "고정 발췌와 맞지 않는 인용이 있어 기존 API 판단을 확인할 수 없습니다."
 
 
 def _verified(spec, source_context, files, removed=None):

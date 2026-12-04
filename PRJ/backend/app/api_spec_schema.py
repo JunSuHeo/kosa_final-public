@@ -88,7 +88,7 @@ def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, dict[str, list[st
     A reuse/modify citation the fixed excerpts do not back (an evidence ID the model was never given, or a quote that is
     not in the cited excerpt) is removed from `spec` instead of failing the whole spec. Returns
     {reason: {endpoint id: removed evidence IDs}} for both REMOVAL_REASONS so the caller leaves those endpoints
-    unconfirmed."""
+    unconfirmed. Removed IDs and quotes are also masked in the spec's free text (_mask) so they are never shown."""
     features = {item["id"] for item in snapshot.get("features", [])}
     evidence = {item["id"]: item for item in (snapshot.get("source_context") or {}).get("evidence", [])}
     changed = any(item["action"] != "reuse" for item in spec["endpoints"])
@@ -96,7 +96,7 @@ def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, dict[str, list[st
         raise ApiSpecError("decision changes requires a modify or create endpoint")
     if spec["decision"] != "changes" and changed:
         raise ApiSpecError(f"decision {spec['decision']} cannot include modify or create endpoints")
-    ids, routes = set(), set()
+    ids, routes, needles = set(), set(), set()
     removed = {reason: {} for reason in REMOVAL_REASONS}
     for item in spec["endpoints"]:
         name = item["id"]
@@ -131,10 +131,39 @@ def validate_api_spec(spec: dict, snapshot: dict) -> dict[str, dict[str, list[st
             for cited in item["evidence"]:
                 source = evidence.get(cited["evidence_id"])
                 if source is None:
-                    removed["unknown_evidence"].setdefault(name, []).append(cited["evidence_id"])
+                    reason = "unknown_evidence"
                 elif not cited["quote"].strip() or cited["quote"] not in source["quote"]:
-                    removed["quote_mismatch"].setdefault(name, []).append(cited["evidence_id"])
+                    reason = "quote_mismatch"
                 else:
                     kept.append(cited)
+                    continue
+                removed[reason].setdefault(name, []).append(cited["evidence_id"])
+                needles.add(cited["evidence_id"])
+                if len(cited["quote"].strip()) >= MASK_MIN_QUOTE:
+                    needles.add(cited["quote"].strip())
             item["evidence"] = kept
+    _mask(spec, needles)
     return removed
+
+
+MASK = "[제외된 근거]"
+MASK_MIN_QUOTE = 8  # shorter removed quotes (a keyword, a brace) would mask ordinary words
+STRUCTURAL = {"id", "action", "method", "path", "current", "feature_ids", "evidence", "location", "name", "type",
+              "decision"}
+
+
+def _mask(value, needles):
+    """Replace removed evidence IDs and quotes in free text (summary, descriptions, notes), longest first."""
+    if not needles:
+        return value
+    if isinstance(value, str):
+        for needle in sorted(needles, key=len, reverse=True):
+            value = value.replace(needle, MASK)
+        return value
+    if isinstance(value, list):
+        value[:] = [_mask(item, needles) for item in value]
+    elif isinstance(value, dict):
+        for key in value:
+            if key not in STRUCTURAL:
+                value[key] = _mask(value[key], needles)
+    return value

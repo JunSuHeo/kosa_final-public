@@ -747,6 +747,8 @@ def test_unbacked_evidence_completes_with_unconfirmed_endpoint(client, repos, mo
     endpoint.update(action="reuse", evidence=[{"evidence_id": evidence["id"], "quote": evidence["quote"]},
                                               {"evidence_id": evidence["id"], "quote": "MISQUOTED-TEXT"},
                                               {"evidence_id": "made-up-id", "quote": "MADE-UP-QUOTE"}])
+    endpoint["description"] = "made-up-id 와 MISQUOTED-TEXT 를 근거로 함"
+    value["summary"] = "MADE-UP-QUOTE 참고"
     value["decision"] = "none"
     usage = {"tokens": {"total_tokens": 7}}
     monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: (copy.deepcopy(value), usage))

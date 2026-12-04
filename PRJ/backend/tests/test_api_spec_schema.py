@@ -165,3 +165,18 @@ def test_removed_endpoint_is_unconfirmed_even_when_route_matches():
     assert result["verification"]["decision"] == "changes"
     assert result["verification"]["endpoints"]["api-1"]["reason"] == "unknown_evidence"
     assert not {"unknown_evidence", "quote_mismatch"} & set(_verified(copy.deepcopy(value), context, files, NONE))
+
+
+def test_removed_ids_and_quotes_are_masked_in_free_text():
+    long_quote = {"evidence_id": "code-1", "quote": "invented code text"}
+    value = spec("none", endpoint(evidence=endpoint()["evidence"] + [long_quote, UNKNOWN],
+                                  description="missing 근거와 invented code text 참고, @app 유지"))
+    value["summary"] = "missing / invented code text"
+    value["assumptions"] = ["invented code text"]
+    value = ApiSpec.model_validate(value).model_dump()
+    validate_api_spec(value, SNAPSHOT)
+    item = value["endpoints"][0]
+    # IDs are masked; long removed quotes are masked; a short one ("@app", also part of the kept quote) is not.
+    assert item["description"] == "[제외된 근거] 근거와 [제외된 근거] 참고, @app 유지"
+    assert value["summary"] == "[제외된 근거] / [제외된 근거]" and value["assumptions"] == ["[제외된 근거]"]
+    assert item["id"] == "api-1" and item["evidence"] == endpoint()["evidence"]
