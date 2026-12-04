@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import selectors
 import subprocess
+import threading
 import time
 from urllib.parse import quote
 from uuid import uuid4
@@ -555,7 +556,7 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
     graph = []
     if index:
         seeds = {path: 1 / (rank + 1) for rank, path in enumerate(ranked[:8])}
-        reach = source_knowledge.expand(index["graph"], seeds)
+        reach = source_knowledge.expand(index.get("graph"), seeds, links=index.get("links"))
         graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
                  if path in files and path not in rule]
         ranked = fuse(voting, semantic, graph, weights=[1, 1, GRAPH_WEIGHT])
@@ -585,6 +586,20 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
     return evidence + reserved, retrieval
 
 
+SECRET_EXCERPTS = {}  # snapshot -> (path, offset) of excerpts the SECRET filter drops; the scan is request independent
+MAX_SECRET_SNAPSHOTS = 64
+SECRET_LOCK = threading.Lock()  # requests run in threads: lookup, store and eviction happen under it
+
+
+def secret_key(snapshot):
+    """Identity of a snapshot's file contents (id, digests and sizes); None without an id: no caching."""
+    analysis = snapshot["analysis"]
+    if not snapshot.get("id"):
+        return None
+    return str(snapshot["id"]), tuple((entry["path"], entry["sha256"], len(analysis["files"][entry["path"]]))
+                                      for entry in analysis["manifest"])
+
+
 def planning_context(source, snapshot, request, c=None, vector=EMBED):
     """Select bounded evidence deterministically; commit content never executes.
 
@@ -596,32 +611,52 @@ def planning_context(source, snapshot, request, c=None, vector=EMBED):
     ranked = []
     chunks = []
     seed_paths = {}
+    secrets_key = secret_key(snapshot)
+    with SECRET_LOCK:
+        known_secrets = SECRET_EXCERPTS.get(secrets_key)
+    found_secrets = set()
     for entry in analysis["manifest"]:
         path = entry["path"]
         lines = analysis["files"][path].split("\n")
         rule = PurePosixPath(path.lower()).name in RULE_FILES
-        path_score = sum(word in path.casefold() for word in words)
+        folded_path = path.casefold()
+        path_score = sum(word in folded_path for word in words)
         for offset in range(0, len(lines), 16):
             quote = "\n".join(lines[offset:offset + 16])
-            if not quote.strip() or len(quote.encode()) > 3000 or SECRET.search(quote):
+            if not quote.strip() or len(quote.encode()) > 3000:
                 continue
-            score = path_score * 4 + sum(word in quote.casefold() for word in words)
+            if known_secrets is None and SECRET.search(quote):
+                found_secrets.add((path, offset))
+            if (path, offset) in (known_secrets if known_secrets is not None else found_secrets):
+                continue
+            folded = quote.casefold()
+            score = path_score * 4 + sum(word in folded for word in words)
             if score:
                 seed_paths[path] = max(score, seed_paths.get(path, 0))
             chunks.append((path, offset, quote, entry["sha256"], score))
             if rule and offset == 0:
                 score += 100
             ranked.append((-score, offset, path, quote, entry["sha256"]))
+    if known_secrets is None and secrets_key:
+        with SECRET_LOCK:
+            SECRET_EXCERPTS[secrets_key] = found_secrets
+            while len(SECRET_EXCERPTS) > MAX_SECRET_SNAPSHOTS:
+                SECRET_EXCERPTS.pop(next(iter(SECRET_EXCERPTS)), None)
     index = None
     if c is not None and analysis.get("knowledge_status") == "ready" and (seed_paths or hybrid):
         with c.transaction():
             available = c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()
-            index = c.execute("SELECT graph, embedding_model FROM studio_source_knowledge WHERE snapshot_id=%s",
+            derived = source_knowledge.cached_derived(snapshot["id"]) if hybrid else None
+            columns = "embedding_model" if derived else "graph, embedding_model"  # one read, graph only on a cache miss
+            index = c.execute(f"SELECT {columns} FROM studio_source_knowledge WHERE snapshot_id=%s",
                               (snapshot["id"],)).fetchone() if available["present"] else None
+            if index and hybrid:
+                derived = derived or source_knowledge.derive(snapshot["id"], index["graph"])
+                index = {"embedding_model": index["embedding_model"], "links": derived[0], "modules": derived[1]}
     modules = None
     if hybrid:
         evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector)
-        modules = source_knowledge.module_map(index["graph"]) if index else None
+        modules = index["modules"] if index else None
     else:
         retrieval = "keyword"
         if index:

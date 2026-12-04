@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 import os
 from pathlib import Path
+import threading
 from uuid import uuid4
 
 import httpx
@@ -197,6 +198,112 @@ def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
     monkeypatch.setattr(repositories, "FUSE_KEYWORD", False)
     vector_led = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]")
     assert vector_led["evidence"][0]["path"] == "src/other.py"
+
+
+def test_secret_scan_runs_once_per_snapshot_and_keeps_the_filter(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    snapshot["analysis"]["files"]["src/leak.py"] = 'order = 1\npassword = "hunter2-secret"\n'
+    snapshot["analysis"]["manifest"].append({"path": "src/leak.py", "sha256": "1" * 64, "bytes": 1})
+    scans = []
+
+    class Counting:
+        def search(self, text):
+            scans.append(text)
+            return repositories_secret.search(text)
+
+    repositories_secret = repositories.SECRET
+    monkeypatch.setattr(repositories, "SECRET", Counting())
+    first = repositories.planning_context(source, snapshot, "order password")
+    scanned = len(scans)
+    assert scanned and "src/leak.py" not in [item["path"] for item in first["evidence"]]
+    assert repositories.planning_context(source, snapshot, "order password") == first
+    assert len(scans) == scanned  # the second request reuses the stored scan
+
+    # Changed contents under the same snapshot id are scanned again, not trusted from the cache.
+    snapshot["analysis"]["files"]["src/leak.py"] = "order = 1\n"
+    changed = repositories.planning_context(source, snapshot, "order password")
+    assert len(scans) > scanned and "src/leak.py" in [item["path"] for item in changed["evidence"]]
+
+
+def test_secret_scan_is_repeated_when_only_the_digest_changes(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    scans = []
+    real = repositories.SECRET
+
+    class Counting:
+        def search(self, text):
+            scans.append(text)
+            return real.search(text)
+
+    monkeypatch.setattr(repositories, "SECRET", Counting())
+    repositories.planning_context(source, snapshot, "order")
+    scanned = len(scans)
+    snapshot["analysis"]["manifest"][-1]["sha256"] = "1" * 64  # same size, other digest
+    repositories.planning_context(source, snapshot, "order")
+    assert len(scans) > scanned
+
+
+def test_caches_evict_under_concurrent_requests(monkeypatch):
+    monkeypatch.setattr(repositories, "MAX_SECRET_SNAPSHOTS", 1)
+    monkeypatch.setattr(source_knowledge, "MAX_DERIVED", 1)
+    graph = graph_of([("a.py", "b.py", "calls")], {"a.py": 0, "b.py": 0})
+    errors = []
+
+    def work(worker):
+        try:
+            for i in range(60):
+                source, snapshot = hybrid_snapshot()
+                snapshot["id"] = f"snap-{worker}-{i}"
+                repositories.planning_context(source, snapshot, "order")
+                links, modules = source_knowledge.derive(snapshot["id"], graph)
+                assert links["a.py"] == {"b.py": 0.8} and modules
+        except Exception as error:  # noqa: BLE001 - collected for the assertion
+            errors.append(error)
+
+    threads = [threading.Thread(target=work, args=(n,)) for n in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors
+    assert len(repositories.SECRET_EXCERPTS) <= 1 and len(source_knowledge.DERIVED) <= 1
+
+
+def test_hybrid_without_an_index_row_records_keyword(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+
+    class NoIndex(FakeConnection):
+        def execute(self, sql, *args):
+            row = {"present": True} if "to_regclass" in sql else None
+            return type("Result", (), {"fetchone": lambda _: row})()
+
+    context = repositories.planning_context(source, snapshot, "order", NoIndex(None), "[1,0]")
+    assert context["retrieval"] == "keyword" and "modules" not in context
+    assert not source_knowledge.DERIVED
+
+
+def test_hybrid_graph_derivatives_are_built_once_per_snapshot(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded=(): {"src/other.py": 0})
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls")], {"src/order.py": 0, "src/mapper.py": 0})
+    reads = []
+
+    class Counting(FakeConnection):
+        def execute(self, sql, *args):
+            if "FROM studio_source_knowledge" in sql and "graph" in sql.split("FROM")[0]:
+                reads.append(sql)
+            return super().execute(sql, *args)
+
+    first = repositories.planning_context(source, snapshot, "order", Counting(graph), "[1,0]")
+    assert len(reads) == 1 and first["retrieval"] == "hybrid" and first["modules"]
+    assert repositories.planning_context(source, snapshot, "order", Counting(graph), "[1,0]") == first
+    assert len(reads) == 1  # the graph is not read again for the same snapshot
 
 
 def test_hybrid_records_keyword_graph_without_code_vector_hits_and_uses_first_rule_window(monkeypatch):

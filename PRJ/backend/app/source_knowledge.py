@@ -8,6 +8,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+import threading
 import tempfile
 import time
 from xml.etree import ElementTree
@@ -275,11 +276,12 @@ def path_links(graph):
     return links
 
 
-def expand(graph, seeds, hops=2):
+def expand(graph, seeds, hops=2, links=None):
     """Score paths within two hops of the seeds: edge weights multiply and each extra hop halves the score.
 
     Each seed contributes its strongest route to a path; contributions from different seeds add up."""
-    links = path_links(graph)
+    if links is None:
+        links = path_links(graph)
     scores = defaultdict(float)
     for seed, weight in seeds.items():
         best, frontier = {}, {seed: weight}
@@ -295,6 +297,26 @@ def expand(graph, seeds, hops=2):
         for path, score in best.items():
             scores[path] += score
     return dict(scores)
+
+
+DERIVED = {}  # snapshot id -> (path_links, module_map); a stored graph is insert-only, so it never changes
+MAX_DERIVED = 16
+DERIVED_LOCK = threading.Lock()  # requests run in threads: lookup, store and eviction happen under it
+
+
+def cached_derived(snapshot_id):
+    with DERIVED_LOCK:
+        return DERIVED.get(str(snapshot_id))
+
+
+def derive(snapshot_id, graph):
+    """path_links and module_map of a snapshot's graph, cached per process instead of rebuilt per request."""
+    value = path_links(graph), module_map(graph)
+    with DERIVED_LOCK:
+        DERIVED[str(snapshot_id)] = value
+        while len(DERIVED) > MAX_DERIVED:
+            DERIVED.pop(next(iter(DERIVED)), None)
+    return value
 
 
 def module_map(graph):
