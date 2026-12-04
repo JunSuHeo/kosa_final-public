@@ -3291,7 +3291,8 @@ a {
 .role-checklist { margin: 18px 0; padding: 13px; border-radius: 7px; background: #ffffff04; }
 .role-checklist strong { color: #c0b3ca; font-weight: 500; }.role-checklist ul { list-style: none; padding: 0; margin: 9px 0 0; color: #9e97a6; }
 .role-checklist li { display: flex; gap: 7px; align-items: center; padding: 3px 0; }
-.start-role-review { width: 100%; justify-content: center; padding: 11px; font-size: 11px; }
+.role-review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.start-role-review { flex: 1 1 150px; justify-content: center; padding: 11px; font-size: 11px; }
 .role-progress { display: flex; justify-content: space-between; color: #b9a0cc; margin: 18px 0; font-size: 10px; }.role-progress span { display: flex; align-items: center; gap: 6px; }
 .role-summary { color: #b9b0c2; white-space: pre-wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .role-finding { margin: 15px 0; padding: 14px; background: #ffffff03; border: 1px solid #ffffff0b; border-radius: 8px; }

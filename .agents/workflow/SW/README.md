@@ -21,3 +21,7 @@ SW가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [2026-12-03 첫 기획 초안 질문 피드백](2026-12-03-first-draft-feedback/README.md)
 - [2026-12-03 업무 대화 지침과 질문 평가 연결](2026-12-03-discuss-prompt-feedback/README.md)
 - [2026-12-03 업무 대화 질문 피드백 PR](2026-12-03-studio-discuss-feedback-pr/README.md)
+- [2026-12-04 IT 상세 역할 검토 로직 조사](2026-12-04-role-review-analysis/README.md)
+- [2026-12-04 공통·역할별 검토 프롬프트 분리](2026-12-04-role-review-prompts/README.md)
+- [2026-12-04 전체·선택 역할 분석 버튼 분리](2026-12-04-role-review-selection/README.md)
+- [2026-12-04 역할 검토 프롬프트·분석 범위 PR](2026-12-04-role-review-pr/README.md)

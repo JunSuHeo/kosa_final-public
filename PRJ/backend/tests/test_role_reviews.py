@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import copy
+from pathlib import Path
 from uuid import uuid4
+import pytest
 from app.db import connect
 from app.role_reviews import (
     ROLES,
@@ -14,9 +16,12 @@ from app.generation import strict_schema
 from test_studio import generated, bundle, approve
 
 
-def start(client, pid, proposal):
+def start(client, pid, proposal, role=None):
+    body = {"proposal_id": proposal["id"]}
+    if role is not None:
+        body["role"] = role
     r = client.post(
-        f"/api/projects/{pid}/reviews", json={"proposal_id": proposal["id"]}
+        f"/api/projects/{pid}/reviews", json=body
     )
     assert r.status_code == 201, r.text
     return r.json()
@@ -294,3 +299,234 @@ def test_live_roles_use_distinct_calls_and_prompts_with_same_snapshot(
     assert len({c[2] for c in calls}) == 5
     assert all(c[1] == calls[0][1] for c in calls)
     assert all("findings" not in c[1] for c in calls)
+    root = Path(module.__file__).resolve().parents[2] / "prompts"
+    common = (root / "review.v2.md").read_text(encoding="utf-8")
+    for stage, _, system in calls:
+        role = stage.removeprefix("review_")
+        assert system.startswith(common)
+        assert (root / f"review.{role}.v1.md").read_text(encoding="utf-8") in system
+        for other in set(ROLES) - {role}:
+            assert (root / f"review.{other}.v1.md").read_text(encoding="utf-8") not in system
+
+
+@pytest.mark.parametrize("source", [False, True])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_live_review_uses_pinned_common_and_role_versions(client, monkeypatch, source, legacy):
+    from app import role_reviews as module
+
+    _, result = generated(client)
+    snapshot = copy.deepcopy(result["proposal"]["candidate"])
+    if source:
+        snapshot["source_context"] = {"snapshot_id": str(uuid4()), "evidence": []}
+    s = module.settings()
+    version = module.review_prompt_version(snapshot, legacy=legacy)
+    report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "mock",
+              "prompt_version": version, "snapshot": snapshot}
+    valid, _ = module.run_agent("qa", report)
+    monkeypatch.setattr(s, "ai_mode", "live")
+    report["ai_mode"] = "live"
+    calls = []
+
+    def capture(stage, context, pinned, system, schema, prompt_version, **kwargs):
+        calls.append((context, system, prompt_version))
+        return valid, {}
+
+    monkeypatch.setattr(module, "structured_completion", capture)
+    module.run_agent("qa", report)
+    context, system, sent_version = calls[0]
+    root = Path(module.__file__).resolve().parents[2] / "prompts"
+    assert sent_version == version
+    if legacy:
+        common = (root / "review.v1.md").read_text(encoding="utf-8")
+        expected = common + "\n담당 역할: QA\n집중 검토 기준: " + "; ".join(ROLES["qa"][1])
+        assert system.startswith(expected)
+        assert "# QA 검토 지침" not in system
+    else:
+        expected = (root / "review.v2.md").read_text(encoding="utf-8") + "\n\n" + (
+            root / "review.qa.v1.md").read_text(encoding="utf-8")
+        assert system.startswith(expected)
+    if source:
+        assert "기준 커밋에서 검증된 정적 발췌" in system
+        assert "evidence" not in context["snapshot"]["source_context"]
+    else:
+        assert system == expected
+
+
+@pytest.mark.parametrize("version", ["review.v1", "review.unsupported.v1"])
+def test_worker_preserves_legacy_version_and_rejects_unknown_versions(client, version):
+    pid, result = generated(client)
+    report = start(client, pid, result["proposal"])
+    with connect() as c:
+        c.execute("UPDATE studio_reviews SET prompt_version=%s WHERE id=%s", (version, report["id"]))
+    process_review(report["id"])
+    final = get_review(client, pid, result["proposal"])
+    assert final["prompt_version"] == version
+    assert final["status"] == ("completed" if version == "review.v1" else "failed")
+    if version != "review.v1":
+        assert all(a["result"] is None and "프롬프트 버전" in a["error"] for a in final["agents"])
+
+
+def test_missing_role_prompt_fails_before_model_call(client, monkeypatch):
+    from app import role_reviews as module
+
+    _, result = generated(client)
+    s = module.settings()
+    snapshot = result["proposal"]["candidate"]
+    report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "live",
+              "prompt_version": module.review_prompt_version(snapshot), "snapshot": snapshot}
+    monkeypatch.setattr(s, "ai_mode", "live")
+    original = Path.read_text
+
+    def missing(path, *args, **kwargs):
+        if path.name == "review.security.v1.md":
+            raise FileNotFoundError("private-deployment-path")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", missing)
+    monkeypatch.setattr(module, "structured_completion", lambda *args, **kwargs: pytest.fail("must not call model"))
+    with pytest.raises(module.ReviewError, match="검토 지침 파일을 읽을 수 없습니다") as exc:
+        module.run_agent("security", report)
+    assert "private-deployment-path" not in str(exc.value)
+
+
+@pytest.mark.parametrize("role", list(ROLES))
+def test_selected_review_calls_only_requested_role_and_preserves_planning(client, monkeypatch, role):
+    from app import role_reviews as module
+
+    pid, before = generated(client)
+    proposal = before["proposal"]
+    calls = []
+    original = module.run_agent
+
+    def capture(selected, report):
+        calls.append(selected)
+        return original(selected, report)
+
+    monkeypatch.setattr(module, "run_agent", capture)
+    report = start(client, pid, proposal, role)
+    assert [a["role"] for a in report["agents"]] == [role]
+    process_review(report["id"])
+    final = get_review(client, pid, proposal)
+    assert final["status"] == "completed" and calls == [role]
+    assert start(client, pid, proposal, role) == final
+    process_review(report["id"])
+    assert calls == [role]
+    after = bundle(client, pid)
+    assert after["proposal"] == before["proposal"] and after["revision"] == before["revision"]
+    assert after["project"]["current_version"] == 0
+
+
+def test_selected_then_other_role_then_all_adds_only_missing_roles(client, monkeypatch):
+    from app import role_reviews as module
+
+    pid, before = generated(client)
+    proposal = before["proposal"]
+    calls = []
+    original = module.run_agent
+
+    def capture(role, report):
+        calls.append(role)
+        return original(role, report)
+
+    monkeypatch.setattr(module, "run_agent", capture)
+    first = start(client, pid, proposal, "developer")
+    process_review(first["id"])
+    first = get_review(client, pid, proposal)
+    second = start(client, pid, proposal, "qa")
+    assert second["id"] == first["id"] and second["status"] == "queued"
+    assert {a["role"] for a in second["agents"]} == {"developer", "qa"}
+    process_review(second["id"])
+    second = get_review(client, pid, proposal)
+    assert second["status"] == "completed" and calls == ["developer", "qa"]
+    with ThreadPoolExecutor(2) as pool:
+        added = list(pool.map(lambda _: start(client, pid, proposal), range(2)))
+    assert added[0]["id"] == added[1]["id"] == first["id"]
+    assert len(added[0]["agents"]) == len(ROLES)
+    process_review(first["id"])
+    final = get_review(client, pid, proposal)
+    assert final["status"] == "completed" and sorted(calls) == sorted(ROLES)
+    for completed in second["agents"]:
+        assert completed == next(a for a in final["agents"] if a["role"] == completed["role"])
+    for key in ("id", "snapshot_hash", "provider", "model", "ai_mode", "prompt_version", "created_at"):
+        assert final[key] == first[key]
+
+
+def test_cannot_add_roles_while_review_is_active_and_invalid_role_is_rejected(client):
+    pid, before = generated(client)
+    proposal = before["proposal"]
+    report = start(client, pid, proposal, "qa")
+    path = f"/api/projects/{pid}/reviews"
+    assert start(client, pid, proposal, "qa")["id"] == report["id"]
+    for body in ({"proposal_id": proposal["id"]}, {"proposal_id": proposal["id"], "role": "security"}):
+        assert client.post(path, json=body).status_code == 409
+    for role in ("admin", "", ["qa", "ux"]):
+        assert client.post(path, json={"proposal_id": proposal["id"], "role": role}).status_code == 422
+    assert client.post(path, json={"proposal_id": proposal["id"], "role": "security"},
+                       headers={"Authorization": "Bearer local:bob"}).status_code == 404
+    assert [a["role"] for a in get_review(client, pid, proposal)["agents"]] == ["qa"]
+
+
+def test_selected_revision_review_is_separate_from_proposal_review(client):
+    pid, before = generated(client)
+    proposal = before["proposal"]
+    first = start(client, pid, proposal, "qa")
+    process_review(first["id"])
+    assert approve(client, pid, proposal).status_code == 200
+    response = client.post(f"/api/projects/{pid}/reviews", json={"version": 1, "role": "planner"})
+    assert response.status_code == 201
+    revision = response.json()
+    assert revision["id"] != first["id"] and revision["snapshot_hash"] == first["snapshot_hash"]
+    assert [a["role"] for a in revision["agents"]] == ["planner"]
+    process_review(revision["id"])
+    final = client.get(f"/api/projects/{pid}/reviews?version=1").json()
+    assert final["status"] == "completed" and len(final["agents"]) == 1
+
+
+def test_all_after_selected_failure_preserves_failure_until_explicit_retry(client, monkeypatch):
+    from app import role_reviews as module
+
+    pid, before = generated(client)
+    proposal = before["proposal"]
+    original = module.run_agent
+    calls = []
+
+    def fail_security(role, report):
+        calls.append(role)
+        if role == "security":
+            raise module.ModelError("연결 실패")
+        return original(role, report)
+
+    monkeypatch.setattr(module, "run_agent", fail_security)
+    report = start(client, pid, proposal, "security")
+    process_review(report["id"])
+    assert get_review(client, pid, proposal)["status"] == "failed"
+    start(client, pid, proposal)
+    process_review(report["id"])
+    partial = get_review(client, pid, proposal)
+    assert partial["status"] == "partial" and calls.count("security") == 1
+    assert start(client, pid, proposal) == partial
+    assert client.post(f"/api/projects/{pid}/reviews/{report['id']}/retry", json={"role": "security"}).status_code == 200
+    monkeypatch.setattr(module, "run_agent", original)
+    process_review(report["id"])
+    final = get_review(client, pid, proposal)
+    assert final["status"] == "completed"
+    for completed in (a for a in partial["agents"] if a["status"] == "completed"):
+        assert completed == next(a for a in final["agents"] if a["role"] == completed["role"])
+
+
+def test_replaced_selected_review_keeps_requested_role_scope(client):
+    from app.role_reviews import PACK_MISMATCH
+
+    pid, before = generated(client)
+    proposal = before["proposal"]
+    report = start(client, pid, proposal, "qa")
+    with connect() as c:
+        c.execute("UPDATE studio_reviews SET status='failed' WHERE id=%s", (report["id"],))
+        c.execute("UPDATE studio_review_agents SET status='failed',error=%s WHERE review_id=%s",
+                  (PACK_MISMATCH, report["id"]))
+    path = f"/api/projects/{pid}/reviews/{report['id']}/retry"
+    replacement = client.post(path, json={"role": "qa"})
+    assert replacement.status_code == 200
+    current = replacement.json()
+    assert current["id"] != report["id"] and [a["role"] for a in current["agents"]] == ["qa"]
+    assert client.post(path, json={"role": "qa"}).json()["id"] == current["id"]
