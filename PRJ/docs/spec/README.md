@@ -74,7 +74,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 - `GET /api/sources/github`는 GitHub App 설정과 현재 H‑PlanIT 계정의 연결 상태를 반환한다. `POST /api/sources/github/start`는 10분 동안 유효한 일회성 OAuth 요청을 생성하고, `POST /api/sources/github/complete`는 동일 계정의 state와 PKCE를 확인하고 코드를 교환한다. `GET /api/sources/github/repositories`는 GitHub App 및 연결 계정이 읽을 수 있는 저장소의 이름·기본 브랜치·공개 여부를 반환한다. 네 경로 모두 `sources.manage` 권한을 검사한다. GitHub 토큰은 서버에 암호화해 보관한다.
 - `POST /api/sources/{source_id}/analyze`는 현재 참조를 commit SHA로 확인하고 `source_id/commit_sha/analysis_version` 당 하나의 분석을 예약한다. 커밋 확인 실패는 기준 프로젝트의 오류로 기록한다.
 - `GET /api/sources/{source_id}/snapshots/{snapshot_id}`는 상태·제외 사유·읽은 파일의 경로와 SHA-256을 반환한다. `POST .../retry`는 같은 커밋의 실패 분석만 재개한다. 실패한 분석이 현재와 다른 분석 버전이면 같은 커밋의 현재 버전 분석을 예약한다. 준비된 분석은 DB에서 수정할 수 없다. 최신 분석의 지식 인덱스만 실패한 경우 재시도는 같은 커밋의 새 분석 스냅샷을 만든다.
-- `POST .../preview`는 `{idea}`로 모델에 전달할 발췌, 공급자·모델, 확인 fingerprint를 계산한다. 이 요청에서 생성 모델을 호출하지 않는다. 하이브리드 근거 선택(`SOURCE_HYBRID_RETRIEVAL`)이 켜져 있고 스냅샷에 지식 인덱스가 있으면, 접근 확인 뒤 질문 텍스트가 임베딩 서버(`SOURCE_EMBEDDING_URL`)로 전달된다. 임베딩 실패는 `keyword_graph` 근거로 대체되며 사용한 경로는 `context.retrieval`에 남는다.
+- `POST .../preview`는 `{idea}`로 모델에 전달할 발췌, 공급자·모델, 동의 범위 `consent_scope`(현재 `plan+api_spec_pack.v1`: 기획 발췌 + API 명세를 만들 때 같은 코드 기준의 추가 발췌), 확인 fingerprint(발췌·모델·요청·동의 범위)를 계산한다. 프로젝트 생성은 이 범위를 `code_consent_scope`로 고정한다(mock 모드는 외부 전송이 없지만 같은 범위를 기록한다). 이 요청에서 생성 모델을 호출하지 않는다. 하이브리드 근거 선택(`SOURCE_HYBRID_RETRIEVAL`)이 켜져 있고 스냅샷에 지식 인덱스가 있으면, 접근 확인 뒤 질문 텍스트가 임베딩 서버(`SOURCE_EMBEDDING_URL`)로 전달된다. 임베딩 실패는 `keyword_graph` 근거로 대체되며 사용한 경로는 `context.retrieval`에 남는다.
 - 선택 기능을 켜면 스냅샷 분석 결과에 `knowledge_status` (`ready` 또는 `failed`)가 나타난다. 업무 소유자는 `POST /api/sources/{source_id}/snapshots/{snapshot_id}/knowledge/search`에 `{"idea":"검색할 질문"}`을 보내 코드 발췌 후보·커밋 메시지와 출처, 관련 경로를 조회할 수 있다. 인덱스 준비 전에는 409, 검색 서비스 장애에는 503을 반환한다.
 - `POST /api/projects`에 `source_id`와 `code_snapshot_id`를 함께 보내면 기존 프로젝트 기획이 된다. live에서는 동일 요청·스냅샷·모델의 `code_consent`가 필요하다. 미리보기와 같은 조건이면 생성 요청에서도 소유권·배정·스냅샷 연결·재요청 여부를 확인한 뒤에만 질문 텍스트를 임베딩 서버로 전달한다(생성 모델 호출 없음). `forked_from`은 같은 기준 프로젝트의 다른 스냅샷에 새 작업을 연결한다. 두 참조를 생략하면 신규 서비스 기획으로 처리한다.
 - 소유권과 준비 상태를 서버에서 검사하고, 기준을 revision 0·생성 job과 한 트랜잭션으로 저장한다. `GET /api/projects?source_id=...`로 기준 프로젝트별 작업을 조회한다. 프로젝트의 기준 참조를 바꾸는 API는 제공하지 않는다.
@@ -94,8 +94,8 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 ### 업무 게시와 코드 기준
 
-- `POST /api/sources/{id}/snapshots/{snapshot_id}/publication-preview`는 선택적 design_profile을 받고 사용 가능한 필터링된 파일 manifest, 발췌 예시, 공급자/모델, 디자인과 fingerprint를 반환한다. 외부 모델을 호출하지 않는다.
-- `POST /api/sources/{id}/publish`는 snapshot_id/design_profile/fingerprint를 받는다. 소유자가 확인한 전체 허용 manifest·모델·디자인을 불변 publication으로 저장한다. 같은 fingerprint 재요청은 같은 publication을 반환한다.
+- `POST /api/sources/{id}/snapshots/{snapshot_id}/publication-preview`는 선택적 design_profile을 받고 사용 가능한 필터링된 파일 manifest, 발췌 예시, 공급자/모델, 디자인, `consent_scope`, fingerprint(동의 범위 포함)를 반환한다. 외부 모델을 호출하지 않는다.
+- `POST /api/sources/{id}/publish`는 snapshot_id/design_profile/fingerprint를 받는다. 소유자가 확인한 전체 허용 manifest·모델·디자인·동의 범위를 불변 publication으로 저장한다. 이 publication으로 시작한 기획은 publication의 동의 범위를 그대로 고정한다(011 이전 publication은 범위 없음). 같은 fingerprint 재요청은 같은 publication을 반환한다.
 - 새 업무 대화는 현재 게시된 publication을 검증하고 요청 관련 발췌와 디자인을 revision 0에 고정한다. AI 공급자/모델/모드 변경 시 다시 게시해야 하며 과거 작업을 다른 설정으로 재개하지 않는다.
 - `POST /api/sources/{id}/check`는 5분 간격으로만 백그라운드에서 코드 변경 확인을 예약한다. 현재 기획이나 게시된 기준은 자동 교체하지 않는다.
 - 기존의 요청별 코드 preview/consent API는 이전 generate 모드에서 유지한다. 게시 기능의 소유권은 기존 인증을 사용하며 IT라는 표시는 새로운 역할 권한을 뜻하지 않는다.
@@ -178,7 +178,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 `specs.read`는 DEVELOPER에게만 고정한다. DB 값이나 ADMIN 설정으로 바꿀 수 없다. 조회와 생성에는 `plans.read`와 현재 배정도 필요하다. 다른 역할은 리소스를 조회하기 전에 403이다. 작성자 API, 내보내기, 역할 검토에는 명세를 포함하지 않는다.
 
-- `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다. 근거 위치는 확인본의 기본 근거와 명세 행에 고정 저장한 추가 근거 묶음(`API_SPEC_EVIDENCE_PACK`)을 함께 찾는다. 묶음을 써서 만든 결과에는 `result.retrieval`(`vector_graph`/`keyword_graph`/`keyword`는 추가 근거를 찾은 경로, `none`은 기획에 기능이 없어 검색하지 않음·빈 묶음)이 있고, 묶음 없이 만든 결과(플래그 off로 생성, 011 이전 결과)에는 키가 없다. 저장된 묶음이 코드 기준과 맞지 않으면 그 묶음의 근거 위치는 반환하지 않는다. 묶음을 만들 때 기능 설명으로 만든 질의가 임베딩 서버(`SOURCE_EMBEDDING_URL`)로 전달될 수 있다.
+- `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다. 근거 위치는 확인본의 기본 근거와 명세 행에 고정 저장한 추가 근거 묶음(`API_SPEC_EVIDENCE_PACK`)을 함께 찾는다. 묶음을 써서 만든 결과에는 `result.retrieval`(`vector_graph`/`keyword_graph`/`keyword`는 추가 근거를 찾은 경로, `none`은 기획에 기능이 없어 검색하지 않음·빈 묶음, `consent_scope`는 프로젝트의 코드 전송 동의가 추가 발췌를 포함하기 전 범위라 기본 근거만 사용)이 있고, 묶음 없이 만든 결과(플래그 off로 생성, 011 이전 결과)에는 키가 없다. 저장된 묶음이 기획의 코드 기준(snapshot_id·hash)이나 고정 스냅샷의 발췌(경로·파일 해시·줄 범위·원문)와 맞지 않으면 그 묶음의 근거 위치는 반환하지 않는다. 묶음을 만들 때 기능 설명으로 만든 질의가 임베딩 서버(`SOURCE_EMBEDDING_URL`)로 전달될 수 있다.
 - `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 고정하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐거나 코드 전송 동의가 다르면 409다. 작성자의 현재 배정은 확인하지 않는다.
 
 ### API 경로 확인 결과

@@ -305,3 +305,29 @@ KNOWLEDGE_EVAL_DB_PORT=54351 docker compose -p studio-apispec-pack-eval -f ../sc
   - pack: article-draft 2회차 `api-update-article`, account-settings 2회차 `api-current-user`
   - baseline: tag-explore 1회차 `api-favorite-article`, 2회차 `api-unfavorite-article`
 - v1 대비: 통과율은 여전히 두 조건 모두 1.0 천장. 보조 지표 차이는 커졌다(기대 경로 재현 차 +0.222 → +0.500, create 14→4 → 13→3). baseline의 reuse·modify가 14 → 8로 줄어 baseline 자체의 변동도 크다(모델 표본 변동, 기본 근거가 PR-A 변경으로 약간 달라짐).
+
+## 재리뷰 반영 (Q47·Q48, 2026-12-04)
+
+### Q47 코드 전송 동의 범위
+
+- 동의 범위 버전 `source_api.CONSENT_SCOPE = "plan+api_spec_pack.v1"`. 생성 미리보기(`preview`)와 게시 미리보기(`publication-preview`) 응답에 `consent_scope`를 추가하고 fingerprint 입력에 넣었다. 011에 `studio_projects.code_consent_scope`, `studio_source_publications.consent_scope`(nullable, 기존 행 NULL = 이전 범위)와 프로젝트 불변 트리거 갱신을 포함했다.
+- 프로젝트 기록: 직접 생성(generate)은 fingerprint로 확인한 현재 범위, 게시로 시작한 기획(conversation)은 publication의 범위를 그대로 고정한다.
+- worker: 범위가 현재 값일 때만 묶음을 만들고, 이전 범위면 기본 근거만 쓰고 결과에 `retrieval="consent_scope"`를 남긴다.
+- mock 모드: 외부 전송이 없지만 같은 범위를 기록하고 묶음을 쓴다. 동의 화면의 mock 문구에도 "API 명세를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다."를 넣었다.
+- 판단: 지시는 `Sources.tsx:246`(`CodePreview`)였지만, 현재 화면에서 `CodePreview`는 어디에서도 렌더하지 않는다(정의만 있음). 실제 사용자가 보는 동의 화면은 업무 게시 확인(`SourceSettings.tsx` "코드 사용 범위 확인")이고, 기획 대부분이 게시로 시작한다. 그래서 두 곳 모두에 문장을 넣고 게시에도 범위를 기록했다. 게시만 빼면 게시로 시작한 기획은 영구히 묶음을 쓰지 못한다.
+- 테스트: `test_consent_scope_is_recorded_and_part_of_the_fingerprint`, `test_project_from_an_older_publication_keeps_the_older_scope`, `test_older_consent_scope_uses_base_evidence_only`, `test_project_scope_is_immutable`. E2E `source-planning.spec.ts`가 게시 화면의 새 문구(mock)를 확인한다.
+
+### Q48
+
+| 번호 | 수정 | 회귀 테스트 |
+| --- | --- | --- |
+| #2 | 시도 등록을 advisory lock 보유 연결에서 짧은 트랜잭션으로 한다(`_process(project_id, version, lock)`) | `test_lost_lock_session_cannot_register_an_attempt`(잠금 세션 강제 종료 → 등록 실패·행 그대로), `test_attempt_is_registered_on_the_lock_connection` |
+| #3 | `fixed`를 저장 전·재사용·개발자 조회에 공통 적용하고, 파일 끝을 넘거나 공백뿐인 발췌를 거부 | `test_excerpt_past_the_end_of_the_file_is_rejected`, `test_public_view_drops_pack_locations_that_no_longer_match_the_code` |
+| #4 | 벡터 후보 파일이 모두 기본 근거와 겹치면(새 발췌 없음) `keyword_graph` 대체 | `test_vector_candidates_already_in_the_base_fall_back_to_keyword_graph` |
+| #5 | `transfer.py`: 공통 열 타입·길이(data_type, udt_name, 문자 길이, 숫자 정밀도·스케일) 비교, 대상 전용 생성·identity 열 거부(dry-run 포함) | `test_transfer_into_a_target_with_a_later_column` 5개 경우 |
+| #6 | 발췌 경로·원문 casefold를 묶음마다 한 번(`folded`) 만들어 모든 질의에 재사용 | `test_excerpts_are_normalized_once_per_pack`. 합성 입력(파일 400개·발췌 4,000개·질의 12개, `keyword_scores` 5회 중 최소): 전 0.281초 → 후 0.132초 |
+
+### 검증
+
+- realworld dry-run(유료 호출 없음, 격리 DB 유지)과 v2 측정 묶음 비교: 묶음 파일 겹침률 **1.000**(44/44, Jaccard 1.000), 기본 근거 1.000. 요약 [logs/q48-pack-overlap-2026-12-04.json](logs/q48-pack-overlap-2026-12-04.json). 하네스는 `build`를 직접 불러 동의 범위 분기는 이 비교에 포함되지 않는다.
+- 표준 465 passed·4 skipped, opt-in(+transfer) 123 passed, check_contracts 통과, scripts 24 passed, 프론트 build 통과, E2E(mock) 120 passed.

@@ -53,14 +53,20 @@ def windows(analysis):
     return found
 
 
-def keyword_scores(excerpts, text):
+def folded(excerpts):
+    """Case-folded paths and quotes, computed once per pack and reused for every feature query."""
+    return {path: (path.casefold(), [(offset, quote.casefold()) for offset, quote, _ in items])
+            for path, items in excerpts.items()}
+
+
+def keyword_scores(normalized, text):
     """Word matches per excerpt (path matches count four times), as in planning_context."""
     words = {word.casefold() for word in re.findall(r"[\w]+", text) if len(word) >= 2}
     scores = {}
-    for path, items in excerpts.items():
-        path_score = sum(word in path.casefold() for word in words) * 4
-        for offset, quote, _ in items:
-            score = path_score + sum(word in quote.casefold() for word in words)
+    for path, (folded_path, items) in normalized.items():
+        path_score = sum(word in folded_path for word in words) * 4
+        for offset, quote in items:
+            score = path_score + sum(word in quote for word in words)
             if score:
                 scores[path, offset] = score
     return scores
@@ -152,7 +158,8 @@ def build(connect, snapshot, plan):
     if not texts:
         return {"version": PACK_VERSION, "snapshot_id": str(snapshot["id"]), "retrieval": "none",
                 "evidence": [], "hash": digest([])}
-    scores = [keyword_scores(excerpts, text) for text in texts]
+    normalized = folded(excerpts)
+    scores = [keyword_scores(normalized, text) for text in texts]
     with connect() as c:
         index = knowledge_index(c, snapshot)
     vectors = embedded(index, texts)
@@ -162,9 +169,11 @@ def build(connect, snapshot, plan):
             with connect() as c:
                 found = [RETRIEVER(c, snapshot["id"], index["graph"], vector, base_paths) for vector in vectors]
             chunks = [chunk for _, hits in found for chunk in hits]
-            if any(path in excerpts for path, _ in chunks):
+            # A candidate must add something: a file with an excerpt the base evidence does not already hold.
+            if any(any(evidence_item(snapshot, path, offset, quote, sha)["id"] not in base_ids
+                       for offset, quote, sha in excerpts.get(path, ())) for path in {path for path, _ in chunks}):
                 rankings, retrieval = [paths for paths, _ in found], "vector_graph"
-            else:  # as in planning (hybrid_evidence): no code candidate from the vectors means keyword_graph
+            else:  # as in planning (hybrid_evidence): no new code candidate from the vectors means keyword_graph
                 log.warning("api_spec_pack_fallback reason=no_code_candidates queries=%s", len(texts))
                 chunks = []
         except (source_knowledge.KnowledgeError, DatabaseError, KeyError, TypeError, ValueError) as exc:
@@ -211,8 +220,10 @@ def fixed(pack, snapshot):
             path, offset = item["path"], item["start_line"] - 1
             if path not in hashes or path not in analysis["files"] or not isinstance(offset, int) or offset < 0:
                 return False
-            quote = "\n".join(analysis["files"][path].split("\n")[offset:offset + WINDOW])
-            if evidence_item(snapshot, path, offset, quote, hashes[path]) != item:
+            lines = analysis["files"][path].split("\n")
+            quote = "\n".join(lines[offset:offset + WINDOW])
+            # Past the end of the file the window is empty and would rebuild to the same empty item.
+            if offset >= len(lines) or not quote.strip() or evidence_item(snapshot, path, offset, quote, hashes[path]) != item:
                 return False
     except (KeyError, TypeError, AttributeError):
         return False

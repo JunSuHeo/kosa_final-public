@@ -1,0 +1,123 @@
+{
+  "generated_at": "2026-12-04",
+  "note": "Dry run after the Q47/Q48 fixes vs the v2 paid measurement packs (raw pr3-live-realworld-v2). No model calls. overlap = |v2 ∩ now| / |v2 files|. The harness calls api_spec_evidence.build directly, so the consent-scope gate is not part of this comparison.",
+  "dry_run_raw": "PRJ/.research/knowledge-retrieval/q48/api-spec-pack-2026-12-04T000043+0000.json",
+  "index_embedding_model": "embeddinggemma",
+  "inputs": {
+    "article-draft": [
+      "hybrid",
+      "vector_graph",
+      20
+    ],
+    "comment-moderation": [
+      "hybrid",
+      "vector_graph",
+      20
+    ],
+    "follow-feed": [
+      "hybrid",
+      "vector_graph",
+      20
+    ],
+    "tag-explore": [
+      "hybrid",
+      "vector_graph",
+      20
+    ],
+    "account-settings": [
+      "hybrid",
+      "vector_graph",
+      20
+    ]
+  },
+  "pack": {
+    "rows": {
+      "article-draft": {
+        "old": 8,
+        "new": 8,
+        "inter": 8,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "comment-moderation": {
+        "old": 9,
+        "new": 9,
+        "inter": 9,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "follow-feed": {
+        "old": 9,
+        "new": 9,
+        "inter": 9,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "tag-explore": {
+        "old": 9,
+        "new": 9,
+        "inter": 9,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "account-settings": {
+        "old": 9,
+        "new": 9,
+        "inter": 9,
+        "overlap": 1,
+        "jaccard": 1
+      }
+    },
+    "total": {
+      "inter": 44,
+      "old": 44,
+      "overlap": 1,
+      "jaccard": 1
+    }
+  },
+  "base": {
+    "rows": {
+      "article-draft": {
+        "old": 20,
+        "new": 20,
+        "inter": 20,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "comment-moderation": {
+        "old": 18,
+        "new": 18,
+        "inter": 18,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "follow-feed": {
+        "old": 17,
+        "new": 17,
+        "inter": 17,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "tag-explore": {
+        "old": 20,
+        "new": 20,
+        "inter": 20,
+        "overlap": 1,
+        "jaccard": 1
+      },
+      "account-settings": {
+        "old": 21,
+        "new": 21,
+        "inter": 21,
+        "overlap": 1,
+        "jaccard": 1
+      }
+    },
+    "total": {
+      "inter": 96,
+      "old": 96,
+      "overlap": 1,
+      "jaccard": 1
+    }
+  }
+}

@@ -21,7 +21,7 @@ from .role_reviews import (
 
 from .api_specs import enqueue_on_approval
 from .repositories import planning_vector
-from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, published_basis, published_snapshot, require_project_source, project_source_access
+from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, CONSENT_SCOPE, published_basis, published_snapshot, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
@@ -300,7 +300,7 @@ def create_project(inp: ProjectInput, owner: User):
                 )
             return old
         initial = empty_snapshot(title)
-        consent = None
+        consent, scope = None, None
         if inp.source_id:
             # Lock order is project, then source. The forked_from foreign key also locks the origin.
             origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
@@ -308,7 +308,7 @@ def create_project(inp: ProjectInput, owner: User):
                 context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector)
                 if str(inp.code_snapshot_id) != context["snapshot_id"]:
                     raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
-                consent = publication["consent"]
+                consent, scope = publication["consent"], publication["consent_scope"]
                 initial["design_profile"] = publication["design_profile"]
             else:
                 context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector)
@@ -318,14 +318,16 @@ def create_project(inp: ProjectInput, owner: User):
                     context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, None)
                 if consent and inp.code_consent != source_fingerprint(context, consent, idea):
                     raise HTTPException(409, "모델에 전달할 코드 범위를 확인해 주세요.")
+                # Live: confirmed through the fingerprint above. Mock: nothing leaves the server; same scope.
+                scope = CONSENT_SCOPE
             if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
                 raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
             initial["source_context"] = context
         p = c.execute(
-            "INSERT INTO studio_projects(id,owner_id,title,idea,planning_type,source_id,code_snapshot_id,forked_from,code_model_consent,start_mode,planning_intent,source_publication_id) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+            "INSERT INTO studio_projects(id,owner_id,title,idea,planning_type,source_id,code_snapshot_id,forked_from,code_model_consent,start_mode,planning_intent,source_publication_id,code_consent_scope) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
             (inp.id, owner, title, idea, "existing" if inp.source_id else "new", inp.source_id,
-             inp.code_snapshot_id, inp.forked_from, Jsonb(consent) if consent else None, inp.start_mode, inp.planning_intent, inp.source_publication_id),
+             inp.code_snapshot_id, inp.forked_from, Jsonb(consent) if consent else None, inp.start_mode, inp.planning_intent, inp.source_publication_id, scope),
         ).fetchone()
         c.execute(
             "INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,0,%s,'프로젝트 시작')",

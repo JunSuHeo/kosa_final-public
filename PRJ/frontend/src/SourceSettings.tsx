@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, LoaderCircle, Settings2 } from "lucide-react";
 import { api } from "./api";
-import { SourcePicker, Evidence } from "./Sources";
+import { SourcePicker, Evidence, API_SPEC_SCOPE, API_SPEC_SCOPE_MOCK } from "./Sources";
 import { Brand } from "./BusinessHome";
 import { WirePage } from "./Wireframes";
 import SourceAssignments from "./SourceAssignments";
@@ -305,8 +305,8 @@ export default function SourceSettings({
               </p>
               <p>
                 {preview.model
-                  ? `${preview.model.provider} / ${preview.model.model}에 관련 코드 발췌가 전송되며 기획 기록에 보관됩니다. 공급자의 처리는 연결 정책을 따릅니다.`
-                  : "로컬 AI 데모에서는 외부 모델로 코드를 전송하지 않습니다."}
+                  ? `${preview.model.provider} / ${preview.model.model}에 관련 코드 발췌가 전송되며 기획 기록에 보관됩니다. 공급자의 처리는 연결 정책을 따릅니다. ${API_SPEC_SCOPE}`
+                  : `로컬 AI 데모에서는 외부 모델로 코드를 전송하지 않습니다. ${API_SPEC_SCOPE_MOCK}`}
               </p>
               <details>
                 <summary>

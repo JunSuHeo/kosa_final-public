@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 import json
 import httpx
+from uuid import uuid4
 import psycopg
 import pytest
 from psycopg.types.json import Jsonb
@@ -334,3 +335,154 @@ def test_batch_embedding_timeout_grows_with_the_queries_within_a_ceiling(monkeyp
     assert api_spec_evidence.embedded({"embedding_model": "m"}, ["q"] * count) is None
     assert seen == [timeout]
     assert "api_spec_pack_fallback reason=embedding type=ReadTimeout queries=%d" % count in caplog.text
+
+
+
+# ---- consent scope (Q47) ----
+
+def project_row(pid):
+    with connect() as c:
+        return c.execute("SELECT * FROM studio_projects WHERE id=%s", (pid,)).fetchone()
+
+
+def test_consent_scope_is_recorded_and_part_of_the_fingerprint(client, repos):
+    from app.source_api import CONSENT_SCOPE
+    from test_business_planning import setup_business
+    pid, source, snapshot, _ = setup_business(client, repos)
+    assert project_row(pid)["code_consent_scope"] == CONSENT_SCOPE == "plan+api_spec_pack.v1"
+    with connect() as c:
+        assert c.execute("SELECT consent_scope FROM studio_source_publications WHERE source_id=%s",
+                         (source,)).fetchone()["consent_scope"] == CONSENT_SCOPE
+    preview = client.post(f"/api/sources/{source}/snapshots/{snapshot['id']}/preview", json={"idea": "주문 승인"}).json()
+    assert preview["consent_scope"] == CONSENT_SCOPE
+    from app.role_reviews import snapshot_hash
+    assert preview["fingerprint"] == snapshot_hash([preview["context"], preview["model"], "주문 승인", CONSENT_SCOPE])
+    publication = client.post(f"/api/sources/{source}/snapshots/{snapshot['id']}/publication-preview", json={}).json()
+    assert publication["consent_scope"] == CONSENT_SCOPE
+
+
+def test_project_from_an_older_publication_keeps_the_older_scope(client, repos):
+    from test_business_planning import setup_business
+    pid, source, _, body = setup_business(client, repos)
+    with connect() as c:  # a publication confirmed before 011 has no scope
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_source_publications SET consent_scope=NULL WHERE source_id=%s", (source,))
+    result = client.post("/api/projects", json={**body, "id": str(uuid4())})
+    assert result.status_code == 201, result.text
+    assert project_row(result.json()["id"])["code_consent_scope"] is None
+
+
+def test_older_consent_scope_uses_base_evidence_only(client, repos, monkeypatch):
+    from test_assignments import auth
+    pid, source = approved_with_routes(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    with connect() as c:  # a project confirmed before API spec excerpts were in the scope
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_projects SET code_consent_scope=NULL WHERE id=%s", (pid,))
+    monkeypatch.setattr(api_spec_evidence, "build", lambda *args: pytest.fail("must not build a pack"))
+    seen = {}
+    original = api_specs.generate_api_spec
+    monkeypatch.setattr(api_specs, "generate_api_spec",
+                        lambda row, snapshot: seen.setdefault("snapshot", snapshot) and original(row, snapshot))
+    api_specs.process_api_spec(pid, 1)
+    row = rows(pid)[0]
+    assert row["status"] == "completed" and row["evidence_pack"] is None
+    assert row["result"]["retrieval"] == "consent_scope"
+    assert seen["snapshot"]["source_context"] == confirmed(pid)["source_context"]
+    value = client.get(f"/api/shared/projects/{pid}/revisions/1/api-spec", headers=auth("dev")).json()
+    assert value["result"]["retrieval"] == "consent_scope"
+
+
+def test_project_scope_is_immutable(client, repos):
+    pid, _ = approved_with_routes(client, repos)
+    with pytest.raises(psycopg.errors.RaiseException), connect() as c:
+        c.execute("UPDATE studio_projects SET code_consent_scope=NULL WHERE id=%s", (pid,))
+
+
+# ---- review round 2 (Q48) ----
+
+def test_lost_lock_session_cannot_register_an_attempt(client, repos):
+    pid, _ = approved_with_routes(client, repos)
+    with connect() as lock:
+        lock.autocommit = True
+        with connect() as killer:
+            killer.execute("SELECT pg_terminate_backend(%s)", (lock.info.backend_pid,))
+        with pytest.raises(psycopg.OperationalError):
+            api_specs._process(pid, 1, lock)
+    row = rows(pid)[0]
+    assert row["status"] == "queued" and row["attempts"] == []
+
+
+def test_attempt_is_registered_on_the_lock_connection(client, repos, monkeypatch, pack_on):
+    pid, _ = approved_with_routes(client, repos)
+    seen = []
+    original = api_specs._process
+    def process(project_id, version, lock):
+        seen.append(lock.info.backend_pid)
+        return original(project_id, version, lock)
+    monkeypatch.setattr(api_specs, "_process", process)
+    def generate(row, snapshot):
+        with connect() as c:  # the attempt was committed by the lock-holding session
+            holder = c.execute("SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted").fetchone()["pid"]
+        seen.append(holder)
+        return api_specs.mock_api_spec(snapshot), {}
+    monkeypatch.setattr(api_specs, "generate_api_spec", generate)
+    api_specs.process_api_spec(pid, 1)
+    assert seen[0] == seen[1] and rows(pid)[0]["status"] == "completed"
+
+
+def test_excerpt_past_the_end_of_the_file_is_rejected():
+    files = {"a.py": "line\n" * 20}
+    snapshot = {"id": "s", "analysis": {"manifest": [{"path": "a.py", "sha256": "x"}], "files": files}}
+    good = api_spec_evidence.evidence_item(snapshot, "a.py", 16, "\n".join(files["a.py"].split("\n")[16:32]), "x")
+    past = api_spec_evidence.evidence_item(snapshot, "a.py", 48, "", "x")
+    pack = lambda items: {"evidence": items}  # noqa: E731
+    assert api_spec_evidence.fixed(pack([good]), snapshot)
+    assert not api_spec_evidence.fixed(pack([past]), snapshot)
+    blank = {"id": "s", "analysis": {"manifest": [{"path": "b.py", "sha256": "x"}], "files": {"b.py": "x\n" + "\n" * 40}}}
+    assert not api_spec_evidence.fixed(pack([api_spec_evidence.evidence_item(blank, "b.py", 16, "\n" * 15, "x")]), blank)
+
+
+def test_public_view_drops_pack_locations_that_no_longer_match_the_code(client, repos, monkeypatch, pack_on):
+    from test_assignments import auth
+    pid, source = approved_with_routes(client, repos)
+    client.put(f"/api/sources/{source}/assignments/dev")
+    monkeypatch.setattr(api_specs, "generate_api_spec", lambda row, snapshot: (reuse_citing_last(snapshot), {}))
+    api_specs.process_api_spec(pid, 1)
+    path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
+    assert client.get(path, headers=auth("dev")).json()["result"]["spec"]["endpoints"][0]["evidence"]
+    pack = rows(pid)[0]["evidence_pack"]
+    changed = {**pack["evidence"][-1], "quote": "changed"}
+    evidence = [*pack["evidence"][:-1], changed]
+    with connect() as c:  # hash recomputed: only the comparison with the code snapshot can catch it
+        c.execute("SET session_replication_role=replica")
+        c.execute("UPDATE studio_api_specs SET evidence_pack=%s WHERE project_id=%s",
+                  (Jsonb({**pack, "evidence": evidence, "hash": api_spec_evidence.digest(evidence)}), pid))
+    assert client.get(path, headers=auth("dev")).json()["result"]["spec"]["endpoints"][0]["evidence"] == []
+
+
+def test_vector_candidates_already_in_the_base_fall_back_to_keyword_graph(monkeypatch, caplog):
+    monkeypatch.setattr(settings(), "source_embedding_url", "http://127.0.0.1:9")
+    monkeypatch.setattr(api_spec_evidence, "knowledge_index",
+                        lambda c, snapshot: {"graph": GRAPH, "embedding_model": "m"})
+    monkeypatch.setattr(source_knowledge, "embed", lambda model, texts, timeout=5: ["[1]"] * len(texts))
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda *args: {"mapper/OrderMapper.xml": 0})
+    quote = FILES["mapper/OrderMapper.xml"]
+    held = api_spec_evidence.evidence_item(SNAPSHOT, "mapper/OrderMapper.xml", 0, quote, "x")
+    plan = {**PLAN, "source_context": {"snapshot_id": "snap-1", "evidence": [held]}}
+    pack = api_spec_evidence.build(NO_DB, SNAPSHOT, plan)
+    assert pack["retrieval"] == "keyword_graph"
+    assert "reason=no_code_candidates" in caplog.text
+    assert "mapper/OrderMapper.xml" not in [item["path"] for item in pack["evidence"]]
+
+
+def test_excerpts_are_normalized_once_per_pack(monkeypatch):
+    calls = []
+    original = api_spec_evidence.folded
+    monkeypatch.setattr(api_spec_evidence, "folded", lambda excerpts: calls.append(1) or original(excerpts))
+    monkeypatch.setattr(api_spec_evidence, "knowledge_index", lambda c, snapshot: None)
+    features = [{"id": f"f{i}", "requirement_id": "r1", "title": "ORDER list", "description": ""} for i in range(3)]
+    pack = api_spec_evidence.build(NO_DB, SNAPSHOT, {**PLAN, "features": features})
+    assert calls == [1] and "web/OrderController.java" in [item["path"] for item in pack["evidence"]]
+    normalized = api_spec_evidence.folded({"Web/Order.java": [(0, "List ORDERS", "x")]})
+    assert api_spec_evidence.keyword_scores(normalized, "order list") == {("Web/Order.java", 0): 4 * 1 + 2}

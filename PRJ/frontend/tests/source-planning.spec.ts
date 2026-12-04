@@ -52,6 +52,7 @@ test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 �
   await page
     .getByRole("button", { name: "이 코드 범위와 디자인으로 준비" })
     .click();
+  await expect(page.getByText("API 명세를 만들 때 같은 코드 기준에서 관련 발췌를 추가로 사용할 수 있습니다.")).toBeVisible();
   await page.getByRole("button", { name: "확인하고 업무 게시" }).click();
   await expect(page.getByRole("status")).toContainText("업무를 게시했어요");
   const assignments = page.getByRole("region", { name: "유저 배정", exact: true });
