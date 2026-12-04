@@ -43,15 +43,28 @@ def test_summarize_splits_needs_graph_and_repo():
     assert summary["no_graph"]["mrr"] == 0
     assert summary["repo:b"] == {"n": 1, "recall@5": 0.5, "recall@10": 0.5, "mrr": 0.5}
     assert "| s | all | 3 | 0.500 | 0.500 | 0.500 |" in ev.markdown({"s": summary})
+    assert not any(subset.startswith("version:") for subset in summary)  # one version: no split
+
+
+def test_summarize_splits_golden_versions():
+    def case(version, recall):
+        row = {"repo": "a", "needs_graph": True,
+               "strategies": {"s": {"recall@5": recall, "recall@10": recall, "mrr": recall}}}
+        return {**row, "version": version} if version else row  # no version means 1
+
+    summary = ev.summarize([case(None, 1.0), case(1, 0.0), case(2, 0.5)])["s"]
+    assert summary["version:1"]["n"] == 2 and summary["version:1"]["mrr"] == 0.5
+    assert summary["version:2"] == {"n": 1, "recall@5": 0.5, "recall@10": 0.5, "mrr": 0.5}
+    assert summary["all"]["n"] == 3
 
 
 def test_validate_golden_reports_problems():
     golden = {"repos": [{"id": "r", "commit": "abc"}], "cases": [
         {"id": "c", "repo": "r", "request": "x", "expected_paths": ["p", "p"], "needs_graph": True},
-        {"id": "c", "repo": "other", "request": " ", "expected_paths": [], "needs_graph": "yes"},
+        {"id": "c", "repo": "other", "request": " ", "expected_paths": [], "needs_graph": "yes", "version": 0},
     ]}
     errors = "\n".join(ev.validate_golden(golden))
-    for message in ("full SHA", "duplicate id", "unknown repo", "required", "duplicate expected", "boolean"):
+    for message in ("full SHA", "duplicate id", "unknown repo", "required", "duplicate expected", "boolean", "version must"):
         assert message in errors
 
 
@@ -59,8 +72,12 @@ def test_golden_set_shape():
     golden = json.loads(ev.GOLDEN.read_text())
     assert ev.validate_golden(golden) == []
     cases = golden["cases"]
-    assert 20 <= len(cases) <= 30
+    assert golden["version"] == 2 and 20 <= len(cases) <= 60
     assert {case["repo"] for case in cases} == {repo["id"] for repo in golden["repos"]}
+    base = [case for case in cases if case.get("version", 1) == 1]
+    assert len(base) == 28  # the first 28 cases stay as they were; later ones carry a higher version
+    assert all(case["version"] == 2 and case["review"] for case in cases if case not in base)
+    assert all(repo.get("version", 1) == 1 for repo in golden["repos"] if repo["id"] in {"studio", "jpetstore"})
     assert any(case["needs_graph"] for case in cases) and not all(case["needs_graph"] for case in cases)
 
 

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "description": "Studio 저장소 지식 검색 골든셋 초안. expected_paths는 고정 커밋에서 요청을 구현할 때 확인·수정할 파일이다. needs_graph는 요청 문장과 어휘가 겹치지 않는 파일까지 코드 관계(컨트롤러→서비스→매퍼→XML, import)를 따라가야 찾을 수 있는 케이스다.",
   "repos": [
     {
@@ -18,6 +18,24 @@
       "analysis_paths": [],
       "license": "Apache-2.0",
       "note": "MyBatis 공식 JPetStore 6. Spring MVC 컨트롤러 → 서비스 → MyBatis 매퍼 인터페이스 → 매퍼 XML 구조."
+    },
+    {
+      "id": "realworld",
+      "version": 2,
+      "url": "https://github.com/gothinkster/spring-boot-realworld-example-app.git",
+      "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a",
+      "analysis_paths": [],
+      "license": "MIT",
+      "note": "RealWorld 블로그 서비스. Spring Boot @RestController → 조회·명령 서비스 → MyBatis 매퍼/읽기 서비스 → 매퍼 XML, GraphQL(DGS) 데이터 페처. API 명세 근거 묶음 측정에도 쓴 저장소. 확장자(.properties, .graphqls)로 분석에서 제외되는 파일은 정답에 넣지 않았다."
+    },
+    {
+      "id": "mall-tiny",
+      "version": 2,
+      "url": "https://github.com/macrozheng/mall-tiny.git",
+      "commit": "a81ec4740a0c7c99a06ebffb43a14168beadffc3",
+      "analysis_paths": [],
+      "license": "Apache-2.0",
+      "note": "mall-tiny. Spring Boot + MyBatis-Plus 관리자·역할·메뉴·자원 권한 관리(ums 모듈), Spring Security JWT·동적 권한, Redis 캐시. 주석은 중국어."
     }
   ],
   "cases": [
@@ -432,6 +450,385 @@
         "insertOrder",
         "updateInventoryQuantity"
       ]
+    },
+    {
+      "id": "mall-01",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "관리자가 로그인할 때 접속 IP뿐 아니라 접속한 브라우저 정보도 로그인 기록에 함께 남기고 싶어요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminServiceImpl.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/model/UmsAdminLoginLog.java"
+      ],
+      "needs_graph": false,
+      "expected_symbols": [
+        "insertLoginLog"
+      ]
+    },
+    {
+      "id": "mall-02",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "비밀번호를 바꿀 때 새 비밀번호가 기존 비밀번호와 같으면 거절하고 이유를 안내하고 싶습니다.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsAdminController.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminServiceImpl.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "updatePassword"
+      ]
+    },
+    {
+      "id": "mall-03",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "비활성화한 계정은 이미 발급된 로그인 토큰으로도 더 이상 API를 쓰지 못하게 막아 주세요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/security/component/JwtAuthenticationTokenFilter.java",
+        "src/main/java/com/macro/mall/tiny/security/util/JwtTokenUtil.java",
+        "src/main/java/com/macro/mall/tiny/domain/AdminUserDetails.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminServiceImpl.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "validateToken",
+        "isEnabled"
+      ]
+    },
+    {
+      "id": "mall-04",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "역할에 접근 권한 항목을 새로 배정하면 그 역할을 가진 사용자들의 저장된 권한 정보가 바로 갱신되게 하고 싶어요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsRoleController.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsRoleServiceImpl.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminCacheServiceImpl.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "allocResource",
+        "delResourceListByRole"
+      ]
+    },
+    {
+      "id": "mall-05",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "화면에서 메뉴를 숨김 처리할 때 그 아래 하위 메뉴도 한꺼번에 숨겨지도록 해 주세요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsMenuController.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsMenuServiceImpl.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "updateHidden"
+      ]
+    },
+    {
+      "id": "mall-06",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "관리자 목록 검색에서 이름과 닉네임뿐 아니라 이메일로도 찾을 수 있게 해 주세요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsAdminController.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminServiceImpl.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "list"
+      ]
+    },
+    {
+      "id": "mall-07",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "로그인 없이 접근할 수 있는 주소 목록에 상태 확인용 주소를 하나 더 추가하고 싶어요.",
+      "expected_paths": [
+        "src/main/resources/application.yml"
+      ],
+      "needs_graph": false
+    },
+    {
+      "id": "mall-08",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "로그인 토큰의 유효 기간을 7일에서 1일로 줄이고 설정 한 곳에서 바꿀 수 있게 하고 싶습니다.",
+      "expected_paths": [
+        "src/main/resources/application.yml",
+        "src/main/java/com/macro/mall/tiny/security/util/JwtTokenUtil.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "expiration"
+      ]
+    },
+    {
+      "id": "mall-09",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "권한이 없는 사용자가 접근했을 때 돌려주는 안내 문구와 응답 내용을 더 친절하게 바꾸고 싶어요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/security/component/DynamicAccessDecisionManager.java",
+        "src/main/java/com/macro/mall/tiny/security/component/RestfulAccessDeniedHandler.java",
+        "src/main/java/com/macro/mall/tiny/common/api/ResultCode.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "decide",
+        "forbidden"
+      ]
+    },
+    {
+      "id": "mall-10",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "자원 분류를 삭제할 때 그 분류에 속한 자원이 남아 있으면 삭제를 막고 이유를 알려 주세요.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsResourceCategoryController.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/UmsResourceCategoryService.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsResourceCategoryServiceImpl.java",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsResourceServiceImpl.java"
+      ],
+      "needs_graph": true
+    },
+    {
+      "id": "mall-11",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "사용자 정보를 임시 저장해 두는 시간을 24시간에서 1시간으로 줄이고 싶어요.",
+      "expected_paths": [
+        "src/main/resources/application.yml",
+        "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminCacheServiceImpl.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "setAdmin"
+      ]
+    },
+    {
+      "id": "mall-12",
+      "repo": "mall-tiny",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "입력값 검증에 실패했을 때 응답 코드가 404로 나가는데 400으로 바꾸고 싶습니다.",
+      "expected_paths": [
+        "src/main/java/com/macro/mall/tiny/common/api/ResultCode.java"
+      ],
+      "needs_graph": false,
+      "expected_symbols": [
+        "VALIDATE_FAILED"
+      ]
+    },
+    {
+      "id": "real-01",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "글 목록 조회에서 태그나 작성자뿐 아니라 제목에 들어간 단어로도 글을 검색할 수 있게 해 주세요.",
+      "expected_paths": [
+        "src/main/java/io/spring/api/ArticlesApi.java",
+        "src/main/java/io/spring/application/ArticleQueryService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleReadService.java",
+        "src/main/resources/mapper/ArticleReadService.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "getArticles",
+        "queryArticles"
+      ]
+    },
+    {
+      "id": "real-02",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "글을 삭제하면 그 글에 달린 댓글, 즐겨찾기, 태그 연결 정보도 함께 정리되게 하고 싶어요.",
+      "expected_paths": [
+        "src/main/java/io/spring/infrastructure/repository/MyBatisArticleRepository.java",
+        "src/main/java/io/spring/infrastructure/mybatis/mapper/ArticleMapper.java",
+        "src/main/resources/mapper/ArticleMapper.xml",
+        "src/main/resources/mapper/CommentMapper.xml",
+        "src/main/resources/mapper/ArticleFavoriteMapper.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "remove"
+      ]
+    },
+    {
+      "id": "real-03",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "내 정보를 수정할 때 비밀번호를 바꾸면 암호화되어 저장되도록 고쳐 주세요.",
+      "expected_paths": [
+        "src/main/java/io/spring/api/CurrentUserApi.java",
+        "src/main/java/io/spring/application/user/UserService.java",
+        "src/main/java/io/spring/core/user/User.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "updateUser"
+      ]
+    },
+    {
+      "id": "real-04",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "로그인 토큰을 확인할 때 만료된 경우와 위조된 경우를 구분해서 처리하고 싶습니다.",
+      "expected_paths": [
+        "src/main/java/io/spring/infrastructure/service/DefaultJwtService.java",
+        "src/main/java/io/spring/core/service/JwtService.java",
+        "src/main/java/io/spring/api/security/JwtTokenFilter.java"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "getSubFromToken"
+      ]
+    },
+    {
+      "id": "real-05",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "글에 달린 댓글 목록도 한 번에 전부 주지 말고 쪽수를 나눠서 가져오게 해 주세요.",
+      "expected_paths": [
+        "src/main/java/io/spring/api/CommentsApi.java",
+        "src/main/java/io/spring/application/CommentQueryService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/CommentReadService.java",
+        "src/main/resources/mapper/CommentReadService.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "getComments",
+        "findByArticleId"
+      ]
+    },
+    {
+      "id": "real-06",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "작성자가 아닌 사람이 글이나 댓글을 고치거나 지우려 할 때 거부 이유를 응답에 담아 주세요.",
+      "expected_paths": [
+        "src/main/java/io/spring/api/exception/NoAuthorizationException.java",
+        "src/main/java/io/spring/api/exception/CustomizeExceptionHandler.java",
+        "src/main/java/io/spring/api/ArticleApi.java",
+        "src/main/java/io/spring/api/CommentsApi.java"
+      ],
+      "needs_graph": true
+    },
+    {
+      "id": "real-07",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "태그 목록을 글이 많이 달린 순서로 보여주고 상위 몇 개만 가져올 수 있게 하고 싶어요.",
+      "expected_paths": [
+        "src/main/java/io/spring/api/TagsApi.java",
+        "src/main/java/io/spring/application/TagsQueryService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/TagReadService.java",
+        "src/main/resources/mapper/TagReadService.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "getTags",
+        "allTags"
+      ]
+    },
+    {
+      "id": "real-08",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "외부 클라이언트용 그래프 조회에서도 제목 단어로 글을 검색할 수 있게 해 주세요.",
+      "expected_paths": [
+        "src/main/java/io/spring/graphql/ArticleDatafetcher.java",
+        "src/main/java/io/spring/application/ArticleQueryService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/ArticleReadService.java",
+        "src/main/resources/mapper/ArticleReadService.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "getArticles",
+        "findRecentArticlesWithCursor"
+      ]
+    },
+    {
+      "id": "real-09",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "이미 쓴 글을 고칠 때 제목과 본문뿐 아니라 태그도 바꿀 수 있게 하고 싶습니다.",
+      "expected_paths": [
+        "src/main/java/io/spring/application/article/UpdateArticleParam.java",
+        "src/main/java/io/spring/application/article/ArticleCommandService.java",
+        "src/main/java/io/spring/core/article/Article.java",
+        "src/main/java/io/spring/infrastructure/repository/MyBatisArticleRepository.java",
+        "src/main/resources/mapper/ArticleMapper.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "updateArticle"
+      ]
+    },
+    {
+      "id": "real-10",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "회원가입할 때 이메일 중복 검사를 대소문자 구분 없이 하도록 바꾸고 싶어요.",
+      "expected_paths": [
+        "src/main/java/io/spring/application/user/DuplicatedEmailValidator.java",
+        "src/main/java/io/spring/infrastructure/repository/MyBatisUserRepository.java",
+        "src/main/resources/mapper/UserMapper.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "findByEmail"
+      ]
+    },
+    {
+      "id": "real-11",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "다른 사용자의 프로필을 볼 때 그 사람을 팔로우하는 사람 수도 같이 보여주고 싶습니다.",
+      "expected_paths": [
+        "src/main/java/io/spring/application/ProfileQueryService.java",
+        "src/main/java/io/spring/infrastructure/mybatis/readservice/UserRelationshipQueryService.java",
+        "src/main/resources/mapper/UserRelationshipQueryService.xml"
+      ],
+      "needs_graph": true,
+      "expected_symbols": [
+        "findByUsername"
+      ]
+    },
+    {
+      "id": "real-12",
+      "repo": "realworld",
+      "version": 2,
+      "review": "AI 초안, JS 검수 필요",
+      "request": "글을 쓸 때 제목이 비어 있으면 나오는 오류 문구를 바꾸고 싶어요.",
+      "expected_paths": [
+        "src/main/java/io/spring/application/article/NewArticleParam.java"
+      ],
+      "needs_graph": false
     }
-  ]
+  ],
+  "version_notes": "version 1: studio 16 + jpetstore 12 케이스(수정하지 않음). version 2: 공개 저장소 realworld·mall-tiny 각 12케이스를 추가했다. 새 케이스는 AI 초안이며 JS 검수가 필요하다(review 필드). 분석 제외 파일(.properties, .graphqls 등)은 정답에 넣지 않았다."
 }
