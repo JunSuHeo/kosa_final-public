@@ -1993,6 +1993,15 @@ textarea::placeholder {
   font-weight: 600;
   border-radius: 9px;
 }
+.hplan-login .login-submit:enabled {
+  color: #fff;
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.hplan-login .login-submit:enabled:hover {
+  background: #991b1b;
+  border-color: #991b1b;
+}
 .hplan-login .login-footnote {
   margin: 22px 0 0;
   text-align: center;
