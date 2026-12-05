@@ -691,6 +691,9 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
         if basis.get("implementation_evidence") and "implementation_evidence" not in candidate:
             # A snapshot from before the pack (e.g. restoring revision 0) keeps the plan's pack.
             candidate["implementation_evidence"] = basis["implementation_evidence"]
+        from .repository_ui import valid_presentation_edit
+        if not valid_presentation_edit(candidate, basis):
+            raise HTTPException(422, "원본 화면 참조와 표시 설정은 시안 재생성으로 변경해 주세요.")
         issues, diff = review(before, candidate)
         if candidate.get("planning") and not basis.get("planning"):
             raise HTTPException(422, "정책·모의 실행 정의는 초안 생성으로 준비해 주세요.")

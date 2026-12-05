@@ -8,6 +8,16 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [2026-12-04 대화 영역 간소화와 질문 제목·설명 분리](2026-12-04-chat-question-layout/README.md)
+
+- [2026-12-04 초안 생성 후 질문 평가 팝업](2026-12-04-question-feedback-modal/README.md)
+
+- [2026-12-04 산출물 상단 B안 적용](2026-12-04-workspace-header/README.md)
+
+- [2026-12-04 로컬 서버 재기동](2026-12-04-server-restart/README.md)
+
+- [2026-12-04 업무 흐름 순서도 가독성 개선](2026-12-04-flow-readability/README.md)
+
 - [2026-11-26 산출물 중심 배치와 시안 중앙 정렬](2026-11-26-workspace-layout/README.md)
 
 - [2026-11-25 관리자 업무 연결 설정의 유저 배정](2026-11-25-source-user-assignments/README.md)
@@ -23,3 +33,14 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [2026-12-03 main 최신화와 로컬 변경 통합](2026-12-03-main-sync/README.md)
 
 - [2026-12-03 정책 기반 초안·모의 테스트 PR 게시](2026-12-03-planning-pr/README.md)
+
+- [2026-12-03 Ollama 설치 및 로컬 실행](2026-12-03-ollama-startup/README.md)
+
+- [2026-12-03 저장소 업무 UI 기반 화면 시안](2026-12-03-repository-wireframes/README.md)
+
+- [2026-12-04 연결 업무 화면 시안 재현](2026-12-04-source-ui-fidelity/README.md)
+- [2026-12-04 로컬 작업 보존 main 갱신](2026-12-04-main-pull-preserve/README.md)
+
+- [2026-12-04 초안 생성 실패 복구](2026-12-04-draft-generation-recovery/README.md)
+
+- [2026-12-04 연결 소스 UI와 작업 화면 개선 PR](2026-12-04-studio-ui-pr/README.md)

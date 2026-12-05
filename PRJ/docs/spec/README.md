@@ -194,3 +194,15 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 ## 정책·모의 실행 확장
 
 Snapshot.planning은 선택 필드이며 과거 revision은 그대로 읽는다. 정책·추적 관계·BDD·제한된 JSON 모의 동작을 포함한다. 중요한 질문은 기존 answers API에 question_round를 전달하며, 가정 진행을 허용하지 않는다. [상세 계약](../planning-simulation.md), [합성 예시](../../frontend/tests/simulation-fixture.json).
+
+## 저장소 업무 UI 배치 확장
+
+Screen.layout의 workspace/master_detail, Block.region의 detail, 선택적 column_widths(기본 [], 지정 시 열 수 일치·40~800px), 최대 40열을 지원한다. 이전 JSON은 그대로 읽는다. 생성 힌트는 고정 분석본에서 기존 job.partial에 저장하며 새 공개 API나 DB 테이블은 없다. [구성·호환·검증](../repository-ui-wireframes.md).
+
+### 질문 제목과 설명
+
+질문 객체는 `key`, `title`, `options`와 선택적 `description`(문자열 또는 null)을 갖는다. `title`은 짧은 업무 주제, `description`은 배경·확인 이유다. 정책 확인 질문은 conflict의 title/reason을 각각 전달한다. 새 질문은 카드에서 제목과 설명을 별도 문단으로 표시한다. 설명이 누락·null·빈 문자열인 기존 질문은 원문을 임의 분리하거나 저장 데이터를 변경하지 않고 보통 굵기로 표시한다. 질문 ID·key·답변 제출 계약은 유지하며 대화 기록에는 설명도 포함한다.
+
+### 원본 UI 표시 설정
+
+Screen의 source_screen_id/presentation, Block의 source_element_id/presentation은 선택적 nullable 필드다. presentation은 서버가 고정 분석본에서 검증한 표시값으로 채운다. 화면은 셸·탭·가로/세로 배치·조회조건 열 수와 SourceStyle을, 요소는 text/number/date/select/checkbox/textarea·40~800px 폭·primary/secondary/danger 강조·정적 옵션을 지원한다. 색상은 #RRGGBB, 글꼴은 기존 계열 열거값, 크기는 snapshot.schema.json의 제한을 따른다. 직접 편집은 해당 참조·표시값을 변경하지 못한다(422). 공유 snapshot은 원본 참조를 제거하고 표시 설정을 제공한다. JSON export는 표시값을 포함한다. 기존 JSON·revision은 변환하지 않는다. [추출·우선순위·호환성](../repository-ui-wireframes.md#원본-구성스타일-반영-v2).

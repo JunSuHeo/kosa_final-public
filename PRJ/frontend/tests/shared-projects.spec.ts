@@ -256,6 +256,9 @@ test("업무 흐름은 버전 전환과 재조회의 첫 렌더부터 표시 중
   const shows = async (name: string) => {
     await expect(nodes.filter({ hasText: name })).toHaveCount(total);
     await expect(nodes).toHaveCount(total);
+    // Readable initial scale can show part of a large graph; whole view is explicit.
+    await expect.poll(() => reader.locator(".react-flow__viewport").evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)).toBeGreaterThanOrEqual(0.75);
+    await reader.getByRole("button", { name: "흐름도 전체 보기", exact: true }).click();
     for (const node of await nodes.all()) await expect(node, `${name} 화면 맞춤`).toBeInViewport();
   };
   // Records every DOM commit, and marks the canvas to detect one reused for another artifact.

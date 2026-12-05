@@ -57,6 +57,10 @@ def masked_title(project: dict, title: str | None) -> str:
 
 def public_snapshot(snapshot: dict, project: dict) -> dict:
     result = DraftSnapshot.model_validate({k: snapshot[k] for k in DraftSnapshot.model_fields}).model_dump()
+    for screen in result["screens"]:
+        screen.pop("source_screen_id", None)
+        for block in screen["blocks"]:
+            block.pop("source_element_id", None)
     result["prd"]["title"] = masked_title(project, result["prd"]["title"])
     profile = snapshot.get("design_profile")
     result["design_profile"] = {**DesignProfile.model_validate(profile).model_dump(), "evidence": []} if profile else None

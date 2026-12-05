@@ -263,6 +263,8 @@ test("업무 배정으로 같은 업무의 기획을 분리하고 배정 해제 
     if (id === "user1") {
       await user.locator(".draft-action").click();
       await expect(user.locator(".review-chat-card")).toBeVisible();
+      await user.getByRole("dialog", { name: "기획 질문 평가" })
+        .getByRole("button", { name: "건너뛰기", exact: true }).click();
       await user.locator(".review-chat-card").click();
       const ack = user.getByRole("checkbox", {
         name: "위 확인 사항과 가정을 살펴봤어요",

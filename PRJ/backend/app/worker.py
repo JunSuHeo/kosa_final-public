@@ -1,4 +1,5 @@
 import copy
+import json
 import logging
 import time
 import uuid
@@ -13,6 +14,7 @@ from .review import review
 from . import planning_pipeline as pipeline
 from .planning import digest
 from .repositories import process_analysis
+from .repository_ui import bind_repository_ui, extract_repository_ui
 
 log = logging.getLogger(__name__)
 STAGES = ["prd", "features", "flow", "wireframes", "implementation", "validation"]
@@ -129,6 +131,23 @@ def _process(job_id):
             {k: v for k, v in revision.items() if k not in {"source_context", "design_profile"}}, pack)
         # Base evidence only: the consent covers the implementation pack for the implementation stage alone.
         context["source_context"] = basis
+    if basis and job["kind"] in {"generate", "revise", "repair"}:
+        if "repository_ui" not in partial:
+            with connect() as c:
+                code = c.execute("SELECT analysis FROM studio_code_snapshots WHERE id=%s AND status='ready'",
+                                 (job["code_snapshot_id"],)).fetchone()
+            if not code:
+                raise RuntimeError("기준 화면 분석본을 확인할 수 없습니다.")
+            target = next((screen for screen in revision.get("screens", [])
+                           if screen["id"] == context["target_id"] or any(block["id"] == context["target_id"] for block in screen["blocks"])), None)
+            ui_request = " ".join([project["idea"], job["request"],
+                                   json.dumps(context["conversation_brief"], ensure_ascii=False),
+                                   json.dumps(context["answers"], ensure_ascii=False),
+                                   (target.get("source_screen_id") or target["title"]) if target else ""])
+            partial["repository_ui"] = extract_repository_ui(code["analysis"], ui_request)
+            if not persist(job_id, partial=partial):
+                return
+        context["repository_ui"] = partial["repository_ui"]
     enhanced = partial.get("pipeline_version") == "planning.v1"
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
@@ -153,7 +172,10 @@ def _process(job_id):
             # Preserve the question and choices in history for the next dialogue turn.
             content = result["reply"]
             for question in result.get("questions", []):
-                content += "\n\n" + question["title"] + "\n" + " / ".join(question["options"])
+                content += "\n\n" + question["title"]
+                if question.get("description"):
+                    content += "\n" + question["description"]
+                content += "\n" + " / ".join(question["options"])
             c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (p["id"], content))
         return
     if job["stage"] == "questions":
@@ -236,6 +258,7 @@ def _process(job_id):
         candidate["source_context"] = basis
         if pack:
             candidate["implementation_evidence"] = pack
+        candidate = bind_repository_ui(candidate, context.get("repository_ui", {}), revision)
     if revision.get("design_profile"):
         candidate["design_profile"] = revision["design_profile"]
     if enhanced:
@@ -260,6 +283,7 @@ def _process(job_id):
             repaired["source_context"] = basis
             if pack:
                 repaired["implementation_evidence"] = pack
+            repaired = bind_repository_ui(repaired, context.get("repository_ui", {}), revision)
         if revision.get("design_profile"):
             repaired["design_profile"] = revision["design_profile"]
         if all(not original or updated for original, updated in zip(

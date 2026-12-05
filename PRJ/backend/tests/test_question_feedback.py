@@ -24,6 +24,13 @@ def feedback_url(project_id, proposal_id):
 
 def test_first_draft_feedback_records_prompts_cards_and_reasons(client, repos, tmp_path, monkeypatch):
     monkeypatch.setattr(settings(), "question_feedback_dir", tmp_path)
+    generate = worker.generate
+    def with_description(stage, context, job):
+        result, usage = generate(stage, context, job)
+        for question in result.get("questions", []):
+            question["description"] = "업무 처리 순서를 확인하기 위한 설명입니다."
+        return result, usage
+    monkeypatch.setattr(worker, "generate", with_description)
     project_id, _, _, project_input = setup_business(client, repos)
     worker.process(bundle(client, project_id)["job"]["id"])
     reply = "발주 담당자는 반려된 요청을 수정할 수 있어요."
@@ -49,6 +56,7 @@ def test_first_draft_feedback_records_prompts_cards_and_reasons(client, repos, t
     assert inappropriate.count(reply) == 1
     assert project_input["idea"] in inappropriate
     assert question["title"] in inappropriate and question["options"][0] in inappropriate
+    assert question["description"] in inappropriate
     assert "AI 추가 질문: 있음 (2개)" in inappropriate
     assert "이미 답한 내용을 다시 물었어요" in inappropriate
     assert "    ## 부적합 사례\n    선택지가 모호했어요." in inappropriate

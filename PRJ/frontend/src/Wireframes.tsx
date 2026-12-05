@@ -1,4 +1,5 @@
 import SimulationView from "./SimulationView";
+import { BusinessFrame, blockRegion, designStyle, isBusinessScreen } from "./ScreenLayout";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import {
@@ -60,32 +61,7 @@ export function WirePage({
       onNavigate?.(block.target_screen_id);
     else onSelect?.(block.id);
   };
-  const style = designProfile
-    ? ({
-        "--wire-primary": designProfile.primary,
-        "--wire-bg": designProfile.background,
-        "--wire-surface": designProfile.surface,
-        "--wire-text": designProfile.text,
-        "--wire-gap": `${designProfile.spacing}px`,
-        "--wire-radius": `${designProfile.radius}px`,
-        fontFamily: {
-          system: "system-ui, sans-serif",
-          sans: "Arial, sans-serif",
-          serif: "Georgia, serif",
-          mono: "monospace",
-        }[designProfile.font],
-      } as CSSProperties)
-    : undefined;
-  const region = (block: Block) =>
-    block.region && block.region !== "content"
-      ? block.region
-      : block.type === "navigation"
-        ? "navigation"
-        : block.type === "heading"
-          ? "header"
-          : block.type === "button"
-            ? "actions"
-            : "content";
+  const style = designStyle(designProfile, screen);
   const render = (block: Block) => (
     <div
       key={block.id}
@@ -132,12 +108,15 @@ export function WirePage({
       ) : block.type === "input" ? (
         <>
           <label>{block.label}</label>
-          <div className="fake-input">{block.content || "입력해 주세요"}</div>
+          {block.presentation?.control === "select" ? <select className="source-control" aria-label={block.label} disabled><option>{block.content || "선택해 주세요"}</option>{block.presentation.options.map((v, i) => <option key={i}>{v}</option>)}</select>
+            : block.presentation?.control === "textarea" ? <textarea className="source-control" aria-label={block.label} value={block.content} disabled />
+              : block.presentation?.control ? <input className="source-control" aria-label={block.label} type={block.presentation.control} placeholder={block.content || "입력해 주세요"} disabled />
+                : <div className="fake-input">{block.content || "입력해 주세요"}</div>}
         </>
       ) : block.type === "button" ? (
         <div className="wire-button-surface">
           {block.label}
-          <ArrowUpRight size={15} />
+          {!screen.presentation && <ArrowUpRight size={15} />}
         </div>
       ) : block.type === "table" ? (
         <>
@@ -147,7 +126,7 @@ export function WirePage({
               <thead>
                 <tr>
                   {block.columns?.map((column, i) => (
-                    <th key={i}>{column}</th>
+                    <th key={i} style={block.column_widths?.[i] ? { minWidth: block.column_widths[i], width: block.column_widths[i] } : undefined}>{column}</th>
                   ))}
                 </tr>
               </thead>
@@ -193,7 +172,7 @@ export function WirePage({
   return (
     <div
       style={style}
-      className={`wire-page ${screen.device} layout-${screen.layout || "form"} shell-${designProfile?.shell || "plain"}`}
+      className={`wire-page ${isBusinessScreen(screen) ? "business-wire" : ""} ${screen.device} layout-${screen.layout || "form"} shell-${designProfile?.shell || "plain"}`}
     >
       <div className="wire-browser">
         <i />
@@ -201,11 +180,11 @@ export function WirePage({
         <i />
         <span>업무 화면 · {screen.title}</span>
       </div>
-      <div className="wire-page-body">
-        {["navigation", "header", "filters", "content", "actions"].map(
+      {isBusinessScreen(screen) ? <BusinessFrame screen={screen} renderBlock={render} /> : <div className="wire-page-body">
+        {["navigation", "header", "filters", "content", "detail", "actions"].map(
           (area) => {
             const blocks = screen.blocks.filter(
-              (block) => region(block) === area,
+              (block) => blockRegion(block) === area,
             );
             return blocks.length ? (
               <div className={`wire-region wire-region-${area}`} key={area}>
@@ -214,7 +193,7 @@ export function WirePage({
             ) : null;
           },
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -412,7 +391,13 @@ export default function Wireframes({
       const b = s.screens
         .find((w) => w.id === selected)
         ?.blocks.find((b) => b.id === blockId);
-      if (b) Object.assign(b, patch);
+      if (b) {
+        if (patch.type && patch.type !== b.type) {
+          b.source_element_id = null;
+          b.presentation = null;
+        }
+        Object.assign(b, patch);
+      }
     });
   const addBlock = () => {
     if (!screen) return;
@@ -656,6 +641,7 @@ export default function Wireframes({
                   <ChevronLeft size={17} />
                 </button>
                 <span>{screen.title}</span>
+                {screen.presentation && <small className="source-ui-basis">{screen.presentation.coverage === "matched_source" ? "기존 화면 구성 참고" : "공통 화면 구성 참고"}</small>}
                 <button
                   className="icon-button"
                   aria-label="다음 화면"
@@ -702,8 +688,8 @@ export default function Wireframes({
                         editBlock({
                           type: e.target.value as BlockType,
                           ...(e.target.value === "table"
-                            ? { columns: ["항목", "내용"], rows: [] }
-                            : { columns: [], rows: [] }),
+                            ? { columns: ["항목", "내용"], column_widths: [], rows: [] }
+                            : { columns: [], column_widths: [], rows: [] }),
                         })
                       }
                     >
@@ -749,6 +735,17 @@ export default function Wireframes({
                       ))}
                     </select>
                   </label>
+                  <label className="property-label">
+                    화면 영역
+                    <select disabled={!editing} value={blockRegion(block)} onChange={(e) => editBlock({ region: e.target.value as Block["region"] })}>
+                      <option value="header">화면 제목</option>
+                      <option value="navigation">업무 메뉴</option>
+                      <option value="filters">조회 조건</option>
+                      <option value="actions">업무 버튼</option>
+                      <option value="content">본문</option>
+                      <option value="detail">상세 영역</option>
+                    </select>
+                  </label>
                   {block.type === "table" && (
                     <>
                       <label className="property-label">
@@ -763,6 +760,7 @@ export default function Wireframes({
                               .map((v) => v.trim());
                             editBlock({
                               columns,
+                              column_widths: columns.map((_, i) => block.column_widths?.[i] || 120),
                               rows: (block.rows || []).map((row) =>
                                 columns.map((_, i) => row[i] || ""),
                               ),
@@ -792,6 +790,7 @@ export default function Wireframes({
                           }
                         />
                       </label>
+
                     </>
                   )}
                   {editing && (
@@ -864,6 +863,19 @@ export default function Wireframes({
                         >
                           <option value="desktop">데스크톱 웹</option>
                           <option value="mobile">모바일</option>
+                        </select>
+                      </label>
+                      <label className="property-label">
+                        화면 배치
+                        <select disabled={!editing} value={screen.layout || "form"} onChange={(e) => update((s) => {
+                          s.screens.find((w) => w.id === screen.id)!.layout = e.target.value as Screen["layout"];
+                        })}>
+                          <option value="form">입력형</option>
+                          <option value="list">목록형</option>
+                          <option value="detail">상세형</option>
+                          <option value="dashboard">대시보드</option>
+                          <option value="workspace">업무 화면</option>
+                          <option value="master_detail">업무 본문·상세 분할</option>
                         </select>
                       </label>
                     </>

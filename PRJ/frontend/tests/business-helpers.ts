@@ -96,7 +96,7 @@ export async function begin(page: Page) {
   await expect(page.locator(".draft-action")).toBeEnabled();
   return new URL(page.url()).searchParams.get("project")!;
 }
-export async function draft(page: Page) {
+export async function draft(page: Page, { keepFeedbackOpen = false } = {}) {
   const id = new URL(page.url()).searchParams.get("project")!;
   const previous = (await readBundle(page, id)).proposal?.id;
   await page.locator(".draft-action").click();
@@ -119,6 +119,10 @@ export async function draft(page: Page) {
     current.proposal.id,
     { timeout: 20000 },
   );
+  if (!keepFeedbackOpen && current.question_feedback) {
+    await page.getByRole("dialog", { name: "기획 질문 평가" })
+      .getByRole("button", { name: "건너뛰기", exact: true }).click();
+  }
 }
 export async function confirm(page: Page) {
   await page.locator(".review-chat-card").click();

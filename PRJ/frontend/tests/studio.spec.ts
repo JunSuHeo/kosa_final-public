@@ -17,6 +17,41 @@ test.beforeEach(async ({ request }) => {
   expect(health.ai_mode).toBe("mock");
 });
 
+test("업무 흐름 직접 편집은 저장 좌표를 유지하고 드래그를 새 수정안에만 저장한다", async ({ page }) => {
+  const id = await begin(page);
+  await draft(page);
+  await confirm(page);
+  const original = await readBundle(page, id);
+  await page.getByRole("tab", { name: "업무 흐름", exact: true }).click();
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
+  const positions = () => page.locator(".react-flow__node").evaluateAll(nodes => nodes.map(node => {
+    const matrix = new DOMMatrix(getComputedStyle(node).transform);
+    return { id: node.getAttribute("data-id"), x: matrix.m41, y: matrix.m42 };
+  }));
+  const expected = original.revision.snapshot.flow.nodes.map((node: { id: string; x: number; y: number }) => ({ id: node.id, x: node.x, y: node.y }));
+  await expect.poll(positions).toEqual(expected);
+  await page.getByRole("button", { name: "흐름도 100% 보기", exact: true }).click();
+  const viewport = await page.locator(".react-flow__viewport").getAttribute("style");
+  const node = page.locator(".react-flow__node").first();
+  const box = (await node.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2 + 50, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await positions())[0].x).toBeGreaterThan(expected[0].x + 40);
+  const moved = await positions();
+  expect(moved[0].y).toBeGreaterThan(expected[0].y + 25);
+  expect(moved.slice(1)).toEqual(expected.slice(1));
+  expect(await page.locator(".react-flow__viewport").getAttribute("style")).toBe(viewport);
+  expect((await readBundle(page, id)).revision.snapshot.flow).toEqual(original.revision.snapshot.flow);
+  await page.getByRole("button", { name: "수정 내용 확인", exact: true }).click();
+  await expect.poll(async () => (await readBundle(page, id)).proposal?.candidate.flow.nodes[0].x).toBe(moved[0].x);
+  const after = await readBundle(page, id);
+  expect(after.proposal.candidate.flow.nodes[0].y).toBe(moved[0].y);
+  expect(after.project.current_version).toBe(1);
+  expect(after.revision.snapshot).toEqual(original.revision.snapshot);
+});
+
 test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본·편집·복원을 이어간다", async ({
   page,
 }) => {
@@ -63,6 +98,7 @@ test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본�
   await page
     .getByRole("button", { name: "현업 확인본 저장", exact: true })
     .click();
+  await expect.poll(async () => (await readBundle(page, id)).project.current_version).toBe(2);
   await page.reload();
   await expect(
     page.locator(".prd-field").filter({ hasText: "제품 목표" }),

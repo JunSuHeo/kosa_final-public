@@ -9,7 +9,7 @@ from app.config import settings
 from app.db import connect
 from app.generation import ModelError
 from app.repositories import process_analysis
-from app.schema import Block, DesignProfile
+from app.schema import Block, DesignProfile, Question
 from app.worker import process
 from test_source_planning import repos, register, queue, source_body, git
 from test_studio import bundle, approve
@@ -72,7 +72,15 @@ def test_publication_scope_design_idempotency_and_owner(client, repos):
         c.execute("UPDATE studio_source_publications SET design_profile='{}' WHERE id=%s", (publication["id"],))
 
 
-def test_discussion_explicit_generation_and_draft_targeted_revision(client, repos):
+@pytest.mark.parametrize("description", [None, "승인 권한을 확인해야 다음 처리 순서를 정할 수 있어요."])
+def test_discussion_explicit_generation_and_draft_targeted_revision(client, repos, monkeypatch, description):
+    original = worker.generate
+    def generate_with_description(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "discuss" and result.get("questions") and description:
+            result["questions"][0]["description"] = description
+        return result, usage
+    monkeypatch.setattr(worker, "generate", generate_with_description)
     pid, _, _, _ = setup_business(client, repos)
     initial = bundle(client, pid)
     assert initial["job"]["kind"] == "discuss" and initial["job"]["prompt_version"] == "business.v2"
@@ -83,6 +91,9 @@ def test_discussion_explicit_generation_and_draft_targeted_revision(client, repo
     question = result["job"]["partial"]["discussion"]["questions"][0]
     assert len(question["options"]) >= 2
     assert question["title"] in result["messages"][-1]["content"]
+    if description:
+        assert question["description"] == description
+        assert question["title"] + "\n" + description in result["messages"][-1]["content"]
     restored = bundle(client, pid)
     assert restored["job"]["partial"]["discussion"]["questions"] == [question]
     result = job(client, pid, "generate")
@@ -261,3 +272,12 @@ def test_bundle_is_consistent_when_worker_finishes_between_reads(client, repos, 
     assert after["job"]["status"] == "waiting_review"
     assert after["proposal"] is not None
     assert len(after["messages"]) == len(during["messages"]) + 1
+
+
+@pytest.mark.parametrize("extra", [{}, {"description": None}, {"description": ""}, {"description": "분류 기준을 확인해야 조회 결과를 정할 수 있습니다."}])
+def test_question_description_compatible(extra):
+    payload = {"key": "classification", "title": "사용품목·미사용품목 분류 기준", "options": ["상태 기준", "사용 이력 기준"], **extra}
+    question = Question.model_validate(payload)
+    assert question.title == payload["title"]
+    assert question.description == extra.get("description")
+    assert question.options == payload["options"]

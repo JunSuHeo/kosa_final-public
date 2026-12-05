@@ -1,0 +1,195 @@
+{
+  "provider": "openai",
+  "model": "gpt-6-luna",
+  "usage": {
+    "stage": "wireframes",
+    "provider": "openai",
+    "model": "gpt-6-luna",
+    "prompt_version": "business.v3",
+    "response_id": "resp_0d2288f6a09de060016b127bde546887d0914e1ab6c2385a80",
+    "tokens": {
+      "input_tokens": 5525,
+      "input_tokens_details": {
+        "cache_write_tokens": 5522,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 5522
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 898,
+      "output_tokens_details": {
+        "reasoning_tokens": 194
+      },
+      "total_tokens": 6423
+    },
+    "elapsed_seconds": 5.866
+  },
+  "screens": 1,
+  "mapped_screens": 1,
+  "mapped_elements": 5,
+  "source_primary": "#0c7a6b",
+  "wireframes": {
+    "screens": [
+      {
+        "id": "screen-ord0001",
+        "node_id": "node-order",
+        "title": "상품 발주 (ORD0001)",
+        "device": "desktop",
+        "blocks": [
+          {
+            "id": "block-ord0001-title",
+            "type": "heading",
+            "label": "상품 발주",
+            "content": "상품 발주 (ORD0001)",
+            "target_screen_id": null,
+            "region": "header",
+            "columns": [],
+            "column_widths": [],
+            "rows": [],
+            "source_element_id": null,
+            "presentation": null
+          },
+          {
+            "id": "block-ord0001-quantity",
+            "type": "input",
+            "label": "수량",
+            "content": "발주 수량 (1~10)",
+            "target_screen_id": null,
+            "region": "filters",
+            "columns": [],
+            "column_widths": [],
+            "rows": [],
+            "source_element_id": "NumberInput:3:93",
+            "presentation": {
+              "control": "number",
+              "width": 180,
+              "options": []
+            }
+          },
+          {
+            "id": "block-ord0001-register",
+            "type": "button",
+            "label": "발주 등록",
+            "content": "발주 등록",
+            "target_screen_id": null,
+            "region": "actions",
+            "columns": [],
+            "column_widths": [],
+            "rows": [],
+            "source_element_id": "Button:4:13",
+            "presentation": {
+              "emphasis": "secondary",
+              "options": []
+            }
+          },
+          {
+            "id": "block-ord0001-approve",
+            "type": "button",
+            "label": "발주 승인",
+            "content": "발주 승인",
+            "target_screen_id": null,
+            "region": "actions",
+            "columns": [],
+            "column_widths": [],
+            "rows": [],
+            "source_element_id": "Button:4:61",
+            "presentation": {
+              "emphasis": "primary",
+              "options": []
+            }
+          },
+          {
+            "id": "block-ord0001-goods",
+            "type": "table",
+            "label": "상품 목록",
+            "content": "상품 목록",
+            "target_screen_id": null,
+            "region": "content",
+            "columns": [
+              "상품",
+              "상태",
+              "수량"
+            ],
+            "column_widths": [
+              180,
+              100,
+              100
+            ],
+            "rows": [
+              [
+                "아침햇살 쌀 5kg",
+                "정상",
+                "4"
+              ],
+              [
+                "초록담 올리브유",
+                "정상",
+                "2"
+              ],
+              [
+                "단종 예시 상품",
+                "단종",
+                "1"
+              ]
+            ],
+            "source_element_id": "DataGrid:5:24",
+            "presentation": null
+          },
+          {
+            "id": "block-ord0001-orders",
+            "type": "table",
+            "label": "발주 목록",
+            "content": "발주 목록",
+            "target_screen_id": null,
+            "region": "content",
+            "columns": [
+              "상품",
+              "수량",
+              "처리 상태"
+            ],
+            "column_widths": [
+              180,
+              100,
+              120
+            ],
+            "rows": [
+              [
+                "아침햇살 쌀 5kg",
+                "4",
+                "등록"
+              ],
+              [
+                "초록담 올리브유",
+                "2",
+                "승인"
+              ]
+            ],
+            "source_element_id": "DataGrid:5:58",
+            "presentation": null
+          }
+        ],
+        "layout": "master_detail",
+        "source_screen_id": "ORD0001",
+        "presentation": {
+          "coverage": "matched_source",
+          "shell": "sidebar",
+          "tabs": true,
+          "panels": "horizontal",
+          "style": {
+            "primary": "#0c7a6b",
+            "background": "#ffffff",
+            "surface": "#eef4f2",
+            "text": "#172033",
+            "spacing": 8,
+            "sidebar_width": 260,
+            "header_height": 48,
+            "tab_height": 38
+          }
+        }
+      }
+    ]
+  },
+  "structural_issues": [],
+  "scope": "wireframe stage only; planning experience/enrichment not invoked"
+}

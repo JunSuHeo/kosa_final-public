@@ -53,7 +53,7 @@ def wait(job, partial, usage, conflicts):
     if len({c["key"] for c in conflicts}) != len(conflicts):
         raise RuntimeError("충돌 질문 key가 중복되었습니다.")
     round_id = str(uuid.uuid4())
-    questions = [{"key": round_id + ":" + c["key"], "title": c["title"] + "\n" + c["reason"], "options": c["options"]} for c in conflicts]
+    questions = [{"key": round_id + ":" + c["key"], "title": c["title"], "description": c["reason"], "options": c["options"]} for c in conflicts]
     partial["question_round"] = round_id
     partial["critical_questions"] = True
     partial["conflicts"] = conflicts
@@ -64,7 +64,7 @@ def wait(job, partial, usage, conflicts):
             return
         c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage='policy_check',questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
                   (Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))
-        text = "초안 생성 전에 중요한 정책을 확인해 주세요.\n" + "\n\n".join(q["title"] + "\n" + " / ".join(q["options"]) for q in questions)
+        text = "초안 생성 전에 중요한 정책을 확인해 주세요.\n" + "\n\n".join(q["title"] + "\n" + q["description"] + "\n" + " / ".join(q["options"]) for q in questions)
         c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (job["project_id"], text))
 
 

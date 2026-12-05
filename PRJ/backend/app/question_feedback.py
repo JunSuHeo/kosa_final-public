@@ -150,7 +150,10 @@ def write_feedback(path: Path, document, proposal_id, feedback, prompts, questio
     if questions:
         parts.append("**AI 질문과 선택지**")
         for question in questions:
-            parts.append(indent("\n".join([question["title"], *question["options"]]), "    "))
+            lines = [question["title"]]
+            if question.get("description"):
+                lines.append(question["description"])
+            parts.append(indent("\n".join([*lines, *question["options"]]), "    "))
     entry = "\n\n".join(parts) + "\n"
 
     suitable, separator, unsuitable = document.partition(INAPPROPRIATE_HEADING)

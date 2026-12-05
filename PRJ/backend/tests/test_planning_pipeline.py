@@ -82,7 +82,11 @@ def test_critical_conflicts_wait_answer_round_and_idempotence(client, repos, mon
     j = result["job"]
     assert j["status"] == "awaiting_answers" and result["proposal"] is None
     url = f"/api/projects/{pid}/jobs/{j['id']}/answers"
-    q = j["questions"][0]["key"]
+    question = j["questions"][0]
+    assert question["title"] == "수량 제한을 선택해 주세요"
+    assert question["description"] == "동일 조건의 제한 수량이 다릅니다."
+    assert question["title"] + "\n" + question["description"] in result["messages"][-1]["content"]
+    q = question["key"]
     body = {"base_version": 0, "question_round": j["partial"]["question_round"], "answers": {q: ""}}
     assert client.post(url, json={**body, "question_round": "old"}).status_code == 409
     assert client.post(url, json=body).json()["status"] == "awaiting_answers"

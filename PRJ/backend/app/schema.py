@@ -69,6 +69,50 @@ class Flow(StrictModel):
     edges: list[Edge] = Field(max_length=160)
 
 
+class SourceStyle(StrictModel):
+    primary: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    background: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    surface: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    text: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    border: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    sidebar_background: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    sidebar_text: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    header_background: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    header_text: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    table_header_background: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    font: Literal["system", "sans", "serif", "mono"] | None = None
+    spacing: int | None = Field(default=None, ge=0, le=32)
+    radius: int | None = Field(default=None, ge=0, le=24)
+    font_size: int | None = Field(default=None, ge=10, le=24)
+    control_height: int | None = Field(default=None, ge=20, le=64)
+    row_height: int | None = Field(default=None, ge=20, le=64)
+    sidebar_width: int | None = Field(default=None, ge=80, le=360)
+    header_height: int | None = Field(default=None, ge=24, le=100)
+    tab_height: int | None = Field(default=None, ge=24, le=64)
+
+
+class ScreenPresentation(StrictModel):
+    coverage: Literal["matched_source", "common_layout_only"]
+    shell: Literal["header", "sidebar", "plain"] | None = None
+    tabs: bool | None = None
+    panels: Literal["horizontal", "vertical"] | None = None
+    filter_columns: int | None = Field(default=None, ge=1, le=6)
+    style: SourceStyle = Field(default_factory=SourceStyle)
+
+
+class BlockPresentation(StrictModel):
+    control: Literal["text", "number", "date", "select", "checkbox", "textarea"] | None = None
+    width: int | None = Field(default=None, ge=40, le=800)
+    emphasis: Literal["primary", "secondary", "danger"] | None = None
+    options: list[str] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def option_lengths(self):
+        if any(len(option) > 120 for option in self.options):
+            raise ValueError("선택 항목이 너무 깁니다.")
+        return self
+
+
 class Block(StrictModel):
     id: str = Field(min_length=1, max_length=80)
     type: Literal[
@@ -77,12 +121,17 @@ class Block(StrictModel):
     label: str = Field(max_length=500)
     content: str = Field(max_length=3000)
     target_screen_id: str | None
-    region: Literal["content", "header", "navigation", "filters", "actions"] = "content"
-    columns: list[str] = Field(default_factory=list, max_length=12)
+    region: Literal["content", "header", "navigation", "filters", "actions", "detail"] = "content"
+    columns: list[str] = Field(default_factory=list, max_length=40)
+    column_widths: list[int] = Field(default_factory=list, max_length=40)
     rows: list[list[str]] = Field(default_factory=list, max_length=30)
+    source_element_id: str | None = Field(default=None, min_length=1, max_length=160)
+    presentation: BlockPresentation | None = None
 
     @model_validator(mode="after")
     def table_shape(self):
+        if self.column_widths and (len(self.column_widths) != len(self.columns) or any(w < 40 or w > 800 for w in self.column_widths)):
+            raise ValueError("표 열 너비는 열 수와 일치하는 40~800px 값이어야 합니다.")
         if self.type == "table" and (not self.columns or any(len(row) != len(self.columns) for row in self.rows)):
             raise ValueError("표에는 열 제목과 열 수가 일치하는 행이 필요합니다.")
         if any(len(cell) > 500 for row in self.rows for cell in row) or any(len(c) > 120 for c in self.columns):
@@ -96,7 +145,9 @@ class Screen(StrictModel):
     title: str = Field(min_length=1, max_length=160)
     device: Literal["mobile", "desktop"]
     blocks: list[Block] = Field(max_length=24)
-    layout: Literal["form", "list", "detail", "dashboard"] = "form"
+    layout: Literal["form", "list", "detail", "dashboard", "workspace", "master_detail"] = "form"
+    source_screen_id: str | None = Field(default=None, min_length=1, max_length=160)
+    presentation: ScreenPresentation | None = None
 
 
 class DesignProfile(StrictModel):
@@ -216,6 +267,7 @@ class Snapshot(DraftSnapshot):
 class Question(StrictModel):
     key: str
     title: str
+    description: str | None = None
     options: list[str] = Field(min_length=2, max_length=5)
 
 
