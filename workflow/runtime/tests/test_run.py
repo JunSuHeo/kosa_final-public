@@ -123,7 +123,9 @@ class EngineTests(unittest.TestCase):
     def test_prompt_contains_configuration_design_instructions_and_structure(self):
         self.execute(task="Requested change")
         for text in ("Requested change", "sample/src/main.py", "Confirmed contract", "focused changes",
-                     "automation_requirements", "automation_architecture", "allowed_paths", "spec-first"):
+                     "automation_requirements", "automation_architecture", "allowed_paths", "spec-first",
+                     "documentation and code comments in Korean", "regardless of the language used by the task",
+                     "Preserve code identifiers, file paths"):
             self.assertIn(text, self.fake.prompt)
 
     def test_invalid_configuration_blocks_codex_and_is_saved(self):

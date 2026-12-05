@@ -152,6 +152,8 @@ class PublishTests(unittest.TestCase):
         self.assertFalse(result["attempted"])
         isolated = git_tools.Git(self.result_path.parent / "publication/git")
         self.assertEqual(isolated.text("diff", "--name-only", self.head, result["commit_sha"]), "sample/src/main.py")
+        self.assertEqual(isolated.text("log", "-1", "--format=%s", result["commit_sha"]),
+                         "자동화 실행 결과 반영 " + self.report["run_id"])
         self.assertEqual(self.git.text("rev-parse", "HEAD"), self.head)
         self.assertEqual(self.git.run("status", "--porcelain"), original_status)
         self.assertEqual(json.loads((self.result_path.parent / "publish.json").read_text()), result)
@@ -181,9 +183,9 @@ class PublishTests(unittest.TestCase):
                 self.assertTrue(result["draft"])
                 self.assertEqual(self.result_path.read_bytes(), original)
                 body = (self.result_path.parent / "publication/pr-body.md").read_text()
-                self.assertIn("independent tests did not pass", body)
+                self.assertIn("독립 테스트를 통과하지 못했습니다", body)
                 self.assertIn("unit/unit: " + status, body)
-                self.assertIn("Final validation: failed", body)
+                self.assertIn("최종 검증: failed", body)
 
     def test_failure_draft_rejects_missing_tests_and_non_test_validation_errors(self):
         self.config["pr_policy"]["allow_draft_on_failure"] = True
@@ -222,8 +224,8 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(result["draft"], draft)
                 self.assertEqual(self.result_path.read_bytes(), original)
                 body = (self.result_path.parent / "publication/pr-body.md").read_text()
-                self.assertIn("independent tests did not pass", body)
-                self.assertIn("Final validation: failed", body)
+                self.assertIn("독립 테스트를 통과하지 못했습니다", body)
+                self.assertIn("최종 검증: failed", body)
                 if not draft:
                     self.assertNotIn("Draft for human review", body)
 
@@ -340,14 +342,30 @@ class PublishTests(unittest.TestCase):
         branch = publish.branch_name(self.config, self.report["run_id"])
         self.assertEqual(branch, "ai/sample/" + self.report["run_id"])
         title, body = publish.pr_text(self.config, self.report, 123)
-        for text in ("Improve the sample", "sample/src/main.py", "unit/unit: passed", "e2e/e2e: passed", self.report["run_id"], "#123"):
+        for text in ("Improve the sample", "수정: sample/src/main.py", "unit/unit: passed", "e2e/e2e: passed",
+                     self.report["run_id"], "#123", "## 변경 요약", "## 사용자 요청(원문)", "## 설계문서",
+                     "## 독립 테스트", "명령:", "## 검증 근거", "## 위험 및 남은 작업"):
             self.assertIn(text, body)
-        self.assertIn("sample", title)
+        self.assertEqual(title, "[sample] 자동화 작업 반영")
         modified = copy.deepcopy(self.report)
         modified["validation"]["tests"]["e2e"][0].update(status="not_run", reason="Policy skip")
         body = publish.pr_text(self.config, modified)[1]
         self.assertIn("e2e/e2e: not_run", body)
-        self.assertIn("Policy skip", body)
+        self.assertIn("사유(원문): Policy skip", body)
+
+    def test_korean_pr_title_prefers_approved_plan_and_preserves_original_request(self):
+        for task, purpose, expected in (("Improve input validation", "입력 검증 개선", "입력 검증 개선"),
+                                        ("입력 검증 수정", None, "입력 검증 수정"),
+                                        ("Improve input validation", None, "자동화 작업 반영"),
+                                        ("Improve input validation", "Improve validation", "자동화 작업 반영")):
+            with self.subTest(task=task, purpose=purpose):
+                report = copy.deepcopy(self.report)
+                report["task"] = task
+                if purpose is not None:
+                    report["approved_issue"] = {"approved_plan": {"purpose": purpose}}
+                title, body = publish.pr_text(self.config, report)
+                self.assertEqual(title, "[sample] " + expected)
+                self.assertIn("## 사용자 요청(원문)\n" + task, body)
 
     def test_authentication_failure_has_no_push(self):
         gh = GitHub(failure="auth")

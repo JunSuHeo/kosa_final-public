@@ -25,3 +25,6 @@ SW가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [2026-12-04 공통·역할별 검토 프롬프트 분리](2026-12-04-role-review-prompts/README.md)
 - [2026-12-04 전체·선택 역할 분석 버튼 분리](2026-12-04-role-review-selection/README.md)
 - [2026-12-04 역할 검토 프롬프트·분석 범위 PR](2026-12-04-role-review-pr/README.md)
+- [2026-12-04 Workflow 발표 자료 작성](2026-12-04-workflow-presentation/README.md)
+- [2026-12-05 Workflow 코딩·PR 한국어 지침](2026-12-05-workflow-korean-output/README.md)
+- [2026-12-05 Workflow 발표 자료·한국어 지침 PR](2026-12-05-workflow-pr/README.md)
