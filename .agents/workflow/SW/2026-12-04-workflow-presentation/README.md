@@ -81,3 +81,7 @@
 - 정적 검증: 시연 예시·뺄셈 문구 삭제, macOS Runner 문구, 제공받은 TOML 원문 완전 일치, 발표 번호 1~10 연속, 상대 링크 1개 존재, 끝 공백 없음 확인. `git diff --check` 종료 코드 0.
 - 미실행: Codex·제공자 API·GitHub Actions·서비스 실행. 문서 작성만 수행했으며 실제 설정·인증·런타임 코드는 이번 수정에서 변경하지 않았다.
 - 인계: 요청한 세 가지 발표 문서 수정 완료.
+
+## PR 인계
+
+- [PR #58](https://github.com/JunSuHeo/kosa_final-public/pull/58)에 한국어 작성 지침과 함께 제출했다. 게시 결과는 [PR 작업 기록](../2026-12-05-workflow-pr/README.md)을 따른다.
