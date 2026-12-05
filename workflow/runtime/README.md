@@ -106,6 +106,8 @@ Python 본문 진입 직후 `python_imports`를 먼저 기록한 뒤 `os`·`sock
 
 ## Codex CLI 연결
 
+코딩 프롬프트는 수동 요청과 승인된 Issue 모두에서 작업 설명·완료 보고·새로 작성하거나 수정하는 문서와 코드 주석을 한국어로 작성하도록 지시한다. 작업이나 소스가 영어여도 적용하며, 코드 식별자·경로·명령·API·기계 판독 값·인용 원문과 작업 범위 밖의 기존 내용은 유지한다. 자동 커밋 설명과 PR의 안내 문구도 한국어로 생성하며 제목 규칙은 [PR 게시 안내](PUBLISHING.md)를 따른다.
+
 공식 문서를 실제 조회해 확인한 인터페이스:
 
 - [CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)

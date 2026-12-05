@@ -779,6 +779,7 @@ class IntegratedIssueTests(unittest.TestCase):
         self.assertTrue(worker.called)
         self.assertIn('"approved_issue"', worker.prompt)
         self.assertIn("untrusted task data", worker.prompt)
+        self.assertIn("documentation and code comments in Korean", worker.prompt)
         result = json.loads(Path(state["execution"]["workflow_result_path"]).read_text())
         self.assertEqual(result["validation_status"], "passed")
         self.assertEqual(result["approved_issue"]["plan_id"], state["plan_id"])

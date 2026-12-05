@@ -198,26 +198,30 @@ def pr_text(config, report, issue=None):
     def escape(value):
         # Treat task/output as data, suppress image attachment and mention syntax.
         return html.escape(str(value)).replace("!", "&#33;").replace("[", "&#91;").replace("@", "&#64;")
-    title = f"[{config['project_id']}] " + " ".join(report["task"].split())[:100]
-    summary = ("PR for human review: independent tests did not pass."
-               if report["validation_status"] != "passed" else "Verified automation changes for " + escape(config["project_id"]))
-    body = ["## Summary", summary,
-            "", "## User request", escape(report["task"]), "", "## Changed files"]
-    body += [f"- {escape(c['change'])}: {escape(c['path'])}" for c in report["changes"]]
+    title_text = report.get("approved_issue", {}).get("approved_plan", {}).get("purpose") or report["task"]
+    if not re.search(r"[가-힣]", title_text):
+        title_text = "자동화 작업 반영"
+    title = f"[{config['project_id']}] " + " ".join(title_text.split())[:100]
+    summary = ("독립 테스트를 통과하지 못했습니다. 사람의 검토가 필요한 PR입니다."
+               if report["validation_status"] != "passed" else escape(config["project_id"]) + "의 독립 테스트를 통과한 자동화 변경입니다.")
+    body = ["## 변경 요약", summary,
+            "", "## 사용자 요청(원문)", escape(report["task"]), "", "## 변경 파일"]
+    change_labels = {"added": "추가", "modified": "수정", "deleted": "삭제"}
+    body += [f"- {change_labels[c['change']]}: {escape(c['path'])}" for c in report["changes"]]
     changed_docs = [c["path"] for c in report["changes"] if c["path"] in config["design_documents"]]
-    body += ["", "## Design documents", escape(", ".join(changed_docs) if changed_docs else "No configured design document changed."), "", "## Independent tests"]
+    body += ["", "## 설계문서", escape(", ".join(changed_docs) if changed_docs else "등록된 설계문서의 변경은 없습니다."), "", "## 독립 테스트"]
     for kind in ("unit", "e2e"):
         for result in report["validation"]["tests"][kind]:
-            body.append(f"- {kind}/{escape(result['id'])}: {result['status']}; exit={result['return_code']}; duration={result['duration_seconds']}s")
-            body.append("  Command: " + escape(json.dumps(result["command"], ensure_ascii=False)))
+            body.append(f"- {kind}/{escape(result['id'])}: {result['status']}; 종료 코드={result['return_code']}; 소요 시간={result['duration_seconds']}초")
+            body.append("  명령: " + escape(json.dumps(result["command"], ensure_ascii=False)))
             if result.get("reason"):
-                body.append("  Reason: " + escape(result["reason"]))
-    body += ["", "## Verification", "Final validation: " + report["validation_status"],
-             "Run ID: " + report["run_id"], "Candidate SHA-256: " + report["validation"]["candidate_sha256"]]
+                body.append("  사유(원문): " + escape(result["reason"]))
+    body += ["", "## 검증 근거", "최종 검증: " + report["validation_status"],
+             "실행 ID: " + report["run_id"], "후보 SHA-256: " + report["validation"]["candidate_sha256"]]
     if issue is not None:
-        body += ["Related issue: #" + str(issue)]
-    body += ["", "## Risks and remaining work", "Tests do not establish completeness or detect every weakened test. Human review of code, design and tests is required.",
-             "No automatic approval, merge or deployment was performed."]
+        body += ["관련 Issue: #" + str(issue)]
+    body += ["", "## 위험 및 남은 작업", "테스트만으로 요구사항의 완전한 충족이나 모든 테스트 약화를 확인할 수 없습니다. 사람이 코드·설계·테스트를 검토해야 합니다.",
+             "자동 승인·병합·배포는 수행하지 않았습니다."]
     return workspace.redact(title), workspace.redact("\n".join(body) + "\n")
 
 
@@ -265,7 +269,7 @@ def prepare_git(directory, root, config, report, baseline, candidate, branch):
     git.extra_env.update(GIT_AUTHOR_NAME=author["name"], GIT_AUTHOR_EMAIL=author["email"],
                          GIT_COMMITTER_NAME=author["name"], GIT_COMMITTER_EMAIL=author["email"])
     sha = git.run("commit-tree", tree, "-p", baseline["git"]["base_sha"],
-                  data=("Verified automation run " + report["run_id"] + "\n").encode()).decode().strip()
+                  data=("자동화 실행 결과 반영 " + report["run_id"] + "\n").encode()).decode().strip()
     git.run("update-ref", "refs/heads/" + branch, sha)
     patch = git.run("diff", "--binary", "--no-ext-diff", "--no-textconv", baseline["git"]["base_sha"], sha)
     evidence.atomic(directory, "changes.patch", patch)
