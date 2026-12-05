@@ -1,7 +1,7 @@
 """Offline retrieval evaluation for Studio source knowledge (golden.json).
 
 Calls the product retrieval code unchanged and reports recall@5/@10 and MRR per case,
-overall, per repository and for the needs_graph subsets.
+overall, per repository, per golden version and for the needs_graph subsets.
 
 Strategies (add one by registering a function in STRATEGIES):
   keyword        repositories.planning_context without a DB connection (keyword ranking only)
@@ -72,6 +72,10 @@ def summarize(cases):
     """Mean metrics per strategy for all cases, needs_graph true/false and each repository."""
     subsets = {"all": cases, "needs_graph": [c for c in cases if c["needs_graph"]],
                "no_graph": [c for c in cases if not c["needs_graph"]]}
+    versions = sorted({c.get("version", 1) for c in cases})
+    if len(versions) > 1:  # golden cases carry the version that added them (default 1)
+        for version in versions:
+            subsets[f"version:{version}"] = [c for c in cases if c.get("version", 1) == version]
     for repo in dict.fromkeys(c["repo"] for c in cases):
         subsets["repo:" + repo] = [c for c in cases if c["repo"] == repo]
     strategies = list(dict.fromkeys(name for c in cases for name in c["strategies"]))
@@ -113,6 +117,9 @@ def validate_golden(golden):
             errors.append(f"{case['id']}: duplicate expected path")
         if not isinstance(case["needs_graph"], bool):
             errors.append(f"{case['id']}: needs_graph must be a boolean")
+        version = case.get("version", 1)
+        if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+            errors.append(f"{case['id']}: version must be a positive integer")
     return errors
 
 
@@ -358,7 +365,8 @@ def run(args):
     with connect() as c:
         for case in golden["cases"]:
             base = contexts[case["repo"]] if case["repo"] in contexts else contexts[case["repo"] + ":hybrid"]
-            row = {"id": case["id"], "repo": case["repo"], "needs_graph": case["needs_graph"],
+            row = {"id": case["id"], "repo": case["repo"], "version": case.get("version", 1),
+                   "needs_graph": case["needs_graph"],
                    "expected_paths": case["expected_paths"],
                    "unanalyzed": [p for p in case["expected_paths"] if p not in base["manifest"]],
                    "strategies": {}, "errors": {}}
