@@ -116,6 +116,8 @@ macOS Runner에서 Codex CLI와 프로젝트 검사를 실행합니다. 프로�
 
 Codex의 모델 제공자로 **AI Workspace**를 등록했습니다.
 
+.codex/config.toml 파일에 설정.
+
 ```toml
 model = "api.ai-workspace.vectocore.com"
 model_provider = "ai_workspace"
@@ -128,7 +130,7 @@ env_key = "AI_WORKSPACE_API_KEY"
 ```
 
 - **API 연결:** AI Workspace의 Responses API 사용
-- **인증:** `AI_WORKSPACE_API_KEY` 환경변수로 전달
+- **인증:** `AI_WORKSPACE_API_KEY` 환경변수로 전달 - AI WORKSPACE KEY 입력
 
 제공자 연결은 위 설정을 사용하고, 실제 작업 모델은 프로젝트 설정의 값으로 실행합니다.
 
@@ -147,13 +149,3 @@ env_key = "AI_WORKSPACE_API_KEY"
 | 후속 확인 | 최종 프로젝트의 실제 PR·병합 사례와 처리 지표 집계 |
 
 데모 성과는 [2026-11-17 검증 기록](runtime/README.md) 기준입니다. 실제 GitHub 게시·최종 프로젝트 병합 실적은 별도 확인 항목입니다.
-
----
-
-## 10. 기대 효과와 다음 단계
-
-- **추적 가능:** 작업 요청부터 변경·검증·리뷰까지 연결
-- **반복 절차 자동화:** 승인된 계획의 구현·검사·PR 작성
-- **검토 근거 제공:** 실제 검사 결과와 실패 사유 공개
-
-다음 단계는 **최종 프로젝트 브라우저 E2E 활성화**, **실제 Issue·PR·병합 사례 확보**, **처리 시간·성공률 집계**입니다.
