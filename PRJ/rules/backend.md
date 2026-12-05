@@ -39,6 +39,18 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 `manage.py seed-test-accounts`는 local Supabase 환경에서만 admin/user1/user2/developer1을 명시적으로 구성한다. 비밀번호는 대화형 입력 또는 `--password-file`로 받고 일반 재실행은 기존 계정·정책을 유지한다. `--reset-passwords`만 기존 비밀번호를 바꾸고 세션을 해제한다. 역할·활성 상태가 다르면 자동 변경하지 않는다. `test_seed_accounts.py`가 생성·재실행·정책/소유 데이터 보존·세션 해제·모드/역할 충돌을 검증한다.
 
+## 역할별 실행 범위
+
+`ReviewInput.role`은 선택적 역할 하나이며 생략/null이면 다섯 역할을 요청한다. `create_review`는 요청한 역할만 `studio_review_agents`에 저장한다. 미분석 역할은 행이 없으므로 새 DB 상태·migration은 없다. 같은 대상에 추가할 때는 프로젝트·검토 행을 잠그고 현재 역할 집합과 대조해 없는 역할만 저장한다. queued/running 중 새 역할 추가는 409로 막아 worker의 완료 상태 갱신과 경합하지 않게 한다. 이미 있는 역할의 중복 요청은 기존 보고서를 반환한다.
+
+추가 실행도 저장소 접근·코드 전송 동의를 다시 확인한다. 모델·프롬프트·snapshot·근거 묶음은 기존 검토의 고정값을 사용한다. worker의 completed는 요청된 역할 행이 모두 완료인 경우다. 전체 요청이 실패 역할을 자동 재시도하지 않으며 기존 retry API를 쓴다. `PACK_MISMATCH` 교체 시 기존 요청 역할 집합을 새 검토에 전달한다. `test_role_reviews.py`는 선택 호출·순차 추가·전체 전환·중복·권한·진행 중 추가·실패 재시도·교체 범위를 검증한다.
+
+## 역할 검토 프롬프트
+
+새 검토의 시스템 지침은 공통 [review.v2.md](../prompts/review.v2.md)와 담당 역할의 `review.{developer,planner,security,ux,qa}.v1.md`를 이 순서로 합친다. 공통 파일은 근거·심각도·응답 규칙, 역할 파일은 검토 순서·판단 조건·지적 예시·한계를 소유한다. 다른 역할의 지침이나 결과는 입력에 포함하지 않는다. Python `ROLES`의 짧은 기준은 mock 결과와 이전 버전 호출에 사용한다.
+
+`prompt_version`은 공통 v2와 역할 묶음 v1을 함께 표시하는 `review.v2+roles.v1`(코드 기반은 `review.source.v2+roles.v1`)이다. 기존 `review.v1` / `review.source.v1` 검토는 기존 `review.v1.md`와 `ROLES` 기준으로 재개·재시도하며 기록의 버전을 유지한다. 지원하지 않는 버전은 실패한다. 모델 호출 어댑터에 저장된 버전을 그대로 전달한다. 버전 파일은 덮어쓰지 않고 공통·역할 지침 변경 때 새 파일과 조합 버전을 함께 추가한다. 파일은 저장소 `prompts/`, 컨테이너 `/prompts/`에서 UTF-8로 읽으며 누락되면 해당 역할을 실패 처리한다. 테스트는 `test_role_reviews.py`의 역할별 파일 분리·일반/코드 기반 버전·이전 버전 재개·파일 누락 사례를 포함한다.
+
 ## 생성·승인 흐름
 
 질문은 기존 key/title/options에 선택적 nullable description을 추가한다. 새 질문의 title은 짧은 주제, description은 배경·확인 이유다. 정책 충돌 질문은 conflict.title과 conflict.reason을 각각 title/description으로 전달하고 대화 기록에도 둘 다 보존한다. 기존 JSONB 질문은 재작성하지 않으며 DB migration은 없다.

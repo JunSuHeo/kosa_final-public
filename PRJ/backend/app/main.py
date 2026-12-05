@@ -409,6 +409,7 @@ def get_project(project_id: UUID, owner: User):
 class ReviewInput(Input):
     proposal_id: UUID | None = None
     version: int | None = Field(default=None, ge=1)
+    role: Role | None = None
 
 
 class RetryReviewInput(Input):
@@ -462,16 +463,32 @@ def start_role_review(project_id: UUID, inp: ReviewInput, owner: User):
             c, p, inp.proposal_id, inp.version, starting=True
         )
         old = c.execute(
-            "SELECT id FROM studio_reviews WHERE project_id=%s AND target_key=%s",
+            "SELECT id,status FROM studio_reviews WHERE project_id=%s AND target_key=%s FOR UPDATE",
             (project_id, key),
         ).fetchone()
+        roles = [inp.role] if inp.role is not None else list(ROLES)
         if old:
+            existing = {a["role"] for a in c.execute(
+                "SELECT role FROM studio_review_agents WHERE review_id=%s", (old["id"],)
+            ).fetchall()}
+            missing = [role for role in roles if role not in existing]
+            if missing:
+                if old["status"] in ("queued", "running"):
+                    raise HTTPException(409, "진행 중인 역할 검토가 끝나면 다른 역할을 분석할 수 있습니다.")
+                require_project_source(c, p)
+                require_code_consent(p)
+                for role in missing:
+                    c.execute(
+                        "INSERT INTO studio_review_agents(review_id,role,status) VALUES (%s,%s,'queued')",
+                        (old["id"], role),
+                    )
+                c.execute("UPDATE studio_reviews SET status='queued',updated_at=now() WHERE id=%s", (old["id"],))
             return read_report(c, old["id"])
-        return create_review(c, p, key, snapshot, version, inp.proposal_id)
+        return create_review(c, p, key, snapshot, version, inp.proposal_id, roles)
 
 
-def create_review(c, p, key, snapshot, version, proposal_id):
-    """A new queued review of one target (proposal or revision) with every role waiting."""
+def create_review(c, p, key, snapshot, version, proposal_id, roles=None):
+    """A new queued review of one target (proposal or revision) with its requested roles waiting."""
     project_id = p["id"]
     require_project_source(c, p)
     require_code_consent(p)
@@ -498,7 +515,7 @@ def create_review(c, p, key, snapshot, version, proposal_id):
             p["code_snapshot_id"],
         ),
     )
-    for role in ROLES:
+    for role in ROLES if roles is None else roles:
         c.execute(
             "INSERT INTO studio_review_agents(review_id,role,status) VALUES (%s,%s,'queued')",
             (report_id, role),
@@ -531,8 +548,11 @@ def retry_role_review(
         if c.execute("SELECT 1 FROM studio_review_agents WHERE review_id=%s AND role=%s AND status='failed' AND error=%s",
                      (review_id, inp.role, PACK_MISMATCH)).fetchone():
             # Its stored pack can never match again: keep this review under another key and review the target anew.
+            roles = [a["role"] for a in c.execute(
+                "SELECT role FROM studio_review_agents WHERE review_id=%s", (review_id,)
+            ).fetchall()]
             c.execute("UPDATE studio_reviews SET target_key=target_key || ':replaced:' || id WHERE id=%s", (review_id,))
-            return create_review(c, p, report["target_key"], report["snapshot"], report["version"], report["proposal_id"])
+            return create_review(c, p, report["target_key"], report["snapshot"], report["version"], report["proposal_id"], roles)
         row = c.execute(
             "UPDATE studio_review_agents SET status='queued',error=NULL,updated_at=now() WHERE review_id=%s AND role=%s AND status='failed' RETURNING role",
             (review_id, inp.role),

@@ -58,11 +58,15 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 개발자(developer)·기획자(planner)·보안(security)·UI/UX(ux)·QA(qa)가 같은 저장된 snapshot을 독립적으로 검토한다. 생성 job과 별도 큐이며 `queued → running → completed | partial | failed`다. 각 역할은 `queued → running → completed | failed`다. 최대 세 역할을 동시에 호출한다. 일부 실패 시 완료 결과를 보존하고 실패 역할만 재시도한다. worker 재시작은 미완료 역할부터 재개한다.
 
-- `POST /api/projects/{id}/reviews`: `proposal_id` 또는 `version>=1` 중 하나. 새 실행은 pending proposal 또는 확정 revision만 허용한다. 동일 대상의 중복 요청은 동일 보고서를 반환한다.
+- `POST /api/projects/{id}/reviews`: `proposal_id` 또는 `version>=1` 중 하나와 선택적 `role`(`developer|planner|security|ux|qa`). role 생략 또는 null은 전체 역할, 지정하면 해당 역할만 실행한다. 새 실행은 pending proposal 또는 확정 revision만 허용한다. 같은 대상의 같은 역할 요청은 동일 보고서를 반환하고 다시 실행하지 않는다. 실행이 끝난 보고서에는 아직 요청하지 않은 역할만 추가할 수 있다. 전체 요청도 미분석 역할만 추가하며 완료·실패 결과는 보존한다. 진행 중 새 역할 추가는 409다.
 - `GET /api/projects/{id}/reviews?proposal_id=...` 또는 `?version=...`: 해당 대상의 검토 또는 null. 소유권 확인 후 조회한다.
 - `POST /api/projects/{id}/reviews/{review_id}/retry`: `{role}`. 진행 중 재시도와 완료 역할의 재시도는 409다.
 
+`agents`에는 요청된 역할만 포함되며 없는 역할은 미분석이다. 보고서 `completed`는 요청된 역할이 모두 완료되었음을 뜻한다. 일부 성공·일부 실패는 `partial`, 모두 실패하면 `failed`다. 같은 보고서에 역할을 추가하면 `queued`로 전환하며 snapshot·모델·프롬프트·기존 결과를 유지한다. 추가 코드 근거가 손상되어 새 검토로 교체하는 재시도도 기존에 요청했던 역할 범위를 유지한다.
+
 보고서에는 대상 ID/버전, snapshot_hash, 모드·공급자·모델·prompt_version, 역할별 상태·결과·오류·usage를 저장한다. 모델/공급자/모드와 프롬프트 버전을 고정하며 설정 변경 시 조용히 다른 모델로 전환하지 않는다. 역할 출력 계약은 [JSON schema](role-review.schema.json), 예시는 [fixture](example-role-review.json)다.
+
+새 검토는 공통 `prompts/review.v2.md`와 담당 역할의 `prompts/review.{developer,planner,security,ux,qa}.v1.md`만 합쳐 사용한다. 공통 규칙은 근거·심각도·출력 형식, 역할 지침은 검토 순서·판단 조건·예시·한계를 정의한다. 조합 버전은 `review.v2+roles.v1`, 코드 기반 기획은 `review.source.v2+roles.v1`이며 공통 파일·역할 묶음 양쪽 버전을 포함한다. 기존 `review.v1` / `review.source.v1` 검토의 재개·재시도는 `review.v1.md`와 당시의 짧은 역할 기준을 사용하고 버전을 유지한다. 버전 파일은 수정하지 않고 지침 변경 시 새 파일·조합 버전을 추가한다. 지원하지 않는 버전이나 누락된 파일로 새 지침에 자동 전환하지 않는다.
 
 지적의 심각도는 critical/warning/suggestion이다. 근거의 target_id는 기획에 실재해야 하며 quote는 해당 항목의 문자열 값에 연속해서 나타나야 한다. 이를 어긴 근거(입력에 없는 ID `unknown_evidence`, 원문에 없거나 공백뿐인 인용 `quote_mismatch`)는 역할을 실패시키지 않고 그 근거만 제거한다. 저장·조회 결과의 `evidence_removed`에 `{finding(지적 순번), target_id, reason}`만 남기고 인용문은 남기지 않으며, 제거한 인용문은 자유 텍스트에서 `[제외된 근거]`로 가린다. 근거가 모두 빠진 지적은 심각도를 유지한 채 `evidence: []`로 남고 화면은 "근거 없음"으로 표시한다. 출력 형식 오류는 기존처럼 역할 실패다. summary와 검토 기준, 지적별 근거·이유·수정 제안·관찰 가능한 수용 기준을 반환한다. 입력 문서 안의 명령은 지시가 아닌 검토 데이터로 취급하도록 프롬프트에 명시한다.
 

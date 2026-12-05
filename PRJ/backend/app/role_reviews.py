@@ -24,8 +24,8 @@ class ReviewError(RuntimeError):
 
 
 PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 재시도하면 이 기록을 남기고 새 검토를 시작합니다."
-REVIEW_PROMPT_VERSION = "review.v1"
-SOURCE_REVIEW_PROMPT_VERSION = "review.source.v1"
+REVIEW_PROMPT_VERSION = "review.v2+roles.v1"
+SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v1"
 Role = Literal["developer", "planner", "security", "ux", "qa"]
 ROLES = {
     "developer": (
@@ -96,7 +96,9 @@ class AgentResult(StrictModel):
     findings: list[Finding] = Field(max_length=5)
 
 
-def review_prompt_version(snapshot):
+def review_prompt_version(snapshot, *, legacy=False):
+    if legacy:
+        return "review.source.v1" if snapshot.get("source_context") else "review.v1"
     return SOURCE_REVIEW_PROMPT_VERSION if snapshot.get("source_context") else REVIEW_PROMPT_VERSION
 
 
@@ -191,6 +193,10 @@ def run_agent(role, report):
         raise ModelError(
             "모델 설정이 바뀌었습니다. 검토에 고정된 설정을 확인해 주세요."
         )
+    version = report.get("prompt_version", review_prompt_version(report["snapshot"]))
+    legacy = version == review_prompt_version(report["snapshot"], legacy=True)
+    if not legacy and version != review_prompt_version(report["snapshot"]):
+        raise ReviewError("검토 프롬프트 버전이 변경되었습니다. 서버 설정을 확인해 주세요.")
     name, checks = ROLES[role]
     items = evidence_items(report["snapshot"], report.get("evidence_pack"), report.get("consent_scope"))
     if report["ai_mode"] == "mock":
@@ -218,14 +224,19 @@ def run_agent(role, report):
             "mode": "mock",
             "role": role,
         }
-    prompt = Path(__file__).resolve().parents[2] / "prompts/review.v1.md"
-    if not prompt.exists():
-        prompt = Path("/prompts/review.v1.md")
-    system = (
-        prompt.read_text()
-        + f"\n담당 역할: {name}\n집중 검토 기준: "
-        + "; ".join(checks)
-    )
+    filenames = ("review.v1.md",) if legacy else ("review.v2.md", f"review.{role}.v1.md")
+    parts = []
+    for filename in filenames:
+        prompt = Path(__file__).resolve().parents[2] / "prompts" / filename
+        if not prompt.exists():
+            prompt = Path("/prompts") / filename
+        try:
+            parts.append(prompt.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise ReviewError("검토 지침 파일을 읽을 수 없습니다. 서버의 프롬프트 배포를 확인해 주세요.") from exc
+    system = "\n\n".join(parts)
+    if legacy:
+        system += f"\n담당 역할: {name}\n집중 검토 기준: " + "; ".join(checks)
     snapshot = report["snapshot"]
     basis = snapshot.get("source_context")
     if basis:
@@ -240,7 +251,7 @@ def run_agent(role, report):
         report,
         system,
         AgentResult,
-        review_prompt_version(snapshot),
+        version,
         max_tokens=7000,
     )
 
@@ -338,7 +349,10 @@ def process_role(report, role):
         )
     usage, result, error = None, None, None
     try:
-        if report["prompt_version"] != review_prompt_version(report["snapshot"]):
+        if report["prompt_version"] not in (
+            review_prompt_version(report["snapshot"]),
+            review_prompt_version(report["snapshot"], legacy=True),
+        ):
             raise ReviewError(
                 "검토 프롬프트 버전이 변경되었습니다. 서버 설정을 확인해 주세요."
             )
@@ -465,7 +479,7 @@ def process_review(report_id):
                 completed = sum(a["status"] == "completed" for a in agents)
                 status = (
                     "completed"
-                    if completed == len(ROLES)
+                    if completed == len(agents)
                     else "partial"
                     if completed
                     else "failed"
