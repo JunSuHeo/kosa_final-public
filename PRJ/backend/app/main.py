@@ -15,7 +15,7 @@ from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
 from .review import review
-from . import question_feedback, stage_evidence
+from . import draft_revision, question_feedback, stage_evidence
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
@@ -137,6 +137,16 @@ def add_job(c, p, inp):
             raise HTTPException(409, "같은 실행 ID가 다른 요청에 사용되었습니다.")
         return old
     check_version(p, inp.base_version)
+    revision_state = draft_revision.state(c, p)
+    after_draft = revision_state["has_draft"]
+    if after_draft:
+        require_project_source(c, p)
+        if inp.kind != "revise":
+            raise HTTPException(409, "초안이 생성됐습니다. 바꿀 내용을 직접 적어 AI에 수정을 요청해 주세요.")
+        if revision_state["used"]:
+            raise HTTPException(409, "이 기획의 AI 수정안 1회를 이미 사용했습니다. 직접 편집해 주세요.")
+        if not inp.request.strip():
+            raise HTTPException(422, "바꿀 내용을 입력해 주세요.")
     if c.execute(
         "SELECT 1 FROM studio_jobs WHERE project_id=%s AND status IN ('queued','running','awaiting_answers')",
         (p["id"],),
@@ -154,11 +164,12 @@ def add_job(c, p, inp):
         raise HTTPException(409, "먼저 기획 초안을 생성하고 확정해 주세요.")
     if inp.kind == "repair" and not inp.base_proposal_id:
         raise HTTPException(422, "정리할 초안을 지정해 주세요.")
-    require_project_source(c, p)
+    if not after_draft:
+        require_project_source(c, p)
     require_code_consent(p)
     s = settings()
     stage = ("prd" if p["start_mode"] == "conversation" else "questions") if inp.kind == "generate" else inp.kind
-    history = c.execute(
+    history = [] if after_draft else c.execute(
         "SELECT role,content FROM studio_messages WHERE project_id=%s ORDER BY id DESC LIMIT 30", (p["id"],)
     ).fetchall()
     history_size = 0
@@ -193,7 +204,7 @@ def add_job(c, p, inp):
             Jsonb(partial),
             p["code_snapshot_id"],
             inp.base_proposal_id,
-            "business.v3" if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation" else "business.v2" if p["start_mode"] == "conversation" or inp.kind in {"discuss", "repair"} else "studio.v1",
+            draft_revision.PROMPT_VERSION if after_draft else "business.v3" if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation" else "business.v2" if p["start_mode"] == "conversation" or inp.kind in {"discuss", "repair"} else "studio.v1",
         ),
     ).fetchone()
     latest_user_message = next((message["content"] for message in history if message["role"] == "user"), None)
@@ -202,12 +213,15 @@ def add_job(c, p, inp):
         and inp.kind in {"generate", "revise"}
         and inp.request == latest_user_message
     )
-    if not reuses_message:
-        c.execute(
-            "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s)",
+    if after_draft or not reuses_message:
+        message = c.execute(
+            "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s) RETURNING id",
             (p["id"], inp.request),
-        )
-    if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation":
+        ).fetchone()
+    if after_draft:
+        partial["history_cutoff"] = message["id"]
+        job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
+    elif inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation":
         cutoff = c.execute("SELECT COALESCE(max(id),0) AS id FROM studio_messages WHERE project_id=%s", (p["id"],)).fetchone()["id"]
         partial.update({"pipeline_version": "planning.v1", "history_cutoff": cutoff})
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
@@ -405,6 +419,7 @@ def get_project(project_id: UUID, owner: User):
             "ui_runtime": ui_runtime(p["code_snapshot_id"]),
             "changed_block_ids": changed_block_ids,
             "question_feedback": feedback,
+            "ai_revision": draft_revision.state(c, p),
         }
 
 
@@ -601,6 +616,8 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
         check_version(p, inp.base_version)
         if job["base_version"] != inp.base_version:
             raise HTTPException(409, "질문의 기준 버전이 다릅니다.")
+        if job["status"] == "awaiting_answers" and draft_revision.state(c, p)["has_draft"]:
+            raise HTTPException(409, "초안이 생성돼 추가 답변을 받지 않습니다. 기존 작업을 취소해 주세요.")
         partial = job["partial"]
         if partial.get("critical_questions"):
             for previous in partial.get("decisions", []):

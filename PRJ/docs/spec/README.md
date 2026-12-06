@@ -29,6 +29,8 @@ AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수�
 
 각 생성 단계는 `questions → prd → features → flow → wireframes → validation`이다. 수정은 확정 snapshot에서 `revise → validation`으로 진행한다. 실패/취소는 확정본을 바꾸지 않는다.
 
+첫 AI 초안이 저장된 뒤에는 사용자가 작성한 `kind=revise` 요청만 받는다. 현재 미확정 초안 또는 현업 확인본을 바탕으로 `revision.v1` 모델 단계 한 번과 서버 구조 검사를 실행한다. 추가 질문·AI 의미 검토·자동 보정은 실행하지 않는다. 프로젝트당 AI 수정안은 한 번만 저장할 수 있다. 기존 AI 수정안도 포함하며, 승인·거절·직접 편집 이후에도 한도가 유지된다. 실패·취소는 한도를 사용하지 않는다. 초안 이후 `generate`, `discuss`, `repair`, 이전 질문 답변, 한도 초과 요청은 409다. 최초 초안을 거절해 수정할 기준이 없으면 같은 프로젝트에서 AI 작업을 다시 시작할 수 없다. 프로젝트 상세의 `ai_revision`은 `has_draft`(AI 초안 이력 또는 확인본 있음)과 `used`(AI 수정안 저장 이력 있음)를 반환한다.
+
 job에 AI 모드·공급자·모델을 고정한다. worker는 job별 세션 advisory lock을 유지한다. 완료 단계의 partial/usage를 저장하고 재시작 시 다음 단계부터 재개한다. 외부 호출의 정확히 한 번 실행은 보장하지 않는다. proposal.job_id UNIQUE로 DB 결과 중복은 방지한다. 이미 커밋된 proposal/결정을 worker 실패로 덮어쓰지 않는다.
 
 질문 재개는 project 소유권, job ID, base_version, 전체 question key를 검증한다. 같은 답변 재요청은 멱등이다. 질문 대기는 worker를 점유하지 않는다. 실제 모델의 malformed 출력은 failed다. 연결 검증 blocking은 한 번 보정한 후에도 남으면 승인을 차단하는 proposal로 저장한다.
@@ -94,7 +96,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 - 홈은 게시된 업무를 선택한다. 첫 업무 설명을 전송할 때 `POST /api/projects`에 `start_mode=conversation`, `planning_intent=new_feature|improve|process`, `source_publication_id`와 대응하는 source/snapshot을 보낸다. 프로젝트·revision 0·첫 메시지·discuss job을 원자 저장한다. 기존 generate 모드와 source 없는 과거 기획은 호환한다.
 - `POST /api/projects/{id}/jobs`의 kind는 generate/revise/discuss/repair다. discuss는 업무 대화와 `project.conversation_brief`만 저장한다. generate/revise는 사용자의 명시적인 작성 요청에서 실행한다. 실행에는 prompt_version, 대화 요약과 최근 대화(최대 24,000자), 대상 항목을 고정한다.
-- 미확정 초안을 수정/보정할 때 `base_proposal_id`를 지정한다. 해당 candidate가 생성 기준이며 확정 revision은 그대로다. 현재 pending ID와 일치하지 않으면 409다. 이전 waiting_review job은 completed로 정리하지만 pending candidate는 새 결과의 저장 성공 때만 superseded로 전환한다. 실패·취소는 이전 candidate를 보존한다.
+- 미확정 초안을 수정할 때 `base_proposal_id`를 지정한다. 해당 candidate가 생성 기준이며 확정 revision은 그대로다. 현재 pending ID와 일치하지 않으면 409다. 이전 waiting_review job은 completed로 정리하지만 pending candidate는 새 결과의 저장 성공 때만 superseded로 전환한다. 실패·취소는 이전 candidate를 보존한다.
 - 직접 편집은 `base_proposal_id`를 지원한다. conversation 모드의 편집은 현재 pending ID를 검증한다. 승인 시 서버 검증과 기준 revision 대비 diff를 다시 적용한다.
 - Bundle은 프로젝트의 업무 요약, job의 대화 결과/suggestions, `changed_block_ids`를 제공한다. 변경 요소는 생성의 기준 초안 또는 현업 확인본과 비교하며 재접속 후에도 복원된다.
 

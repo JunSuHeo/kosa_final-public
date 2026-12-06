@@ -59,12 +59,12 @@ def test_revocation_preserves_documents_export_and_started_work(client, repos):
     proposal = draft["proposal"]
     saved = client.post(f"/api/projects/{pid}/proposals/{proposal['id']}/approve", json={"expected_version": 0, "acknowledge_warnings": True})
     assert saved.status_code == 200, saved.text
-    next_job = {"id": str(uuid4()), "base_version": 1, "kind": "discuss", "request": "이전에 시작한 업무 대화를 계속해 주세요"}
+    next_job = {"id": str(uuid4()), "base_version": 1, "kind": "revise", "request": "제품 목표에 승인 시간 단축을 추가해 주세요"}
     assert client.post(f"/api/projects/{pid}/jobs", json=next_job).status_code == 201
     assert client.delete(endpoint, headers=auth("alice")).status_code == 200
     process(next_job["id"])
     bundle = client.get(f"/api/projects/{pid}").json()
-    assert bundle["job"]["status"] == "completed"
+    assert bundle["job"]["status"] == "waiting_review"
     assert bundle["source_access"] == {"can_use": False, "can_manage": False}
     assert bundle["project"]["current_version"] == 1
     assert client.get(f"/api/projects/{pid}/revisions/1/export?format=json").status_code == 200
@@ -75,7 +75,7 @@ def test_revocation_preserves_documents_export_and_started_work(client, repos):
     assert client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).status_code == 404
     assert client.post(f"/api/projects/{pid}/jobs", json=next_job).status_code == 201
     assert client.put(endpoint, headers=auth("alice")).status_code == 200
-    assert client.post(f"/api/projects/{pid}/jobs", json={**next_job, "id": str(uuid4())}).status_code == 201
+    assert client.post(f"/api/projects/{pid}/jobs", json={**next_job, "id": str(uuid4())}).status_code == 409
 
 
 def test_unpublished_assignment_and_owner_only_management(client, repos):

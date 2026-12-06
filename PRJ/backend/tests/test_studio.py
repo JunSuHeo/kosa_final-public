@@ -342,8 +342,7 @@ def test_strict_output_schema_requires_all_properties():
 
 
 def test_revise_output_without_unchanged_artifacts_stays_blocked(client, monkeypatch):
-    """2026-12-05 live events-1/2: the revise and repair outputs held only the edited block. The server stores the
-    model's snapshot as it is (no merge empties it) and blocks approval; the confirmed revision keeps its flow."""
+    """An incomplete explicit revision stays blocked without a second model call."""
     from app import worker
 
     pid, result = generated(client)
@@ -365,7 +364,7 @@ def test_revise_output_without_unchanged_artifacts_stays_blocked(client, monkeyp
     process(r.json()["id"])
     result = bundle(client, pid)
     proposal = result["proposal"]
-    assert stages == ["revise", "repair"]
+    assert stages == ["revise"]
     assert proposal["candidate"]["flow"] == {"nodes": [], "edges": []}
     assert {"severity": "blocking", "target": "snapshot", "message": "PRD·요구사항·기능·흐름·와이어프레임을 모두 작성해 주세요."} in proposal["issues"]
     assert approve(client, pid, proposal, 1).status_code == 409

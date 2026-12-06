@@ -101,34 +101,38 @@ def test_discussion_explicit_generation_and_draft_targeted_revision(client, repo
     proposal = result["proposal"]
     assert proposal["candidate"]["design_profile"]["primary"] == "#0c7a6b"
     assert result["project"]["current_version"] == 0
-    result = job(client, pid, "discuss", "버튼 문구를 더 명확하게 바꾸고 싶어요", proposal["id"])
-    assert result["proposal"]["id"] == proposal["id"]
+    for kind in ("discuss", "generate", "repair"):
+        response = client.post(f"/api/projects/{pid}/jobs", json={"kind": kind, "request": "버튼 문구 변경", "base_version": 0, "base_proposal_id": proposal["id"]})
+        assert response.status_code == 409
+    assert bundle(client, pid)["ai_revision"] == {"has_draft": True, "used": False}
     target = proposal["candidate"]["screens"][0]["blocks"][-1]["id"]
     result = job(client, pid, "revise", "발주 승인 요청", proposal["id"], target_id=target)
     assert result["job"]["status"] == "waiting_review", result["job"]
     candidate = result["proposal"]["candidate"]
     expected = copy.deepcopy(proposal["candidate"])
     next(b for s in expected["screens"] for b in s["blocks"] if b["id"] == target)["label"] = "발주 승인 요청"
-    assert {k: v for k, v in candidate.items() if k != "planning"} == {k: v for k, v in expected.items() if k != "planning"}
-    assert {p["id"] for p in expected["planning"]["policies"]} <= {p["id"] for p in candidate["planning"]["policies"]}
+    assert candidate == expected
+    assert [entry["stage"] for entry in result["job"]["usage"]] == ["revise"]
+    assert result["job"]["questions"] == []
+    assert result["ai_revision"] == {"has_draft": True, "used": True}
     assert result["changed_block_ids"] == [target]
     assert client.post(f"/api/projects/{pid}/jobs", json={"kind": "revise", "request": "오래된 초안 수정", "base_version": 0, "base_proposal_id": proposal["id"]}).status_code == 409
     assert approve(client, pid, result["proposal"]).status_code == 200
     confirmed = bundle(client, pid)
     assert confirmed["project"]["current_version"] == 1
     assert client.get(f"/api/projects/{pid}/revisions/1/export?format=json").status_code == 200
-    assert job(client, pid, "discuss", "확인본에 대해 질문할게요")["revision"] == confirmed["revision"]
+    assert client.post(f"/api/projects/{pid}/jobs", json={"kind": "revise", "request": "승인 후 추가 수정", "base_version": 1}).status_code == 409
 
 
-def test_first_draft_rejection_can_discuss_and_regenerate(client, repos):
+def test_first_draft_rejection_does_not_reopen_ai_discussion(client, repos):
     pid, _, _, _ = setup_business(client, repos)
     process(bundle(client, pid)["job"]["id"])
     proposal = job(client, pid, "generate")["proposal"]
     assert client.post(f"/api/projects/{pid}/proposals/{proposal['id']}/reject", json={"expected_version": 0}).status_code == 200
-    result = job(client, pid, "discuss", "예외 처리부터 다시 정리할게요")
-    assert result["job"]["status"] == "completed" and result["proposal"] is None
-    result = job(client, pid, "generate")
-    assert result["proposal"]["id"] != proposal["id"] and result["project"]["current_version"] == 0
+    for kind in ("discuss", "generate"):
+        assert client.post(f"/api/projects/{pid}/jobs", json={"kind": kind, "request": "예외 처리 다시 정리", "base_version": 0}).status_code == 409
+    result = bundle(client, pid)
+    assert result["proposal"] is None and result["ai_revision"] == {"has_draft": True, "used": False}
 
 
 def test_failed_and_cancelled_revisions_keep_previous_draft(client, repos, monkeypatch):
@@ -147,10 +151,11 @@ def test_failed_and_cancelled_revisions_keep_previous_draft(client, repos, monke
     client.post(f"/api/projects/{pid}/jobs/{queued['id']}/cancel", json={})
     process(queued["id"])
     assert bundle(client, pid)["proposal"] == proposal
-    assert job(client, pid, "discuss", "대화를 계속할게요", proposal["id"])["job"]["status"] == "completed"
+    assert not bundle(client, pid)["ai_revision"]["used"]
+    assert job(client, pid, "revise", "바꿀 문구를 다시 지정", proposal["id"])["ai_revision"]["used"]
 
 
-def test_repair_does_not_bypass_validation_or_change_confirmed_revision(client, repos):
+def test_explicit_revision_does_not_bypass_validation(client, repos):
     pid, _, _, _ = setup_business(client, repos)
     process(bundle(client, pid)["job"]["id"])
     proposal = job(client, pid, "generate")["proposal"]
@@ -160,8 +165,9 @@ def test_repair_does_not_bypass_validation_or_change_confirmed_revision(client, 
     assert response.status_code == 201, response.text
     broken = response.json()
     assert approve(client, pid, broken).status_code == 409
-    result = job(client, pid, "repair", "연결 오류만 정리", broken["id"])
-    assert not any(issue["severity"] == "blocking" for issue in result["proposal"]["issues"])
+    result = job(client, pid, "revise", "제품 목표에 처리 시간 단축을 추가", broken["id"])
+    assert any(issue["severity"] == "blocking" for issue in result["proposal"]["issues"])
+    assert approve(client, pid, result["proposal"]).status_code == 409
     assert result["project"]["current_version"] == 0
     assert client.post(f"/api/projects/{pid}/proposals", json={"base_version": 0, "base_proposal_id": broken["id"], "snapshot": candidate}).status_code == 409
 

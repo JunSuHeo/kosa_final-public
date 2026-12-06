@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, CheckCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, CheckCheck } from "lucide-react";
 import type { Change, Proposal, Snapshot, Tab } from "./types";
 import RoleReview, { type RoleReviewProps } from "./RoleReview";
 
@@ -118,7 +118,7 @@ type BusinessProps = {
   onView: (tab: Tab, id?: string) => void;
   onDiscuss: (id?: string) => void;
   onDecide: (decision: "approve" | "reject", ack: boolean) => void;
-  onRepair: () => void;
+  canRequestRevision: boolean;
   working: boolean;
   canEdit?: boolean;
   canConfirm?: boolean;
@@ -130,7 +130,7 @@ function ChangeReview({
   onView,
   onDiscuss,
   onDecide,
-  onRepair,
+  canRequestRevision,
   working,
   canEdit = true,
   canConfirm = true,
@@ -344,7 +344,7 @@ function ChangeReview({
                           </button>
                           <button
                             className="text-button"
-                            disabled={working || !canEdit}
+                            disabled={working || !canEdit || !canRequestRevision}
                             onClick={() => onDiscuss(item.id)}
                           >
                             이 내용 수정하기
@@ -362,7 +362,7 @@ function ChangeReview({
           {!proposal && (
             <button
               className="secondary"
-              disabled={working || !canEdit}
+              disabled={working || !canEdit || !canRequestRevision}
               onClick={() => onDiscuss()}
             >
               기획 파트너와 수정하기
@@ -420,7 +420,7 @@ function ChangeReview({
                       {items.some((x) => x.id === issue.target) && (
                         <button
                           className="text-button"
-                          disabled={working || !canEdit}
+                          disabled={working || !canEdit || !canRequestRevision}
                           onClick={() => onDiscuss(issue.target)}
                         >
                           이 내용 수정하기
@@ -446,7 +446,7 @@ function ChangeReview({
                   <h4>저장 전에 정리가 필요해요</h4>
                   <p>
                     문서와 화면 사이에 연결이 빠졌거나 서로 맞지 않는 부분이
-                    있어 저장을 기다리고 있어요. AI에 정리를 요청해 주세요.
+                    있어 저장을 기다리고 있어요. 내용을 직접 확인해 주세요.
                   </p>
                   {[...new Set(blocking.map((x) => x.target))].map((target) => (
                     <div className="review-blocker-item" key={target}>
@@ -459,17 +459,13 @@ function ChangeReview({
                       </button>
                     </div>
                   ))}
-                  <button
+                  {canRequestRevision && <button
                     className="secondary"
                     disabled={working || !canEdit}
-                    onClick={onRepair}
+                    onClick={() => onDiscuss()}
                   >
-                    <Sparkles size={16} />
-                    AI로 정리하기
-                  </button>
-                  <small>
-                    정리가 끝나면 변경된 업무 내용을 다시 확인해 주세요.
-                  </small>
+                    바꿀 내용 입력하기
+                  </button>}
                 </section>
               )}
               <details className="review-diff">

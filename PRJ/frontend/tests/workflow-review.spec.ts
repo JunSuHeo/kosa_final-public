@@ -68,14 +68,13 @@ test("초안 문서로 이동·강조하고 수정 대화와 확인본 저장을
     .click();
   await expect(page.locator(".mention")).toContainText(section.title);
   await page
-    .getByLabel("업무 대화 입력")
+    .getByLabel("AI 수정 요청 입력")
     .fill("현업 담당자가 반려 사유를 확인한 후 보완하도록 해 주세요.");
   await page
-    .getByRole("button", { name: "업무 대화 보내기", exact: true })
+    .getByRole("button", { name: "AI 수정 요청", exact: true })
     .click();
-  await expect(page.locator(".draft-action")).toBeEnabled();
-  expect((await readBundle(page, id)).proposal.id).toBe(before.proposal.id);
-  await draft(page);
+  await expect(page.locator(".review-chat-card")).not.toHaveAttribute("data-proposal-id", before.proposal.id);
+  await expect(page.locator(".review-chat-card")).toContainText("수정안이 준비됐어요");
   await confirm(page);
   await expect(page.locator(".business-review")).toContainText(
     "마지막으로 저장한 업무 내용이에요",
@@ -187,46 +186,25 @@ test("연결 오류는 기술 원문 대신 해결 행동을 안내하고 실패
     page.getByRole("button", { name: "현업 확인본 저장", exact: true }),
   ).toBeDisabled();
   const blocked = await readBundle(page, id);
-  let releaseRepair!: () => void;
-  const heldRepair = new Promise<void>((resolve) => {
-    releaseRepair = resolve;
-  });
+  let requests = 0;
   await page.route(`**/api/projects/${id}/jobs`, async (route) => {
-    await heldRepair;
+    requests++;
     await route.fulfill({
       status: 503,
       json: { detail: "일시적으로 정리 요청을 전송하지 못했어요" },
     });
   });
   await page
-    .getByRole("button", { name: "AI로 정리하기", exact: true })
+    .getByRole("button", { name: "바꿀 내용 입력하기", exact: true })
     .click();
-  await expect(
-    page.getByRole("button", { name: "AI로 정리하기", exact: true }),
-  ).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "현업 확인본 저장", exact: true }),
-  ).toBeDisabled();
-  releaseRepair();
-  await expect(
-    page.getByRole("button", { name: "AI로 정리하기", exact: true }),
-  ).toBeEnabled();
+  const input = page.getByLabel("AI 수정 요청 입력");
+  await expect(input).toBeVisible();
+  expect(requests).toBe(0);
+  await input.fill("이동 대상이 없는 버튼의 연결을 없애 주세요.");
+  await page.getByRole("button", { name: "AI 수정 요청", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("일시적으로 정리 요청을 전송하지 못했어요");
+  await expect(input).toHaveValue("이동 대상이 없는 버튼의 연결을 없애 주세요.");
   expect((await readBundle(page, id)).proposal.id).toBe(blocked.proposal.id);
   await page.unroute(`**/api/projects/${id}/jobs`);
-  await page
-    .getByRole("button", { name: "AI로 정리하기", exact: true })
-    .click();
-  await expect(page.locator(".draft-action")).toBeEnabled();
-  await page.locator(".review-chat-card").click();
-  await expect(page.locator(".review-blockers")).toHaveCount(0);
-  expect((await readBundle(page, id)).project.current_version).toBe(0);
-  await page
-    .getByRole("checkbox", { name: "위 확인 사항과 가정을 살펴봤어요" })
-    .check();
-  await page
-    .getByRole("button", { name: "현업 확인본 저장", exact: true })
-    .click();
-  await expect
-    .poll(async () => (await readBundle(page, id)).project.current_version)
-    .toBe(1);
+  expect((await readBundle(page, id)).ai_revision.used).toBe(false);
 });

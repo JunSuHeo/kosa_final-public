@@ -10,7 +10,7 @@ const question = { key: "decision", title: "승인 담당자는 누구인가요?
 function data(id: string, empty = false) {
   const value = snapshot();
   if (empty) value.prd.sections = [];
-  return { project: { id, source_id: source.id, title: id === B ? "다른 업무" : "발주 업무", idea: "발주 승인 개선", current_version: empty ? 0 : 1, updated_at: new Date().toISOString(), conversation_brief: brief }, revision: { version: empty ? 0 : 1, snapshot: value }, proposal: null as any, job: null as any, messages: [], revisions: [], screen_previews: [] };
+  return { project: { id, source_id: source.id, title: id === B ? "다른 업무" : "발주 업무", idea: "발주 승인 개선", current_version: empty ? 0 : 1, updated_at: new Date().toISOString(), conversation_brief: brief }, revision: { version: empty ? 0 : 1, snapshot: value }, proposal: null as any, job: null as any, messages: [], revisions: [], screen_previews: [], ai_revision: { has_draft: false, used: false } };
 }
 async function setup(page: Page, options: { pending?: boolean; empty?: boolean; questions?: boolean } = {}) {
   const all: Record<string, ReturnType<typeof data>> = { [A]: data(A, options.empty), [B]: data(B) };
@@ -213,12 +213,14 @@ test("이전 프로젝트의 편집 저장 응답은 현재 프로젝트의 복�
   await expect(page.getByLabel("제품 목표 편집")).toHaveValue("B에서 이어 쓰는 내용");
 });
 
-test("검토 화면으로 재진입해도 보관된 질문 답변을 보내기 전에 생성할 수 없다", async ({ page }) => {
+test("초안 이후 재진입하면 이전 질문의 보관된 답변을 다시 표시하지 않는다", async ({ page }) => {
   const state = await setup(page, { pending: true, questions: true });
+  state.all[A].ai_revision.has_draft = true;
   await page.evaluate(({ owner, A }) => sessionStorage.setItem(`hplan-tab-draft.v1:${encodeURIComponent(owner + ":" + A)}:dialogue:discussion:decision`, JSON.stringify({ choice: "custom", custom: "담당자에게 확인 중", sent: false })), { owner, A });
   await page.reload();
-  await page.getByRole("button", { name: "AI로 정리하기", exact: true }).click();
-  await expect(page.getByLabel("질문 직접 답변")).toHaveValue("담당자에게 확인 중");
+  await page.getByRole("button", { name: "바꿀 내용 입력하기", exact: true }).click();
+  await expect(page.getByLabel("질문 직접 답변")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "AI 수정 요청", exact: true })).toBeDisabled();
   expect(state.jobs).toHaveLength(0);
 });
 

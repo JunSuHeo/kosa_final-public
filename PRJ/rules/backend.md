@@ -210,6 +210,8 @@ FastAPI의 `mount`는 앱별로 판단한다.
 
 ## 정책 기반 생성
 
+초안 저장 이후에는 `draft_revision.py`에서 생성 이력을 읽고 `main.py`의 프로젝트 행 잠금 안에서 새 AI 요청을 검증한다. `kind=revise`만 가능하며, 수정안 저장에 성공하면 승인 여부와 관계없이 프로젝트당 1회를 사용한다. worker는 `revision.v1`의 수정 단계만 호출하고 구조·근거를 서버에서 검사한다. 기존 초안 생성의 질문·검토·보정은 그대로다.
+
 `planning_schema.py`는 선택적 Snapshot.planning 계약, `planning.py`는 근거·연결 검사, `planning_pipeline.py`는 구간별 대화 정리·질문 대기·단계별 재개·의미 검토를 담당한다. 정책 근거 검사(`planning.validate_evidence`)는 출처 규칙을 먼저 검사한 뒤 제공되지 않은 근거 ID·원문에 없거나 공백뿐인 인용을 제거하고, 근거가 모두 빠진 확정 정책을 `unresolved`/`inference`로 낮추며 그 정책의 대체를 무효로 한다(대체된 정책은 이전 상태 유지). `call(..., check=)`로 체크포인트 저장 전에 정리해 제거한 인용문을 저장하지 않고, 제거·강등을 `partial.policy_evidence_removed`에 남긴다(job은 계속 진행). 새 업무 대화 job은 business.v3에 고정한다. 기존 JSONB partial/snapshot을 사용하며 신규 테이블은 없다. 중요한 질문은 answers API의 question_round로 검증한다. 승인 때 구조·의미 차단을 다시 확인한다. [계약·검증 안내](../docs/planning-simulation.md).
 
 ## 저장소 UI 생성 컨텍스트

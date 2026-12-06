@@ -730,13 +730,8 @@ def test_a_foreign_or_altered_implementation_pack_never_reaches_a_model(client, 
     role_reviews.process_review(report["id"])
     view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
     assert {agent["error"] for agent in view["agents"]} == {stage_evidence.DAMAGED}
-    original = worker.generate
-
-    def generate(stage, context, job):
-        assert stage != "implementation", "must not reach the implementation model"
-        return original(stage, context, job)
-    monkeypatch.setattr(worker, "generate", generate)
-    result = job(client, pid, "generate")
+    monkeypatch.setattr(worker, "generate", lambda *args: pytest.fail("must not reach the revision model"))
+    result = job(client, pid, "revise", "제품 목표를 수정해 주세요")
     assert result["job"]["status"] == "failed" and result["job"]["error"] == stage_evidence.DAMAGED
     # A pack of another code snapshot is refused before anything starts.
     foreign = {**pack, "snapshot_id": "00000000-0000-0000-0000-000000000000"}

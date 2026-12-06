@@ -7,12 +7,12 @@ from psycopg.types.json import Jsonb
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
-from . import stage_evidence
+from . import draft_revision, stage_evidence
 from .generation import generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
-from .planning import digest
+from .planning import digest, validate_evidence
 from .repositories import process_analysis
 from .repository_ui import bind_repository_ui, extract_repository_ui
 
@@ -99,10 +99,14 @@ def _process(job_id):
         project = c.execute(
             "SELECT * FROM studio_projects WHERE id=%s", (job["project_id"],)
         ).fetchone()
+        explicit_revision = job["prompt_version"] == draft_revision.PROMPT_VERSION
+        if not explicit_revision and draft_revision.state(c, project)["has_draft"]:
+            raise RuntimeError("초안이 이미 생성됐습니다. 바꿀 내용을 직접 적어 AI에 수정을 요청해 주세요.")
         revision = c.execute(
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s",
             (job["project_id"], job["base_version"]),
         ).fetchone()["snapshot"]
+        proposal = None
         if job["base_proposal_id"]:
             proposal = c.execute("SELECT * FROM studio_proposals WHERE id=%s AND project_id=%s AND status='pending'",
                                  (job["base_proposal_id"], job["project_id"])).fetchone()
@@ -141,6 +145,8 @@ def _process(job_id):
     partial, usage = job["partial"], job["usage"]
     # The implementation pack of the base snapshot, or one this job already stored; never rebuilt or changed.
     pack = stage_evidence.implementation(revision) or partial.get("implementation_evidence")
+    if explicit_revision and pack:
+        stage_evidence.implementation(revision, code_snapshot(project))
     if basis:
         context["snapshot"] = stage_evidence.without_pack(
             {k: v for k, v in revision.items() if k not in {"source_context", "design_profile"}}, pack)
@@ -167,7 +173,7 @@ def _process(job_id):
         # The issues the user saw on the draft (semantic ones included). Policy check must see them, or it asks
         # which errors to fix on every answer round.
         context["issues"] = proposal["issues"]
-    enhanced = partial.get("pipeline_version") == "planning.v1"
+    enhanced = not explicit_revision and partial.get("pipeline_version") == "planning.v1"
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
     if job["kind"] == "discuss":
@@ -215,7 +221,31 @@ def _process(job_id):
                 )
         return
     if job["kind"] in {"revise", "repair"}:
-        if enhanced:
+        if explicit_revision:
+            revision_context = {key: context[key] for key in (
+                "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui"
+            ) if key in context}
+            revision_context["request_message_id"] = str(partial["history_cutoff"])
+            original_planning = revision.get("planning")
+
+            def check_revision(result):
+                if not original_planning or result.get("planning") in (None, original_planning):
+                    return
+                policies = result["planning"]["policies"]
+                if not {p["id"] for p in original_planning["policies"]} <= {p["id"] for p in policies}:
+                    raise RuntimeError("이전 업무 정책이 누락되었습니다.")
+                removed = validate_evidence(policies, pipeline.messages_for(job), basis, original_planning["policies"])
+                if removed:
+                    partial.setdefault("policy_evidence_removed", {})["revise"] = removed
+
+            candidate = copy.deepcopy(pipeline.call("revise", revision_context, job, partial, usage, persist, generate, check=check_revision))
+            if pack and candidate.get("implementation") == revision_context["snapshot"].get("implementation"):
+                candidate["implementation"] = revision["implementation"]
+            if not original_planning:
+                candidate.pop("planning", None)
+            elif candidate.get("planning") is None:
+                candidate["planning"] = original_planning
+        elif enhanced:
             candidate = pipeline.call(job["kind"], context, job, partial, usage, persist, generate)
             candidate = copy.deepcopy(candidate)
         else:
@@ -284,6 +314,8 @@ def _process(job_id):
         candidate = pipeline.enrich(candidate, context, job, persist, generate)
     issues, diff = review(revision, candidate)
     semantic = {"issues": [], "conflicts": []}
+    if explicit_revision and not diff:
+        raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
     if enhanced:
         semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_initial")
         if semantic["conflicts"]:
@@ -291,7 +323,7 @@ def _process(job_id):
             return
         issues += semantic["issues"]
     dropped = []
-    if any(i["severity"] == "blocking" for i in issues):
+    if not explicit_revision and any(i["severity"] == "blocking" for i in issues):
         repair_context = {**context, "snapshot": stage_evidence.without_pack({k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, pack), "issues": issues}
         if enhanced:
             repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, generate, "repair_result")
@@ -303,7 +335,7 @@ def _process(job_id):
         dropped = dropped_ids(candidate, repaired)
     if dropped:  # an automatic repair fixes links; it may not delete planning items
         log.info("repair_discarded job=%s dropped=%s", job_id, ",".join(dropped[:20]))
-    elif any(i["severity"] == "blocking" for i in issues):
+    elif not explicit_revision and any(i["severity"] == "blocking" for i in issues):
         if basis:
             repaired["source_context"] = basis
             if pack:
@@ -321,7 +353,13 @@ def _process(job_id):
                 pipeline.wait(job, partial, usage, semantic["conflicts"])
                 return
             issues += semantic["issues"]
-    if enhanced:
+    if explicit_revision and proposal and revision.get("planning"):
+        with connect() as c:
+            previous = (pipeline.saved_semantic_issues(c, proposal) if proposal["job_id"] else
+                        [i for i in proposal["issues"] if i["target"] == "planning-semantic"])
+        semantic["issues"] = draft_revision.unchanged_issues(previous, revision, candidate, diff)
+        issues += semantic["issues"]
+    if enhanced or (explicit_revision and candidate.get("planning")):
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
         if not persist(job_id, partial=partial, usage=usage):
             return
@@ -346,7 +384,7 @@ def _process(job_id):
         confirmed = c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         # Approval always compares against the confirmed revision, even when editing a draft.
         issues, diff = review(confirmed, candidate)
-        if enhanced:
+        if enhanced or explicit_revision:
             issues += semantic["issues"]
         c.execute("UPDATE studio_proposals SET status='superseded' WHERE project_id=%s AND status='pending'", (p["id"],))
         c.execute(
@@ -371,9 +409,11 @@ def _process(job_id):
             "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)",
             (
                 p["id"],
-                "초안을 준비했어요. 내용 확인에서 정리가 필요한 항목과 해결 방법을 확인해 주세요."
+                "요청한 수정안을 준비했어요. 내용 확인에서 변경 사항을 확인해 주세요."
+                if explicit_revision
+                else "초안을 준비했어요. 내용 확인에서 정리가 필요한 항목과 해결 방법을 확인해 주세요."
                 if blocked
-                else "기획 내용·기능 상세·업무 흐름·화면 시안을 준비했어요. 대화로 더 다듬거나 내용 확인에서 현업 확인본으로 저장해 주세요.",
+                else "기획 내용·기능 상세·업무 흐름·화면 시안을 준비했어요. 내용 확인에서 초안을 확인해 주세요.",
             ),
         )
 

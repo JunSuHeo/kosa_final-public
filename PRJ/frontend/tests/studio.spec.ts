@@ -120,7 +120,7 @@ test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본�
   expect(errors).toEqual([]);
 });
 
-test("미확정 시안의 요소를 대화에 붙여 수정하고 최초 초안을 거절해도 계속 대화한다", async ({
+test("미확정 시안에 AI 수정안을 한 번만 만들고 거절해도 한도를 유지한다", async ({
   page,
 }) => {
   const id = await begin(page);
@@ -131,35 +131,24 @@ test("미확정 시안의 요소를 대화에 붙여 수정하고 최초 초안�
   const heading = page.locator(".wire-page .wire-heading");
   await heading.click();
   await expect(page.locator(".mention")).toContainText("선택한 항목 수정하기");
-  await page.getByLabel("업무 대화 입력").fill("발주 승인 현황");
-  await page.getByRole("button", { name: "업무 대화 보내기" }).click();
-  await expect(page.locator(".draft-action")).toBeEnabled();
-  await page.locator(".draft-action").click();
+  await page.getByLabel("AI 수정 요청 입력").fill("발주 승인 현황");
+  await page.getByRole("button", { name: "AI 수정 요청", exact: true }).click();
   await expect(heading).toContainText("발주 승인 현황");
   await expect(heading).toHaveClass(/block-changed/);
   const after = await readBundle(page, id);
   expect(after.proposal.id).not.toBe(before.proposal.id);
   expect(after.project.current_version).toBe(0);
+  expect(after.ai_revision).toEqual({ has_draft: true, used: true });
+  await expect(page.locator(".question-card")).toHaveCount(0);
+  await expect(page.getByLabel("AI 수정 요청 입력")).toBeDisabled();
   await page.locator(".review-chat-card").click();
   await page
     .getByRole("button", { name: "이 초안 사용 안 함", exact: true })
     .click();
   await page.getByRole("button", { name: "업무 대화", exact: true }).click();
-  await page
-    .getByLabel("업무 대화 입력")
-    .fill("예외 처리 기준부터 다시 정리할게요.");
-  const discussed = page.waitForResponse(response =>
-    response.request().method() === "POST" && response.url().endsWith("/jobs") &&
-    response.request().postDataJSON()?.kind === "discuss");
-  await page.getByRole("button", { name: "업무 대화 보내기" }).click();
-  const discussion = await (await discussed).json();
-  await expect.poll(async () => {
-    const job = (await readBundle(page, id)).job;
-    return job.id === discussion.id && job.status === "completed";
-  }).toBeTruthy();
-  await expect(page.locator(".draft-action")).toBeEnabled();
-  await draft(page);
-  expect((await readBundle(page, id)).proposal).not.toBeNull();
+  await expect(page.getByLabel("AI 수정 요청 입력")).toBeDisabled();
+  await expect(page.locator(".draft-action")).toHaveCount(0);
+  expect((await readBundle(page, id)).proposal).toBeNull();
 });
 
 test("모바일 대화·산출물 전환과 화면 요소 선택이 가능하다", async ({
