@@ -20,15 +20,30 @@ log = logging.getLogger(__name__)
 STAGES = ["prd", "features", "flow", "wireframes", "implementation", "validation"]
 
 
-def artifact_parts(snapshot):
-    return (
-        snapshot["prd"]["sections"],
-        snapshot["requirements"],
-        snapshot["features"],
-        snapshot["flow"]["nodes"],
-        snapshot["screens"],
-        snapshot.get("implementation"),
-    )
+def dropped_ids(original, candidate):
+    """Planning item IDs of original that candidate no longer has. Flow edges are left out: a repair may drop a broken edge."""
+    def ids(snapshot):
+        plan = snapshot.get("implementation") or {}
+        return {f"{kind}:{item['id']}" for kind, items in (
+            ("prd", snapshot["prd"]["sections"]), ("requirement", snapshot["requirements"]),
+            ("feature", snapshot["features"]), ("node", snapshot["flow"]["nodes"]), ("screen", snapshot["screens"]),
+            ("task", plan.get("tasks", [])), ("acceptance", plan.get("acceptance", [])),
+        ) for item in items}
+    return sorted(ids(original) - ids(candidate))
+
+
+def restore_dropped(original, candidate, job_id):
+    """A repair returns the whole snapshot; a part the model left empty keeps the original instead of being wiped."""
+    restored = []
+    for key, part in (("prd", lambda s: s["prd"]["sections"]), ("requirements", lambda s: s["requirements"]),
+                      ("features", lambda s: s["features"]), ("flow", lambda s: s["flow"]["nodes"]),
+                      ("screens", lambda s: s["screens"]), ("implementation", lambda s: s.get("implementation"))):
+        if part(original) and not part(candidate):
+            candidate[key] = copy.deepcopy(original[key])
+            restored.append(key)
+    if restored:
+        log.info("repair_restored job=%s parts=%s", job_id, ",".join(restored))
+    return candidate
 
 
 def persist(job_id, **values):
@@ -148,6 +163,10 @@ def _process(job_id):
             if not persist(job_id, partial=partial):
                 return
         context["repository_ui"] = partial["repository_ui"]
+    if job["kind"] == "repair":
+        # The issues the user saw on the draft (semantic ones included). Policy check must see them, or it asks
+        # which errors to fix on every answer round.
+        context["issues"] = proposal["issues"]
     enhanced = partial.get("pipeline_version") == "planning.v1"
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
@@ -196,14 +215,14 @@ def _process(job_id):
                 )
         return
     if job["kind"] in {"revise", "repair"}:
-        if job["kind"] == "repair":
-            context["issues"] = review(revision, revision)[0]
         if enhanced:
             candidate = pipeline.call(job["kind"], context, job, partial, usage, persist, generate)
             candidate = copy.deepcopy(candidate)
         else:
             candidate, tokens = generate(job["kind"], context, job)
             usage += [tokens]
+        if job["kind"] == "repair":
+            candidate = restore_dropped(revision, candidate, job_id)
     else:
         for stage in (STAGES if enhanced else STAGES[STAGES.index(job["stage"]) :]):
             if stage == "validation" or (stage == "implementation" and not basis):
@@ -271,6 +290,7 @@ def _process(job_id):
             pipeline.wait(job, partial, usage, semantic["conflicts"])
             return
         issues += semantic["issues"]
+    dropped = []
     if any(i["severity"] == "blocking" for i in issues):
         repair_context = {**context, "snapshot": stage_evidence.without_pack({k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, pack), "issues": issues}
         if enhanced:
@@ -279,6 +299,11 @@ def _process(job_id):
         else:
             repaired, tokens = generate("repair", repair_context, job)
             usage += [tokens]
+        repaired = restore_dropped(candidate, repaired, job_id)
+        dropped = dropped_ids(candidate, repaired)
+    if dropped:  # an automatic repair fixes links; it may not delete planning items
+        log.info("repair_discarded job=%s dropped=%s", job_id, ",".join(dropped[:20]))
+    elif any(i["severity"] == "blocking" for i in issues):
         if basis:
             repaired["source_context"] = basis
             if pack:
@@ -286,19 +311,16 @@ def _process(job_id):
             repaired = bind_repository_ui(repaired, context.get("repository_ui", {}), revision)
         if revision.get("design_profile"):
             repaired["design_profile"] = revision["design_profile"]
-        if all(not original or updated for original, updated in zip(
-            artifact_parts(candidate), artifact_parts(repaired)
-        )):
-            candidate = repaired
-            if enhanced:
-                candidate = pipeline.enrich(candidate, {**context, "issues": issues}, job, persist, generate, "experience_repaired")
-            issues, diff = review(revision, candidate)
-            if enhanced:
-                semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
-                if semantic["conflicts"]:
-                    pipeline.wait(job, partial, usage, semantic["conflicts"])
-                    return
-                issues += semantic["issues"]
+        candidate = repaired
+        if enhanced:
+            candidate = pipeline.enrich(candidate, {**context, "issues": issues}, job, persist, generate, "experience_repaired")
+        issues, diff = review(revision, candidate)
+        if enhanced:
+            semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
+            if semantic["conflicts"]:
+                pipeline.wait(job, partial, usage, semantic["conflicts"])
+                return
+            issues += semantic["issues"]
     if enhanced:
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
         if not persist(job_id, partial=partial, usage=usage):

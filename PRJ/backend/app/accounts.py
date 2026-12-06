@@ -84,7 +84,8 @@ def public_account(row):
 def read_policy(c):
     policy = {role: {p: False for p in PERMISSIONS} for role in ROLES}
     for row in c.execute('SELECT * FROM studio_role_permissions').fetchall():
-        if row['permission'] in PERMISSIONS:
+        # A newer release may have added roles to the shared database first.
+        if row['role'] in policy and row['permission'] in PERMISSIONS:
             policy[row['role']][row['permission']] = row['enabled']
     for role in ROLES:
         for permission, owner in FIXED.items():

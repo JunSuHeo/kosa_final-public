@@ -59,7 +59,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 1. `POST /api/projects`는 프로젝트·초기 revision 0·generate job을 한 트랜잭션으로 만든다.
 2. worker는 `questions` 결과를 저장하고 `awaiting_answers`로 반환한다. 답변 대기 중 worker를 점유하지 않는다.
-3. 답변 뒤 `prd → features → flow → wireframes → implementation → validation`으로 진행한다. 저장소 기준이 없으면 implementation은 건너뛴다.
+3. 답변 뒤 `prd → features → flow → wireframes → implementation → validation`으로 진행한다. 저장소 기준이 없으면 implementation은 건너뛴다. 결과에 blocking이 있으면 repair를 한 번 호출한다. repair 결과에서 비어 있는 산출물 단위(PRD 전체, 요구사항, 기능, 흐름 전체, 화면, 구현 계획)는 원래 후보의 값을 쓰고(`worker.restore_dropped`, 로그 `repair_restored job=… parts=…`) 병합본 전체를 다시 검증한다. 병합 뒤에도 원래 후보의 기획 항목 ID(PRD 섹션·요구사항·기능·흐름 노드·화면·구현 작업·수용 기준)가 빠지면 repair 결과를 쓰지 않는다(`worker.dropped_ids`, 로그 `repair_discarded job=… dropped=…`). 흐름 연결선은 끊긴 연결을 지우는 수정이 있을 수 있어 검사하지 않는다. 수정 요청 경로의 repair job도 `restore_dropped`를 쓴다.
 4. 단계별 결과·usage를 저장하고 proposal 생성 후 job은 `waiting_review`가 된다.
 5. approve는 기준 버전·blocking·경고 확인을 재검증한다. 프로젝트 row lock 아래 새 revision과 관련 상태를 원자 처리한다.
 
@@ -199,7 +199,7 @@ FastAPI의 `mount`는 앱별로 판단한다.
 
 ## 저장소 지식 검색 평가
 
-- `scripts/knowledge_retrieval/`: `golden.json`(고정 커밋 저장소 2개, 한국어 요청과 정답 파일, `needs_graph` 표시), `evaluate.py`, 평가 전용 pgvector `compose.yaml`(프로젝트 `studio-knowledge-eval`, 127.0.0.1:54341, tmpfs).
+- `scripts/knowledge_retrieval/`: `golden.json`(고정 커밋 저장소 4개: studio·jpetstore는 version 1 28케이스, realworld·mall-tiny는 version 2 24케이스(AI 초안, JS 검수 필요), 한국어 요청과 정답 파일, `needs_graph` 표시. 요약은 `version:N`으로도 나뉜다), `evaluate.py`, 평가 전용 pgvector `compose.yaml`(프로젝트 `studio-knowledge-eval`, 127.0.0.1:54341, tmpfs).
 - `evaluate.py`는 `repositories.process_analysis`로 실제 분석·Graphify·임베딩을 거친 뒤 `planning_context`(`keyword`, `keyword_graph`, 하이브리드를 켠 `hybrid_tests`와 그 fallback은 knowledge-v4 스냅샷)와 `source_knowledge.search`(`vector_graph`, v4 스냅샷은 `vector_graph_v4`)를 그대로 호출해 recall@5/@10·MRR을 케이스별·전체·needs_graph·저장소별로 출력한다. 규칙 파일을 뺀 순위(`:no_rules`)도 함께 계산한다. 전략은 `STRATEGIES`에 함수를 등록해 추가한다.
 - libpq가 해석한 접속 대상(쿼리의 host/hostaddr/service 재정의 포함)과 실제 연결의 host·port·DB가 루프백 `studio_knowledge_eval`이 아니면 중단하고, `PGHOST` 등 대상 환경변수를 지우며 서비스 `.env`를 읽지 않는다. 재사용한 인덱스의 임베딩 모델·Graphify 버전이 실행 옵션과 다르면 중단하고, 보고서 `repos`에 인덱스 저장 모델을 남긴다. 대상 저장소는 `--repos-root`의 scratch에 클론한다. Graphify 실행 파일(`graphify-requirements.txt`로 만든 별도 환경)과 Ollama `embeddinggemma`가 필요하다. 사용법은 `evaluate.py` 상단, 기준선은 [작업 기록](../../.agents/workflow/JS/2026-12-03-knowledge-retrieval/README.md).
 - `api_spec_pack_eval.py`는 `--cases`의 고정 기획(기본 `api_spec_cases_realworld.json`, 저장소·커밋을 파일에 고정. `api_spec_cases.json`은 확인 가능한 경로가 없는 jpetstore 기록)으로 근거 묶음 없음/있음 두 조건의 API 명세를 실제 모델로 만들고 제품 형식·근거 검증과 경로 확인기를 거쳐 route 검증 통과율과 기대 경로 재현을 비교한다. 유료 호출이며 호출 수(케이스 × 2 × `--repeats`)를 먼저 출력한다. 모델을 부르기 전에 제품 경로 확인기로 스냅샷의 경로를 추출해, 기대 경로 중 확인할 수 없는 것이 있으면 중단한다(화면 이름을 반환하는 컨트롤러는 API 경로로 추출되지 않는다). `--dry-run`은 기본 근거와 묶음만 만들고 모델을 호출하지 않는다. 기대 경로와 모델 경로는 제품 `normalize_path`로 비교한다(경로 변수 이름 무시). 기본 근거·묶음 모두 제품처럼 DB 연결 없이 임베딩한 뒤 조회하고, 재사용한 인덱스는 `evaluate.index_options`로 임베딩 모델·Graphify 버전을 확인해 보고서 `repo.index_embedding_model`에 남긴다. `--llm-env`에서는 공급자·모델·키 항목만 읽고 출력하지 않는다. 기록은 [PR3 기록](../../.agents/workflow/JS/2026-12-03-knowledge-retrieval/pr3-api-spec-pack.md).

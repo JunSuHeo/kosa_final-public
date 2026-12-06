@@ -29,11 +29,17 @@ test("로그인 전에는 계정과 업무 데이터를 표시하지 않고 빈 
   await expect(form).not.toContainText(password);
   await expect(page.getByLabel("아이디", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("비밀번호", { exact: true })).toHaveValue("");
+  const submit = form.getByRole("button", { name: "로그인", exact: true });
+  await expect(submit).toBeEnabled();
+  await expect(submit).toHaveCSS("background-color", "rgb(185, 28, 28)");
+  await expect(submit).toHaveCSS("color", "rgb(255, 255, 255)");
   await page.screenshot({
     path: "test-results/hplan-login-desktop.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await submit.hover();
+  await expect(submit).toHaveCSS("background-color", "rgb(153, 27, 27)");
+  await submit.click();
   expect(
     await page
       .getByLabel("아이디", { exact: true })
@@ -126,10 +132,36 @@ test("오입력은 ID를 유지하고 비밀번호를 지우며 표시 전환·E
     .getByRole("button", { name: "비밀번호 숨기기", exact: true })
     .click();
   await expect(pw).toHaveAttribute("type", "password");
-  await pw.press("Enter");
+  const submit = page.getByRole("button", { name: "로그인", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(submit).toBeFocused();
+  await expect(submit).toHaveCSS("outline-style", "solid");
+  await expect(submit).toHaveCSS("outline-width", "2px");
+
+  let releaseLogin!: () => void;
+  const pendingLogin = new Promise<void>((resolve) => {
+    releaseLogin = resolve;
+  });
+  await page.route(
+    "**/api/auth/login",
+    async (route) => {
+      await pendingLogin;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.keyboard.press("Enter");
+    const busySubmit = page.getByRole("button", { name: "로그인 중", exact: true });
+    await expect(busySubmit).toBeDisabled();
+    await expect(busySubmit).toHaveCSS("opacity", "0.48");
+  } finally {
+    releaseLogin();
+  }
   await expect(page.getByRole("alert")).toContainText(
     "ID 또는 비밀번호를 확인해 주세요",
   );
+  await expect(submit).toBeEnabled();
   await expect(id).toHaveValue("wrong");
   await expect(pw).toHaveValue("");
   await expect(pw).toBeFocused();
@@ -193,6 +225,9 @@ test("모바일 로그인과 로그아웃 후 직접 프로젝트 주소 재진�
     form.getByRole("heading", { name: "업무 기획을 시작해 보세요" }),
   ).toBeVisible();
   await expect(form.locator(".login-emblem")).toHaveCount(0);
+  const submit = form.getByRole("button", { name: "로그인", exact: true });
+  await expect(submit).toBeEnabled();
+  await expect(submit).toHaveCSS("background-color", "rgb(185, 28, 28)");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );
@@ -202,7 +237,7 @@ test("모바일 로그인과 로그아웃 후 직접 프로젝트 주소 재진�
   });
   await page.getByLabel("아이디", { exact: true }).fill("admin");
   await page.getByLabel("비밀번호", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await submit.click();
   await expect(page.getByLabel("기획 도구")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(project.id));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
