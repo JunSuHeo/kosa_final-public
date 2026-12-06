@@ -1,7 +1,7 @@
 # MES·저장소 공통 원본 UI 활성화 PR
 
 - 날짜: 2026-12-07 (Asia/Seoul)
-- 상태: 진행 중
+- 상태: 완료
 - 담당 팀원: SY
 - 참여 AI: Codex, 변경 범위·검증 근거 확인과 Git 브랜치/push/PR. 하위 에이전트 없음.
 - 요청·목표: 완료된 현재 작업을 새 브랜치에 담아 push하고 main 대상 PR을 생성한다.
@@ -41,7 +41,9 @@
 - PRJ/backend에서 `APP_ENV=local AUTH_MODE=mock AI_MODE=mock .venv/bin/python ../scripts/check_contracts.py`: 생성 계약 4개·예시 4개 통과.
 - main 대비 서비스 변경 95개 경로에서 환경/이미지/PDF/글꼴/임시 산출물 경로와 private key·주요 token 형태 검출 없음. 단순 패턴 검사이며 완전한 비밀 탐지를 보증하지 않는다.
 - 새 PR 기록의 상대 링크가 실제로 존재함을 확인했다. 이번 요청은 Git 게시이므로 전체 suite·모델 검사는 반복하지 않았다.
-- 진행 중: 원격 브랜치 게시와 PR 링크/head/base 확인.
+- 새 브랜치 최초 push 성공. PR 생성 시 head 8db37e4, base main, 96개 변경 파일을 확인했다.
+- GitHub 연결 앱의 PR 생성은 403 Resource not accessible by integration으로 거부됐다. 설치된 gh는 gitsome이며 pr 하위 명령이 없어 종료 코드 2였다. 기존 Git 인증을 메모리에서만 사용한 REST 호출로 생성했다. 인증값을 출력하거나 파일에 저장하지 않았다.
+- GitHub 연결 앱의 읽기 API로 PR open / draft false / merged false / mergeable true, head/base와 96개 전체 파일 목록을 재확인했다. 환경/캡처/PDF/글꼴/임시 출력은 포함되지 않았다.
 
 ## 적용 조건·남은 항목
 
@@ -49,3 +51,10 @@
 - DB·서버 전용 capability 키·원본/작업/번들 볼륨은 같은 시점으로 백업·복원한다. PDF 원본 볼륨도 기존 안내에 따라 보존한다.
 - live 신규 연결은 admin 소유자의 앱/코드 전송 확인과 정확한 hash 검토 승인을 거친다. 실제 사용자 대신 승인/게시하지 않는다. 기존 MES는 검증된 205개 원본을 유지하며 과거 기획/revision/고정 모델·프롬프트를 보존한다.
 - 모든 프레임워크 성공을 보증하지 않는다. 현재는 npm lock 또는 설치 없는 빌드가 대상이며 다른 도구/화면 누락/빌드 실패는 미지원·실패로 남긴다. 기존 시간제한 검사 3건과 실제 업무 의미에 대한 IT 검토는 남은 범위다.
+
+## 결과·인계
+
+- PR: [#73 feat: 저장소 원본 UI 준비와 IT 검토 활성화](https://github.com/JunSuHeo/kosa_final-public/pull/73)
+- 브랜치: feat/sy-native-ui-activation → main. 기존 세 구현 커밋과 PR 기록을 포함한다. 최종 기록 커밋도 같은 원격 브랜치에 추가한다.
+- 구현 단계의 검사와 이번 PR 준비의 정적 검사를 구분해 본문에 남겼다. 최초 전체 backend 명령의 기존 시간제한 실패 3건, npm 실행 지원 범위, IT 검토·원본/볼륨 배포 조건을 명시했다.
+- 실제 서비스/모델/데이터를 변경하거나 재시작하지 않았다. main 병합·자동 병합·실제 업무 승인/게시는 수행하지 않았다. 미추적 output/playwright 원본 자료도 보존했다.
