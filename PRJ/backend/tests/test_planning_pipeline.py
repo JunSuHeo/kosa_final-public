@@ -244,6 +244,16 @@ def test_unbacked_policy_evidence_keeps_the_job_going(client, repos, monkeypatch
     assert "MADE-UP-QUOTE" not in str(partial) and "MADE-UP-QUOTE" not in client.get(f"/api/projects/{pid}").text
 
 
+def test_superseded_policy_cannot_replace_the_policy_that_replaced_it():
+    message = [{"id": 1, "role": "user", "content": "질문하면 답해요"}]
+    old = {"id": "old", "statement": "미정", "status": "superseded", "origin": "user", "replaces": ["new"], "evidence": []}
+    new = {"id": "new", "statement": "질문에 답한다", "status": "confirmed", "origin": "user", "replaces": ["old"],
+           "evidence": [{"kind": "message", "id": "1", "quote": "질문하면 답해요"}]}
+    removed = validate_evidence([old, new], message, None)
+    assert (old["replaces"], new["replaces"]) == ([], ["old"])
+    assert removed == [{"policy_id": "old", "evidence": [], "downgraded": False, "cancelled_replaces": ["new"]}]
+
+
 def test_resumed_raw_checkpoint_is_cleaned_and_new_output_is_checked_before_storing():
     from app.planning_pipeline import call, checked
     raw = {"policies": [code_policy("confirmed", ("made-up-id", "RAW-QUOTE"))], "conflicts": [], "gaps": []}
@@ -297,7 +307,11 @@ def test_unresolved_scenarios_stay_documentary_and_invalid_bindings_block(client
         action.update(status="needs_confirmation", reason="담당자 확인 필요")
     for case in p["scenarios"]:
         case.update(status="needs_confirmation", reason="정책 확인 필요", initial=[], tables=[], steps=[])
+    p["scenarios"][0]["start_screen_id"] = ""
     assert not [i for i in planning_issues(snap) if i["severity"] == "blocking"]
+    ready_case = copy.deepcopy(snap)
+    ready_case["planning"]["scenarios"][0]["status"] = "ready"
+    assert any(i["target"] == ready_case["planning"]["scenarios"][0]["id"] and i["severity"] == "blocking" for i in planning_issues(ready_case))
     p["simulation"]["inputs"][0]["field_id"] = "missing-field"
     assert any(i["severity"] == "blocking" for i in planning_issues(snap))
 

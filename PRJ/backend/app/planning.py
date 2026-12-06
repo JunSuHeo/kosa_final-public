@@ -17,8 +17,9 @@ def validate_evidence(policies, messages, source, previous=None):
     as given. Then evidence that is not a given user message or code excerpt, or whose quote is blank or not in it, is
     removed instead of failing the job; a confirmed policy left with no evidence becomes unresolved/inference
     (inference can never be confirmed). Such a policy cannot replace others: its replaces is cleared and each replaced
-    policy keeps its status from `previous` (the policies the model was given). Returns the removals: IDs and reasons,
-    never quotes."""
+    policy keeps its status from `previous` (the policies the model was given). A superseded policy no longer applies, so
+    a replaces link from it to a policy still in force (a model writing the link both ways) is cancelled. Returns the
+    removals: IDs and reasons, never quotes."""
     messages = {str(m["id"]): m["content"] for m in messages if m.get("role", "user") == "user"}
     code = {e["id"]: e["quote"] for e in (source or {}).get("evidence", [])}
     ids = {p["id"] for p in policies}
@@ -58,6 +59,11 @@ def validate_evidence(policies, messages, source, previous=None):
                 record["restored"] = restored
                 policy["replaces"] = []
         removed.append(record)
+    for policy in policies:
+        live = [name for name in policy["replaces"] if policy["status"] == "superseded" and by_id[name]["status"] != "superseded"]
+        if live:
+            policy["replaces"] = [name for name in policy["replaces"] if name not in live]
+            removed.append({"policy_id": policy["id"], "evidence": [], "downgraded": False, "cancelled_replaces": live})
     return removed
 
 
@@ -204,7 +210,9 @@ def planning_issues(snapshot):
             issue(case.id, "확인 필요·미지원 사례는 사유만 안내하고 가상 조작을 정의하지 않아야 합니다.")
         refs(case.id, case.feature_ids, feats)
         covered.update(case.feature_ids)
-        refs(case.id, [case.start_screen_id] + ([case.expected_screen_id] if case.expected_screen_id else []), screens)
+        # A case that is not ready never runs, so it may name no start screen (e.g. a screen the plan does not have).
+        start = [case.start_screen_id] if case.status == "ready" or case.start_screen_id else []
+        refs(case.id, start + ([case.expected_screen_id] if case.expected_screen_id else []), screens)
         assignments(case.id, case.initial)
         conditions(case.id, case.expected)
         if case.status == "ready" and not case.expected.conditions and not case.expected_screen_id and not case.expected_message and not case.expected_tables:
