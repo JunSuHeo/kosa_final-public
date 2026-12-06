@@ -12,7 +12,7 @@
 | API | `backend/app/ui_runtime.py` | 프로젝트의 `code_snapshot_id` 번들이 있으면 `ui_runtime.url`을 응답한다 |
 | 화면 | `frontend/src/SourceUiFrame.tsx`, `Wireframes.tsx` | sandbox iframe 표시, 메시지 송수신, 대체 표시 |
 
-어댑터는 현재 `catering`(React 18 + Mantine 7, `frontend/yarn.lock`) 하나다. 저장소별 어댑터 자동 생성은 범위 밖이다.
+어댑터는 `catering`(React 18 + Mantine 7, 원본 컴포넌트 빌드), `nexacro`(`.xadl`·`.xfdl`·`.xcss` 기반 재현), `idempiere`(ZK breeze 테마 CSS 기반 재현) 세 가지다. 저장소별 어댑터 자동 생성은 범위 밖이다.
 
 ## 실행 규칙
 
@@ -51,6 +51,19 @@
 - 로그인 화면(배치 form이며 비밀번호 입력이 있거나 제목에 "로그인")은 full이어도 셸 없이 대상 로그인 화면 틀로 표시한다.
 - 의존성은 `yarn install --frozen-lockfile --ignore-scripts`로 받는다. 빌드는 대상 저장소의 vite.config·postcss 설정·package scripts·`.env`·`public/`을 읽지 않고 어댑터의 `vite.config.mjs`로 실행한다. 설치와 빌드는 일회용 `node:24-bookworm-slim` 컨테이너에서 하며 빌드 단계는 `--network none`이다.
 
+
+### nexacro 어댑터
+
+- 대상 파일은 데이터로만 읽는다(`python3 -I`, 표준 라이브러리, DTD·엔티티가 있는 XML 거부, 프로젝트 밖 경로 거부). 대상 스크립트는 실행하지 않는다. 상용 Nexacro 런타임은 쓰지 않는다.
+- 가장 얕은 `*.xprj`(없으면 `*.xadl`)로 프로젝트를 찾고 `typedefinition.xml`·`environment.xml`로 접두사와 테마를 확인한다. `.xadl` 프레임 배치, Top/Left 프레임 폼의 정적 요소, `.xfdl`에서 가장 많이 쓴 cssclass, `.xcss`를 CSS로 바꾼 규칙과 참조된 테마 이미지만 번들에 넣는다.
+- 렌더러는 의존성 없는 JS이며 Nexacro 클래스 이름(`.Button`, `.Grid .head` 등)을 그대로 쓴다. 데이터셋 바인딩, 스크롤바·팝업·차트는 표시하지 않는다. 자세한 변환 범위는 `ui-runtime/adapters/nexacro/README.md`.
+
+### idempiere 어댑터
+
+- `org.idempiere.zk.*.theme`(breeze 우선)의 `theme.css.dsp` include를 순서대로 합치고 DSP/JSP 지시문을 제거한다. 해석할 수 없는 표현식은 해당 선언째 버리고 빌드 로그에 남긴다. 참조된 테마 이미지만 복사한다. Java/ZK 서버는 실행하지 않는다.
+- 렌더러는 ZK와 같은 class 이름의 DOM(데스크톱 헤더·메뉴 트리·창 탭, AD 창 툴바·검색·그리드·상세)을 만든다. ZK 기본 위젯 CSS는 저장소에 없어 `runtime/zk-base.css`로 근사한다. 실제 AD 창 배치는 DB 딕셔너리에 있으므로 반영하지 않는다. 자세한 내용은 `ui-runtime/adapters/idempiere/README.md`.
+- nexacro·idempiere 빌드는 대상 코드를 실행하지 않으므로 컨테이너 없이 호스트의 `python3`/`node`로 실행한다.
+
 ## 빌드와 실행
 
 ```sh
@@ -86,7 +99,7 @@ UI_RUNTIME_HOST_DIR=/절대경로/ui-runtime-out \
 
 ## 한계
 
-- 어댑터는 catering 하나다. 다른 저장소는 번들이 없으므로 기존 렌더러로 표시한다.
+- 어댑터는 catering·nexacro·idempiere 세 가지다. 어댑터가 없거나 번들을 빌드하지 않은 저장소는 기존 렌더러로 표시한다. nexacro·idempiere는 원본 런타임(상용 Nexacro 라이브러리, ZK 서버)을 쓰지 않는 재현이라 컴포넌트 모양은 근사값이다.
 - 런타임 서버에는 인증이 없다. snapshot ID를 아는 사람은 번들을 받을 수 있으므로 루프백 또는 신뢰된 네트워크에만 바인딩한다.
 - 번들에는 컴파일된 대상 프런트엔드 코드가 들어 있다. 배포·공유 범위는 원본 저장소 접근 권한과 같게 다룬다.
 - 사용자가 원본 앱에서 저장한 테마 설정은 반영하지 않는다. 대상 기본 테마를 사용한다.
