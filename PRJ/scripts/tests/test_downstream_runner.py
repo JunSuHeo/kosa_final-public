@@ -137,6 +137,12 @@ def test_summary_counts_missing_records_as_failures_and_excludes_pilot(tmp_path)
     assert "탐색적 결과" in md and "no_record" in md and md.count("| llm | petstore-") - md.count(f"| llm | {r.PILOT} |") == 8
 
 
+def test_registered_request_conflicts_are_not_regressions():
+    baseline = {"A#keep": "pass", "A#old_rule": "pass"}
+    existing = {"A#keep": "fail", "A#old_rule": "fail"}
+    assert r.regressions(baseline, existing, ["A#old_rule"]) == (["A#keep"], [])
+
+
 def test_summary_with_only_pilot_records_is_not_judged(tmp_path):
     write_records(tmp_path, [record(r.PILOT, "studio", 1, True), record(r.PILOT, "llm", 1, True)])
     assert r.summarize(r.load_records(tmp_path))["verdict"] == "미실행"

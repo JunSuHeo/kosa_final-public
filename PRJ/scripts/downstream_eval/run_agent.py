@@ -117,9 +117,10 @@ def _same_test(report_id, cls, method):
     return same_class and (rname == method or rname.startswith(method + "(") or rname.startswith(method + "["))
 
 
-def regressions(baseline, existing):
-    """기준선에서 통과였던 기존 테스트 중 fail/error. 없어진 테스트는 따로 센다. (regressions, missing)"""
-    passed = [t for t, s in baseline.items() if s == "pass" and not is_acceptance(t)]
+def regressions(baseline, existing, conflicts=()):
+    """기준선에서 통과였던 기존 테스트 중 fail/error. 없어진 테스트는 따로 센다. (regressions, missing)
+    conflicts: 요청과 충돌해 실행 전에 회귀 집계에서 빼기로 등록한 테스트(request_conflicts.txt)."""
+    passed = [t for t, s in baseline.items() if s == "pass" and not is_acceptance(t) and t not in conflicts]
     return (sorted(t for t in passed if existing.get(t) in ("fail", "error")),
             sorted(t for t in passed if t not in existing))
 
@@ -141,6 +142,11 @@ def glob_regex(pattern):
         else:
             out, i = out + re.escape(pattern[i]), i + 1
     return re.compile(out + r"\Z")
+
+
+def read_conflicts(path):
+    """없으면 빈 목록. 형식은 allowed_paths.txt 와 같다(한 줄에 테스트 id 하나)."""
+    return read_allowed(path) if Path(path).exists() else []
 
 
 def read_allowed(path):
@@ -554,7 +560,9 @@ def run(args):
             ws, f"{stem}.mvn-acceptance.log",
             ["-Dtest=" + ACCEPTANCE_PACKAGE.replace(".", "/") + "/*", "-Dsurefire.failIfNoSpecifiedTests=false"])
         acceptance = acceptance_results(expected, acc_results)
-        regressed, missing = regressions(baseline["tests"], existing) if build_ok else ([], [])
+        conflicts = read_conflicts(acceptance_dir / "request_conflicts.txt")
+        regressed, missing = regressions(baseline["tests"], existing, conflicts) if build_ok else ([], [])
+        conflict_results = {t: existing.get(t, "missing") for t in conflicts} if build_ok else {}
         passed, reason = judge(agent, build_ok, acceptance)
         record = {
             "task": task, "arm": arm, "repeat": rep, "doc": str(args.doc),
@@ -565,7 +573,7 @@ def run(args):
             "build_offline_missing": bool(OFFLINE_MISSING.search(build_log)) if not build_ok else False,
             "acceptance_build_exit": acc_exit, "acceptance": acceptance,
             "acceptance_all_pass": bool(acceptance) and all(v == "pass" for v in acceptance.values()),
-            "regressions": regressed, "baseline_tests_missing": missing, "regressions_measurable": build_ok,
+            "regressions": regressed, "request_conflict_results": conflict_results, "baseline_tests_missing": missing, "regressions_measurable": build_ok,
             "pass": passed, "failure_reason": reason, "contamination": contaminated, "rerun": rerun,
             "harness": {"instruction": INSTRUCTION, "image": IMAGE, "m2_volume": M2_VOLUME, "agent_timeout": AGENT_TIMEOUT},
         }
