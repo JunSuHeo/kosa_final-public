@@ -1,0 +1,18 @@
+# Static host for source UI bundles (PRJ/docs/source-ui-runtime.md).
+# Serve it from an origin other than Studio web. Bundles load inside iframe sandbox="allow-scripts",
+# so their requests carry Origin: null; module scripts and fonts are CORS requests and need ACAO *.
+server {
+  listen 80;
+  root /usr/share/nginx/html;
+  autoindex off;
+  server_tokens off;
+
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-ancestors ${UI_RUNTIME_FRAME_ANCESTORS}" always;
+  add_header Access-Control-Allow-Origin "*" always;
+  add_header X-Content-Type-Options "nosniff" always;
+  add_header Referrer-Policy "no-referrer" always;
+
+  location = / { return 404; }
+  location ~ /\. { return 404; }
+  location / { try_files $uri =404; }
+}
