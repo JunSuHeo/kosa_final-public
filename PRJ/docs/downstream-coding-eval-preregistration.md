@@ -9,6 +9,7 @@
 - 정정 3 (2026-12-06, JS 결정, 파일럿 B군 재생성 전): B군 추론 강도를 A군 단계별 호출과 같은 low로 고정한다(`make_llm_doc.py`가 `reasoning.effort=low`를 보내고 호출 기록에 `reasoning_effort`를 남긴다). 추론 강도 미지정으로 만든 파일럿 B군 v1은 `llm.v1-default-effort.*`로 보존하고 본 평가에는 쓰지 않는다. §7에 반영했다.
 - 정정 4 (2026-12-06, JS 결정, 파일럿 실행 뒤·본 평가 문서 생성 전): 요청 전 동작을 고정한 기존 테스트 2개를 회귀 집계에서 뺀다. petstore-08의 `OrderServiceTest#shouldCallTheMapperToInsert`(주문 번호 100 고정), petstore-01의 `ProductMapperTest#searchProductList`(기존 검색 쿼리 결과 고정)다. 과제별 `acceptance/<task>/request_conflicts.txt`에 등록했고, 하네스는 이 테스트의 결과를 `request_conflict_results`로 따로 적고 회귀 수에는 넣지 않는다. 표에는 그대로 남긴다. 합격 테스트 작성 중 발견했고(acceptance.md), 실행 결과를 보기 전에 정했다. §7 보조 지표에 반영했다.
 - 순서 기록: 파일럿 petstore-06 문서는 합격 테스트 커밋(3af4244)보다 먼저 만들어졌다. 테스트 작성자는 문서를 열지 않았다. 본 평가 4과제 문서는 이 커밋 뒤에 만든다.
+- 정정 5 (2026-12-06, JS 결정, 본 평가 코딩 실행 결과를 보기 전): 본 평가 문서 생성에서 petstore-08·petstore-12의 A군이 blocking 1개로 승인되지 않아 §3 규칙대로 생성 실패로 기록했다(재생성하지 않는다). 두 과제의 A군 4회는 불합격으로 분모에 둔다. 사전 등록에 없던 B군 길이 상한은 처음 등록했던 고정 상한 12,000자를 쓴다(`make_llm_doc.py --fixed-max-chars 12000`, 호출 기록 `cap_source`). B군 4회는 그대로 실행한다. 두 과제를 빼지 않는다. 이 결정은 petstore-01 Studio 1회차 결과(통과)만 나온 시점에 했다.
 - 범위: 탐색적 평가다. 통계적 유의성을 주장하지 않는다.
 
 ## 1. 질문

@@ -49,7 +49,8 @@ def doc(extra=""):
 
 def args(tmp_path, repo_root, sha, **kw):
     base = dict(task_id="t-1", repo=str(repo_root), out=str(tmp_path / "out" / "t-1.llm.md"), model="m",
-                studio_doc=studio_doc(tmp_path), golden=golden(tmp_path, sha), dry_run=False, confirm_live=False)
+                studio_doc=studio_doc(tmp_path), golden=golden(tmp_path, sha), dry_run=False, confirm_live=False,
+                fixed_max_chars=None)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -118,6 +119,15 @@ def test_over_limit_is_failure_not_truncated(tmp_path, repo):
     assert (out / "t-1.llm.rejected.md").read_text(encoding="utf-8") == text
     record = __import__("json").loads((out / "t-1.llm.call.json").read_text(encoding="utf-8"))
     assert record["status"] == "failed" and record["error"].startswith("over_limit") and record["length"] == cap + 1
+
+
+def test_fixed_cap_when_studio_doc_failed(tmp_path, repo):
+    root, sha = repo
+    a = args(tmp_path, root, sha, confirm_live=True, studio_doc=None, fixed_max_chars=len(doc()) + 3)
+    assert m.run(a, post=fake_post(doc("가" * 4)), env={"OPENAI_API_KEY": "k"}) == 1
+    record = __import__("json").loads((tmp_path / "out" / "t-1.llm.call.json").read_text(encoding="utf-8"))
+    assert (record["cap_source"], record["max_chars"], record["studio_doc_chars"]) == ("fixed_after_studio_failure", len(doc()) + 3, None)
+    assert record["error"].startswith("over_limit")
 
 
 def test_at_limit_is_accepted(tmp_path, repo):

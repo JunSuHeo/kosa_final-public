@@ -122,10 +122,13 @@ def run(args, post=None, env=None):
     env = os.environ if env is None else env
     request, commit = load_task(args.task_id, args.golden)
     files = list_files(args.repo, commit)
-    studio = Path(args.studio_doc).read_text(encoding="utf-8")
-    if outline(studio) != OUTLINE:
-        raise Refused(f"A군 문서의 고정 헤딩이 템플릿 목차와 다릅니다: {outline(studio)}")
-    max_chars = measured_length(studio)
+    if args.studio_doc:
+        studio = Path(args.studio_doc).read_text(encoding="utf-8")
+        if outline(studio) != OUTLINE:
+            raise Refused(f"A군 문서의 고정 헤딩이 템플릿 목차와 다릅니다: {outline(studio)}")
+        max_chars, cap_source = measured_length(studio), "studio_doc"
+    else:  # A군 생성 실패 과제(사전 등록 정정 5): 고정 상한
+        studio, max_chars, cap_source = None, args.fixed_max_chars, "fixed_after_studio_failure"
     system, user = build_prompt(request, commit, files, max_chars)
     if args.dry_run:
         print(f"[system]\n{system}\n\n[user]\n{user}\n\n[files] {len(files)} [prompt chars] {len(system) + len(user)}")
@@ -150,7 +153,7 @@ def run(args, post=None, env=None):
     record = {
         "task_id": args.task_id, "model": args.model, "commit": commit, "file_count": len(files),
         "provider": "openai", "reasoning_effort": REASONING_EFFORT, "prompt_chars": len(system) + len(user), "max_chars": max_chars,
-        "studio_doc_chars": len(studio),
+        "cap_source": cap_source, "studio_doc_chars": len(studio) if studio else None,
         "started_at": datetime.now(timezone.utc).isoformat(), "status": "failed", "error": None,
         "length": None, "measured_length": None, "outline_match": None, "usage": {}, "response_id": None,
         "seconds": None,
@@ -192,7 +195,9 @@ def main(argv=None):
     parser.add_argument("--task-id", required=True)
     parser.add_argument("--repo", required=True, help="고정 커밋을 체크아웃한 jpetstore 경로")
     parser.add_argument("--out", required=True, help="Markdown 출력 경로. 호출 기록은 같은 이름의 .call.json")
-    parser.add_argument("--studio-doc", required=True, help="같은 과제 A군(Studio) Markdown export. 길이 상한과 목차 기준")
+    cap = parser.add_mutually_exclusive_group(required=True)
+    cap.add_argument("--studio-doc", help="같은 과제 A군(Studio) Markdown export. 길이 상한과 목차 기준")
+    cap.add_argument("--fixed-max-chars", type=int, help="A군 생성이 실패한 과제의 고정 상한(사전 등록 정정 5: 12000)")
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--golden", default=str(GOLDEN))
     parser.add_argument("--dry-run", action="store_true")
