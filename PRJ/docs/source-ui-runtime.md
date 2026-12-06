@@ -18,8 +18,9 @@
 
 - 대상 코드는 Studio 앱 번들에 넣지 않는다. 별도로 빌드한 정적 번들로만 실행하며, 다른 origin의 `sandbox="allow-scripts"` iframe(`allow-same-origin` 없음, opaque origin)에서 네트워크를 막은 채 실행한다.
 - AI가 만든 HTML·JS·CSS는 여전히 실행하지 않는다. 프레임에 전달하는 것은 검증된 화면 JSON뿐이다.
-- 런타임 서버 응답 헤더: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-ancestors <Studio origin>`, `Access-Control-Allow-Origin: *`(opaque origin에서 `crossorigin` 모듈 스크립트·글꼴을 읽기 위해 필요), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, 디렉터리 목록·숨김 경로 404.
+- 런타임 서버 응답 헤더: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; form-action 'none'; frame-ancestors <Studio origin>`, `Access-Control-Allow-Origin: *`(opaque origin에서 `crossorigin` 모듈 스크립트·글꼴을 읽기 위해 필요), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, 디렉터리 목록·숨김 경로 404.
 - 번들 안의 `fetch`·XHR·WebSocket·EventSource·`sendBeacon`은 어댑터의 net guard가 실패로 돌려준다. CSP `connect-src 'none'`이 두 번째 차단이다.
+- 남은 위험: 브라우저는 sandbox iframe이 자기 문서를 다른 주소로 이동하는 것을 막지 못하고 CSP에도 이를 막는 지시어가 없다. 대상 저장소의 JS가 실행되는 어댑터(catering)는 받은 화면 JSON을 이동 주소에 실어 보낼 수 있다. 그래서 업무 소유자가 등록한 저장소의 고정 커밋만 빌드하며, 신뢰할 수 없는 저장소에는 쓰지 않는다. 대상 JS를 실행하지 않는 어댑터(nexacro·idempiere)는 Studio가 작성한 렌더러만 실행하므로 해당하지 않는다. 완전한 차단이 필요하면 네트워크가 없는 서버 측 브라우저에서 이미지로 렌더하는 방식이 대안이다.
 - 응답에는 snapshot ID로 만든 URL만 있다. 커밋 SHA·경로·추출 힌트는 내보내지 않는다.
 
 ## 메시지 프로토콜 v1

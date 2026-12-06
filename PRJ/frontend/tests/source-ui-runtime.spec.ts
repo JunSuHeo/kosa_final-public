@@ -39,6 +39,7 @@ async function open(page: Page, uiRuntime: { url: string } | null) {
   await page.route(`${RUNTIME}/**`, route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "*", "Content-Security-Policy": "default-src 'self'; script-src 'self'; connect-src 'none'" };
+    if (path.startsWith("/stalled/")) return new Promise(() => {});
     if (path.startsWith("/silent/")) return route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html><p>no bundle</p>", headers });
     if (path.endsWith("/frame.js")) return route.fulfill({ contentType: "text/javascript", body: fixture("frame.js"), headers });
     return route.fulfill({ contentType: "text/html", body: fixture("index.html"), headers });
@@ -55,7 +56,7 @@ const frames = (page: Page) => page.locator("iframe.source-ui-frame");
 test("원본 UI 번들이 있으면 목록 썸네일과 상세를 격리된 iframe으로 표시하고 직접 편집은 기존 시안을 쓴다", async ({ page }) => {
   await open(page, { url: `${RUNTIME}/ok/index.html` });
   await expect(frames(page)).toHaveCount(2);
-  for (const attribute of [["sandbox", "allow-scripts"], ["referrerpolicy", "no-referrer"], ["loading", "lazy"]]) {
+  for (const attribute of [["sandbox", "allow-scripts"], ["referrerpolicy", "no-referrer"]]) {
     await expect(frames(page).first()).toHaveAttribute(attribute[0], attribute[1]);
   }
   await expect(page.frameLocator("iframe.source-ui-frame").first().getByRole("heading")).toHaveText("content:계약 목록");
@@ -85,8 +86,22 @@ test("번들이 없으면 원본 UI 선택 없이 기존 시안만 표시한다"
 test("번들이 오류를 보내면 기존 시안으로 대체한다", async ({ page }) => {
   await open(page, { url: `${RUNTIME}/broken/index.html` });
   await expect(page.locator(".wire-thumbnail .wire-page")).toHaveCount(2);
+  await expect(frames(page)).toHaveCount(2);
+  for (const frame of await frames(page).all()) await expect(frame).toBeHidden();
+});
+
+test("한 화면의 오류는 그 화면만 대체하고 다른 화면은 원본 UI로 표시한다", async ({ page }) => {
+  await open(page, { url: `${RUNTIME}/broken-list/index.html` });
+  await expect(page.locator(".wire-thumbnail .wire-page")).toHaveCount(1);
+  await expect(page.frameLocator("iframe.source-ui-frame >> visible=true").getByRole("heading")).toHaveText("content:계약 등록");
+});
+
+test("응답이 멈춘 번들도 8초 뒤 기존 시안으로 대체한다", async ({ page }) => {
+  await open(page, { url: `${RUNTIME}/stalled/index.html` });
+  await expect(page.locator(".wire-thumbnail .wire-page")).toHaveCount(2, { timeout: 15000 });
   await expect(frames(page)).toHaveCount(0);
 });
+
 
 test("준비 신호가 8초 안에 오지 않으면 기존 시안으로 대체한다", async ({ page }) => {
   await open(page, { url: `${RUNTIME}/silent/index.html` });
