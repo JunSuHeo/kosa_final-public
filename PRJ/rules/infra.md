@@ -38,7 +38,7 @@ DEVELOPER 역할(009 migration)을 배포·롤백하는 절차는 순서가 중�
 
 2026-11-20 이 체크아웃의 관리형 Supabase 앱은 별도 `planning-studio-supabase` 프로젝트의 웹 5178/API 8014에서 실제 인증·mock AI로 검증했다. 실행 명령은 [README의 Supabase 연결](../README.md#supabase-postgresql-연결), 실제 확인 사항은 [실계정 검증](../docs/supabase-verification.md#관리형-supabase-연결-검증-2026-11-20)을 따른다. 기존 기본 프로젝트의 로컬 DB·서비스와 구분한다.
 
-팀 개발용 `make up`은 저장소 루트에서 실행한다. `.env`와 `.env.supabase`로 Supabase 앱을 실행한다. `infra/dev.compose.yaml`은 기본적으로 체크아웃 전용 프로젝트와 자동 할당 포트를 사용하고, `.env.supabase`의 `STUDIO_COMPOSE_PROJECT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT`로 기존 앱을 재사용할 수 있다. 로컬 DB는 자동 실행하지 않는다. 나머지 공용 명령은 [팀 개발 가이드](../../README.md#자주-쓰는-명령)를 참고한다.
+팀 개발용 `make up`은 저장소 루트에서 실행한다. `.env`와 `.env.supabase`로 Supabase 앱을 실행한다. `infra/dev.compose.yaml`은 기본적으로 체크아웃 전용 프로젝트와 자동 할당 포트를 사용하고, `.env.supabase`의 `STUDIO_COMPOSE_PROJECT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT`로 기존 앱을 재사용할 수 있다. 로컬 DB는 자동 실행하지 않는다. `UI_RUNTIME_HOST_DIR`(기본 `~/.local/share/studio-ui-runtime`) 폴더가 있으면 `infra/ui-runtime.compose.yaml`과 `ui-runtime` 프로필을 더해 원본 UI 런타임 서버(기본 5190)도 띄우며, frame-ancestors 기본값은 `STUDIO_WEB_PORT`의 Studio 주소다. 폴더가 없으면 기존과 같다. 나머지 공용 명령은 [팀 개발 가이드](../../README.md#자주-쓰는-명령)를 참고한다.
 
 기존 상태를 먼저 확인한다. `.env` 원문은 로그에 출력하지 않는다.
 

@@ -88,7 +88,9 @@ UI_RUNTIME_HOST_DIR=/절대경로/ui-runtime-out \
 | `UI_RUNTIME_DIR` | API가 번들 존재를 확인하는 읽기 전용 경로. Compose는 `/var/lib/studio/ui-runtime` |
 | `UI_RUNTIME_HOST_DIR` | 호스트 out-root 절대 경로(Compose 마운트) |
 | `UI_RUNTIME_PORT` | 런타임 서버 루프백 포트. 기본 5190 |
-| `UI_RUNTIME_FRAME_ANCESTORS` | 프레임을 넣을 수 있는 Studio origin 목록. 기본 `http://127.0.0.1:5174 http://localhost:5174` |
+| `UI_RUNTIME_FRAME_ANCESTORS` | 프레임을 넣을 수 있는 Studio origin 목록. 기본 `http://127.0.0.1:${STUDIO_WEB_PORT} http://localhost:${STUDIO_WEB_PORT}`(미지정 시 5174). 자동 할당 웹 포트를 쓰면 직접 지정한다 |
+
+`make up`은 `UI_RUNTIME_HOST_DIR`(기본 `~/.local/share/studio-ui-runtime`) 폴더가 있으면 위 overlay와 프로필을 자동으로 더한다. `make ps`·`logs`·`down`도 같은 구성을 쓴다.
 
 두 API 설정이 모두 비면 기존 렌더러만 사용한다. 하나만 있거나 URL이 HTTP(S)가 아니거나 인증정보·query를 포함하거나 디렉터리가 절대 경로가 아니면 시작을 거부한다.
 

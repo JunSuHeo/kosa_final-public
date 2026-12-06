@@ -6,7 +6,7 @@ services:
     image: nginx:stable-alpine
     profiles: [ui-runtime]
     environment:
-      UI_RUNTIME_FRAME_ANCESTORS: ${UI_RUNTIME_FRAME_ANCESTORS:-http://127.0.0.1:5174 http://localhost:5174}
+      UI_RUNTIME_FRAME_ANCESTORS: ${UI_RUNTIME_FRAME_ANCESTORS:-http://127.0.0.1:${STUDIO_WEB_PORT:-5174} http://localhost:${STUDIO_WEB_PORT:-5174}}
     volumes:
       - ./infra/ui-runtime.nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - type: bind
