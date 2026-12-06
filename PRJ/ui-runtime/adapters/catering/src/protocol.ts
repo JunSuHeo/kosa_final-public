@@ -40,7 +40,13 @@ export function screenFromQuery(search: string): ScreenMessage | null {
   const q = new URLSearchParams(search)
   const raw = q.get("screen")
   if (!raw) return null
-  const screen = JSON.parse(raw) as Screen
+  let screen: Screen
+  try {
+    screen = JSON.parse(raw) as Screen
+  } catch {
+    post({ type: "studio-error", message: "screen query is not valid JSON" })
+    return null
+  }
   return parseScreenMessage({
     type: "studio-screen", version: 1, variant: q.get("variant"), screen,
     screens: [{ id: screen.id, title: screen.title }],
