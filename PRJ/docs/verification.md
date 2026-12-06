@@ -224,3 +224,5 @@ Supabase 실계정 로그인은 미검증이다. JWT 검증 자체의 단위 테
 - main 0f97fff의 초안 이후 AI 수정안 1회 제한을 보존하고 PDF 대응 revision.v2를 추가했다. 기존 revision.v1은 유지한다. 새 PDF 분석 결과와 이전 문서를 단일 수정 입력에 함께 전달하고 문서 근거를 보존한다.
 - 전체 격리 backend **608 passed, 4 skipped, 3 failed (745.30초)**. 경로 분석 시간제한 fastapi-mounts/functions/lookups의 실패 3건은 PDF 변경이 없는 origin/main의 별도 격리 실행에서도 동일하게 재현했다.
 - PDF 수정과 최신 단일 수정의 브라우저 경계 검사 **2 passed (41.6초)**. frontend 재현 설치·빌드, 생성 계약 4개·예시 4개 통과. 전체 E2E의 최종 결과는 PR 분리 작업 기록에 남긴다. 이번 통합에서는 실제 서비스 재시작·새 모델 호출을 하지 않았다.
+
+- 최신 main 통합 전체 E2E는 **138 passed, 2 failed (17.0분)**였다. 구형 재생성 버튼을 찾던 두 테스트를 최신 단일 수정 UI에 맞춘 뒤, 해당 실패와 신규 PDF 수정 경계를 **2 passed (41.6초) + 1 passed (22.2초)**로 재검증했다. 수정 후 전체 E2E 재실행은 하지 않았다.
