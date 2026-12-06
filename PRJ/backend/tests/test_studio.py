@@ -341,6 +341,39 @@ def test_strict_output_schema_requires_all_properties():
     walk(schema)
 
 
+def test_revise_output_without_unchanged_artifacts_stays_blocked(client, monkeypatch):
+    """2026-12-05 live events-1/2: the revise and repair outputs held only the edited block. The server stores the
+    model's snapshot as it is (no merge empties it) and blocks approval; the confirmed revision keeps its flow."""
+    from app import worker
+
+    pid, result = generated(client)
+    assert approve(client, pid, result["proposal"]).status_code == 200
+    confirmed = bundle(client, pid)["revision"]["snapshot"]
+    target = confirmed["screens"][0]["blocks"][0]["id"]
+    stages = []
+
+    def edited_block_only(stage, context, job):
+        stages.append(stage)
+        screen = copy.deepcopy(next(s for s in context["snapshot"]["screens"] if any(b["id"] == target for b in s["blocks"])))
+        screen["blocks"] = [{**b, "label": "변경"} for b in screen["blocks"] if b["id"] == target]
+        prd = {**context["snapshot"]["prd"], "sections": [], "roles": [], "platforms": [], "assumptions": []}
+        return {"prd": prd, "requirements": [], "features": [], "flow": {"nodes": [], "edges": []}, "screens": [screen]}, {"stage": stage}
+
+    monkeypatch.setattr(worker, "generate", edited_block_only)
+    r = client.post(f"/api/projects/{pid}/jobs", json={"base_version": 1, "request": "버튼 문구만 변경", "target_id": target})
+    assert r.status_code == 201, r.text
+    process(r.json()["id"])
+    result = bundle(client, pid)
+    proposal = result["proposal"]
+    assert stages == ["revise", "repair"]
+    assert proposal["candidate"]["flow"] == {"nodes": [], "edges": []}
+    assert {"severity": "blocking", "target": "snapshot", "message": "PRD·요구사항·기능·흐름·와이어프레임을 모두 작성해 주세요."} in proposal["issues"]
+    assert approve(client, pid, proposal, 1).status_code == 409
+    after = bundle(client, pid)
+    assert after["project"]["current_version"] == 1
+    assert after["revision"]["snapshot"] == confirmed and confirmed["flow"]["nodes"]
+
+
 def test_repair_keeps_original_when_it_drops_generated_artifacts(client, monkeypatch):
     from app import worker
     from app.schema import empty_snapshot
