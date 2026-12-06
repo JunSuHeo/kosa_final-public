@@ -590,6 +590,28 @@ def run(args):
             shutil.rmtree(ws, ignore_errors=True)
 
 
+def record_doc_failure(args):
+    """문서 생성이 실패한 과제의 실행을 불합격 기록으로 남긴다(사전 등록 §3). 에이전트·채점은 돌리지 않는다."""
+    calls = json.loads(Path(args.calls).read_text(encoding="utf-8"))
+    if calls.get("status") == "ok":
+        raise Refused(f"{args.calls} 는 성공한 생성 기록입니다.")
+    out = Path(args.out_root) / args.task
+    out.mkdir(parents=True, exist_ok=True)
+    for rep in range(1, REPEATS + 1):
+        path = out / f"{args.arm}-r{rep}.json"
+        if path.exists():
+            print(f"skip {path}: 기록 있음")
+            continue
+        write_json(path, {
+            "task": args.task, "arm": args.arm, "repeat": rep, "doc": None, "doc_generation": {
+                "calls": str(args.calls), "error": calls.get("error"), "issues": calls.get("issues")},
+            "agent": {"tokens": {}}, "changed_files": [], "out_of_scope_files": [], "build_ok": None,
+            "acceptance": {}, "acceptance_all_pass": False, "regressions": [], "regressions_measurable": False,
+            "pass": False, "failure_reason": "doc_generation_failed", "wall_seconds": None})
+        print(f"{args.task} {args.arm} r{rep}: doc_generation_failed")
+    return 0
+
+
 def summarize_cmd(args):
     out_root = Path(args.out_root)
     summary = summarize(load_records(out_root), args.repeats)
@@ -628,12 +650,17 @@ def main(argv=None):
     p.add_argument("--work-root", default=tempfile.gettempdir(), help="체크아웃을 만들 위치(평가를 드러내지 않는 경로)")
     p.add_argument("--keep-workspace", action="store_true")
     p.add_argument("--rerun-harness-fault", metavar="사유", help="하네스 결함으로 무효가 된 실행을 한 번만 다시 실행")
+    p = sub.add_parser("record-doc-failure", help="문서 생성 실패 과제를 불합격 기록으로 남긴다")
+    p.add_argument("--task", required=True, choices=TASKS)
+    p.add_argument("--arm", required=True, choices=ARMS)
+    p.add_argument("--calls", required=True, help="실패한 생성 호출 기록(.calls.json / .call.json)")
+    p.add_argument("--out-root", required=True)
     p = sub.add_parser("summarize")
     p.add_argument("--out-root", required=True)
     p.add_argument("--repeats", type=int, default=REPEATS)
     args = parser.parse_args(argv)
     try:
-        return {"prepare": prepare, "run": run, "summarize": summarize_cmd}[args.command](args)
+        return {"prepare": prepare, "run": run, "record-doc-failure": record_doc_failure, "summarize": summarize_cmd}[args.command](args)
     except Refused as error:
         print("거부: " + str(error), file=sys.stderr)
         return 2

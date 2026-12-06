@@ -143,6 +143,19 @@ def test_registered_request_conflicts_are_not_regressions():
     assert r.regressions(baseline, existing, ["A#old_rule"]) == (["A#keep"], [])
 
 
+def test_doc_failure_records_count_as_failed_runs(tmp_path):
+    calls = tmp_path / "studio.calls.json"
+    calls.write_text(json.dumps({"status": "failed", "error": "HTTP 409", "issues": {"blocking": 1}}))
+    args = argparse.Namespace(task="petstore-08", arm="studio", calls=str(calls), out_root=str(tmp_path / "out"))
+    assert r.record_doc_failure(args) == 0
+    rows = r.summarize(r.load_records(tmp_path / "out"))["runs"]
+    mine = [row for row in rows if row["task"] == "petstore-08" and row["arm"] == "studio"]
+    assert [(row["pass"], row["failure_reason"]) for row in mine] == [(False, "doc_generation_failed")] * 2
+    calls.write_text(json.dumps({"status": "ok"}))
+    with pytest.raises(r.Refused):
+        r.record_doc_failure(args)
+
+
 def test_summary_with_only_pilot_records_is_not_judged(tmp_path):
     write_records(tmp_path, [record(r.PILOT, "studio", 1, True), record(r.PILOT, "llm", 1, True)])
     assert r.summarize(r.load_records(tmp_path))["verdict"] == "미실행"
