@@ -4,7 +4,8 @@ import time
 from pathlib import Path
 import httpx
 from .config import settings
-from .schema import Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, ImplementationPlan, Discussion, DiscussionV1
+from .schema import Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
+from .draft_revision import PROMPT_VERSION as REVISION_PROMPT_VERSION
 
 from .planning_schema import PolicyAnalysis, Experience, SemanticReview
 
@@ -57,6 +58,8 @@ def generate(stage: str, context: dict, job: dict):
     source = context.get("source_context")
     result_model = SourceDraft if source and stage in {"revise", "repair"} else STAGE_MODELS[stage]
     version = job.get("prompt_version", PROMPT_VERSION)
+    if stage == "revise" and version == REVISION_PROMPT_VERSION:
+        result_model = SourceRevisionDraft if source else RevisionDraft
     if stage == "discuss" and version != "business.v2":
         result_model = DiscussionV1
     if job["ai_mode"] == "mock":
@@ -64,7 +67,7 @@ def generate(stage: str, context: dict, job: dict):
         if stage == "discuss" and version != "business.v2":
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
-    if version not in {"studio.v1", "business.v1", "business.v2", "business.v3"}:
+    if version not in {"studio.v1", "business.v1", "business.v2", "business.v3", REVISION_PROMPT_VERSION}:
         raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
     prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{version}.md"
     prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name

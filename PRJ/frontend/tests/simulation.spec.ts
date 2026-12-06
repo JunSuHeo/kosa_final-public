@@ -5,7 +5,7 @@ const example = JSON.parse(
   readFileSync(new URL("./simulation-fixture.json", import.meta.url), "utf8"),
 );
 
-test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기화·수정 대화를 확인한다", async ({
+test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기화·AI 수정 요청을 확인한다", async ({
   page,
 }) => {
   await login(page);
@@ -60,7 +60,7 @@ test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기�
   await page.route(`**/api/projects/${id}/jobs`, (route) =>
     route.fulfill({
       status: 201,
-      json: { ...bundle.job, kind: "discuss", status: "completed" },
+      json: { ...bundle.job, kind: "revise", status: "queued" },
     }),
   );
   const submitted = page.waitForRequest(
@@ -71,6 +71,7 @@ test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기�
     .getByRole("button", { name: "이 동작 수정 요청", exact: true })
     .click();
   const request = (await submitted).postDataJSON();
+  expect(request.kind).toBe("revise");
   expect(request.target_id).toBe("screen-order");
   expect(request.request).toContain("case-normal");
   expect(request.request).toContain("승인 전에 확인 메시지");

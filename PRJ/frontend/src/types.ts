@@ -209,6 +209,7 @@ export type Bundle = {
   ui_runtime?: UiRuntime | null;
   changed_block_ids?: string[];
   question_feedback?: { proposal_id: string; question_count: number } | null;
+  ai_revision?: { has_draft: boolean; used: boolean };
 };
 export type PublicSnapshot = Pick<
   Snapshot,

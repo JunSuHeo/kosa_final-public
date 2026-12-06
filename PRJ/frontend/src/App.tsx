@@ -477,6 +477,10 @@ export default function App() {
   const visibleVersion =
     historical?.version ?? bundle?.project.current_version ?? 0;
   const viewIsCandidate = !!bundle?.proposal && candidate && !historical;
+  const hasDraftBasis = !!bundle?.proposal || (bundle?.project.current_version ?? 0) > 0;
+  const afterDraft = bundle?.ai_revision?.has_draft ?? hasDraftBasis;
+  const revisionUsed = bundle?.ai_revision?.used ?? false;
+  const canRequestRevision = afterDraft && hasDraftBasis && !revisionUsed;
   const canGiveFeedback = allowed("plans.edit");
   const feedbackTarget = bundle?.question_feedback;
   useEffect(() => {
@@ -621,13 +625,14 @@ export default function App() {
     }));
   const send = async (request: string, onAccepted?: () => void, targetId = selectedItem?.id || null) =>
     !!(await run(async () => {
-      if (!bundle || !projectId || !identity) return;
+      if (!bundle || !projectId || !identity || (afterDraft && !canRequestRevision)) return;
       const owner = identity.account.id;
       const id = projectId;
-      const key = tabDraftKey(`${owner}:${id}`, "request", "discuss");
+      const kind = afterDraft ? "revise" : "discuss";
+      const key = tabDraftKey(`${owner}:${id}`, "request", kind);
       const payload = {
         base_version: bundle.project.current_version,
-        kind: "discuss",
+        kind,
         request,
         target_id: targetId,
         base_proposal_id: bundle.proposal?.id || null,
@@ -664,23 +669,21 @@ export default function App() {
     }
     return false;
   };
-  const writeDraft = (repair = false) => {
+  const writeDraft = () => {
+    if (afterDraft) return Promise.resolve(false);
     if (blockUnsentInput()) return Promise.resolve(false);
     return run(async () => {
       if (!bundle || !identity || !projectId) return;
       const owner = identity.account.id;
       const id = projectId;
-      const key = tabDraftKey(`${owner}:${id}`, "request", repair ? "repair" : "generate");
-      const hasDraft = !!bundle.proposal || bundle.project.current_version > 0;
-      const request = repair
-        ? "지적된 연결 오류만 정리해 주세요."
-        : bundle.messages.filter((message) => message.role === "user").at(-1)
-            ?.content || bundle.project.idea;
+      const key = tabDraftKey(`${owner}:${id}`, "request", "generate");
+      const request = bundle.messages.filter((message) => message.role === "user").at(-1)
+        ?.content || bundle.project.idea;
       const payload = {
         base_version: bundle.project.current_version,
-        kind: repair ? "repair" : hasDraft ? "revise" : "generate",
+        kind: "generate",
         request,
-        target_id: repair ? null : selectedItem?.id || null,
+        target_id: selectedItem?.id || null,
         base_proposal_id: bundle.proposal?.id || null,
       };
       const previous = readTabDraft<{ id: string; payload: typeof payload } | null>(key, null);
@@ -1078,6 +1081,8 @@ export default function App() {
                   key={bundle.project.id}
                   bundle={bundle}
                   onGenerate={() => void writeDraft()}
+                  afterDraft={afterDraft}
+                  canRequestRevision={canRequestRevision}
                   disabled={!!edit || isPast || !editable}
                   health={health}
                   selected={selectedItem || null}
@@ -1107,7 +1112,7 @@ export default function App() {
                   currentVersion={bundle.project.current_version}
                   onView={viewReviewDocument}
                   onDiscuss={discussReviewItem}
-                  onRepair={() => void writeDraft(true)}
+                  canRequestRevision={canRequestRevision}
                   busy={busy}
                   projectId={bundle.project.id}
                   proposalId={viewIsCandidate ? bundle.proposal!.id : null}
@@ -1510,6 +1515,8 @@ export default function App() {
                         : "검토 패널에서 생성 결과와 해결할 항목을 확인해 주세요."}
                     </p>
                   </>
+                ) : afterDraft ? (
+                  <h1>수정할 초안이나 현업 확인본이 없어요.</h1>
                 ) : (
                   <>
                     <span className="eyebrow">업무 정리</span>
@@ -1637,11 +1644,11 @@ export default function App() {
                     <Wireframes
                       key={`${identity?.account.id}:${bundle.project.id}:${viewIsCandidate ? bundle.proposal?.id : "revision"}:${visibleVersion}`}
                       snapshot={snapshot}
-                      onSimulationRequest={async (text, screenId) => {
+                      onSimulationRequest={canRequestRevision && editable && !isPast && !busy ? async (text, screenId) => {
                         const sent = await send(text, undefined, screenId);
                         if (sent) { select(screenId); setPanel("chat"); setSideOpen(true); }
                         return sent;
-                      }}
+                      } : undefined}
                       screenPreviews={bundle.screen_previews}
                       uiRuntime={bundle.ui_runtime}
                       editing={!!edit}

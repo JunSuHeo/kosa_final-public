@@ -300,6 +300,8 @@ export default function Chat({
   onReview,
   onRetry,
   onGenerate,
+  afterDraft,
+  canRequestRevision,
   disabled = false,
   working,
   draftScope,
@@ -317,6 +319,8 @@ export default function Chat({
   onReview: () => void;
   onRetry: () => void;
   onGenerate: () => void;
+  afterDraft: boolean;
+  canRequestRevision: boolean;
   disabled?: boolean;
   working: boolean;
 }) {
@@ -331,19 +335,20 @@ export default function Chat({
   const bottom = useRef<HTMLDivElement>(null);
   const job = bundle.job;
   const busy = !!job && busyStatuses.includes(job.status);
-  const locked = busy || disabled;
+  const canCompose = !afterDraft || canRequestRevision;
+  const locked = busy || disabled || !canCompose;
   const brief = bundle.project.conversation_brief;
   const discussion = job?.partial.discussion as
     | { reply?: string; suggestions?: string[]; questions?: DialogueQuestion[] }
     | undefined;
-  const currentQuestions = !locked && job?.kind === "discuss" && job.status === "completed"
+  const currentQuestions = !afterDraft && !locked && job?.kind === "discuss" && job.status === "completed"
     ? discussion?.questions || [] : [];
   const dialogueKey = (question: DialogueQuestion) => tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`);
   const questionState = (question: DialogueQuestion) => pendingQuestions[dialogueKey(question)];
   const grouped = currentQuestions.length > 1;
   const combinedReply = grouped && currentQuestions.every((question) => questionState(question)?.answer)
     ? currentQuestions.map((question) => `${question.title}\n답변: ${questionState(question).answer}`).join("\n\n") : "";
-  const unsent = !!text.trim() || currentQuestions.some((question) => questionState(question)?.pending);
+  const unsent = canCompose && (!!text.trim() || currentQuestions.some((question) => questionState(question)?.pending));
   const unsentSaveFailed = (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
   useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
   const questionSuffix = currentQuestions.map((question) =>
@@ -382,12 +387,12 @@ export default function Chat({
           <span className="assistant-avatar">
             <Sparkles size={17} />
           </span>
-          <h3>업무를 함께 정리해요.</h3>
-          <p>
+          <h3>{afterDraft ? "완성된 기획을 확인해 주세요." : "업무를 함께 정리해요."}</h3>
+          {afterDraft ? <p>AI 수정은 사용자가 바꿀 내용을 입력해 요청할 때 한 번 진행돼요.</p> : <p>
             현재 업무와 바꾸고 싶은 점을 이야기해 주세요.
             <br />
             업무 내용이 정리되면 초안을 만들 수 있어요.
-          </p>
+          </p>}
         </div>
         {bundle.messages.map((message, index) => (
           <div key={message.id} className={`message ${message.role}`}>
@@ -401,7 +406,9 @@ export default function Chat({
               : message.content}</div>
           </div>
         ))}
-        {job?.status === "awaiting_answers" && (
+        {job?.status === "awaiting_answers" && (afterDraft ? (
+          <p className="composer-unsent">이전 질문은 더 이상 답변을 받지 않아요. 실행을 취소해 주세요.</p>
+        ) : (
           <Questions
             key={`${job.id}:${job.partial.question_round || "legacy"}`}
             draftScope={draftScope}
@@ -410,7 +417,7 @@ export default function Chat({
             onSaveFailed={setStepsSaveFailed}
             working={working}
           />
-        )}{" "}
+        ))}{" "}
         {job && ["queued", "running"].includes(job.status) && (
           <Progress job={job} />
         )}{" "}
@@ -444,9 +451,9 @@ export default function Chat({
             onClick={onReview}
           >
             <span>
-              <Check size={17} /> 초안이 준비됐어요
+              <Check size={17} /> {bundle.ai_revision?.used ? "수정안이 준비됐어요" : "초안이 준비됐어요"}
             </span>
-            <small>변경 내용을 확인하거나 대화로 더 다듬어 보세요</small>
+            <small>준비된 기획을 확인해 주세요</small>
             <ChevronRight size={18} />
           </button>
         )}
@@ -460,19 +467,19 @@ export default function Chat({
             <p>
               {job.error || "이전 초안과 현업 확인본은 그대로 남아 있어요."}
             </p>
-            <button
+            {(!afterDraft || (canRequestRevision && job.kind === "revise" && job.prompt_version === "revision.v1")) && <button
               className="secondary small"
               onClick={onRetry}
               disabled={working || disabled || unsent}
             >
               다시 시도
-            </button>
+            </button>}
           </div>
         )}
         <div ref={bottom} />
       </div>
       <div className="composer-area">
-        {!busy &&
+        {!afterDraft && !busy &&
         !discussion?.questions?.length &&
         discussion?.suggestions?.length ? (
           <div className="chat-suggestions">
@@ -487,7 +494,7 @@ export default function Chat({
             ))}
           </div>
         ) : null}
-        {selected && (
+        {selected && canCompose && (
           <div className="mention">
             <span>선택한 항목 수정하기 · {selected.title}</span>
             <button aria-label="항목 선택 해제" onClick={onClear}>
@@ -498,7 +505,7 @@ export default function Chat({
         <div className={`composer ${locked ? "is-locked" : ""}`}>
           <textarea
             rows={2}
-            aria-label="업무 대화 입력"
+            aria-label={afterDraft ? "AI 수정 요청 입력" : "업무 대화 입력"}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onCompositionStart={() => { composing.current = true; }}
@@ -510,13 +517,15 @@ export default function Chat({
               }
             }}
             maxLength={8000}
-            disabled={disabled}
+            disabled={disabled || !canCompose}
             placeholder={
-              disabled
+              !canCompose
+                ? bundle.ai_revision?.used ? "AI 수정안 1회를 사용했어요. 직접 편집할 수 있어요." : "수정할 초안이나 현업 확인본이 없어요."
+                : disabled
                 ? "편집을 마치거나 현재 기획으로 돌아온 뒤 대화해 주세요"
                 : busy
                   ? "답변을 확인하고 기획을 만드는 중이에요"
-                  : "업무 설명이나 바꾸고 싶은 점을 적어 주세요"
+                  : afterDraft ? "바꿀 내용을 구체적으로 적어 주세요" : "업무 설명이나 바꾸고 싶은 점을 적어 주세요"
             }
           />
           <div className="composer-bottom">
@@ -537,7 +546,11 @@ export default function Chat({
               >
                 <Square size={13} />
               </button>
-            ) : (
+            ) : afterDraft && canRequestRevision ? (
+              <button className="primary small" disabled={locked || !text.trim() || working} onClick={send}>
+                AI 수정 요청
+              </button>
+            ) : !afterDraft ? (
               <button
                 className="send-button"
                 aria-label="업무 대화 보내기"
@@ -546,21 +559,19 @@ export default function Chat({
               >
                 <ArrowUp size={18} />
               </button>
-            )}
+            ) : null}
           </div>
         </div>
-        <button
+        {!afterDraft && <button
           className="primary draft-action"
           disabled={locked || working || !brief || unsent}
           onClick={onGenerate}
         >
           <Sparkles size={16} />
-          {bundle.proposal || bundle.project.current_version
-            ? "수정안 만들기"
-            : "기획 초안 만들기"}
-        </button>
-        {(unsentSaveFailed || stepsSaveFailed) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
-        {unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}
+          기획 초안 만들기
+        </button>}
+        {canCompose && (unsentSaveFailed || (!afterDraft && stepsSaveFailed)) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
+        {!afterDraft && unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}
       </div>
     </>
   );

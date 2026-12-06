@@ -301,7 +301,7 @@ def test_failure_is_safe_and_author_can_continue(client, repos, monkeypatch, fai
         assert row["error"] == api_specs.UNEXPECTED_ERROR and "secret" not in str(row)
     assert bundle(client, pid)["project"]["current_version"] == 1
     if failure != "code":  # the code case corrupts the revision itself, which the author's own jobs also check
-        assert job(client, pid, "discuss", "계속 작성할게요")["job"]["status"] == "completed"
+        assert job(client, pid, "revise", "제품 목표에 승인 시간 단축을 추가해 주세요")["job"]["status"] == "waiting_review"
 
 
 def test_model_error_message_is_limited(client, repos, monkeypatch):

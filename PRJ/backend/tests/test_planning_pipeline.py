@@ -115,6 +115,10 @@ def test_semantic_blocker_repair_once_and_approval_cannot_bypass(client, repos, 
     assert result["job"]["status"] == "waiting_review", result["job"]
     assert calls.count("repair") == 1 and calls.count("semantic_review") == 2
     assert approve(client, pid, proposal).status_code == 409
+    calls.clear()
+    proposal = job(client, pid, "revise", "제품 목표 문구 수정", proposal["id"])["proposal"]
+    assert calls == ["revise"]
+    assert approve(client, pid, proposal).status_code == 409
     candidate = copy.deepcopy(proposal["candidate"])
     candidate["prd"]["title"] += "수동 수정"
     manual = client.post(f"/api/projects/{pid}/proposals", json={"base_version": 0, "base_proposal_id": proposal["id"], "snapshot": candidate})
@@ -123,7 +127,7 @@ def test_semantic_blocker_repair_once_and_approval_cannot_bypass(client, repos, 
     assert bundle(client, pid)["project"]["current_version"] == 0
 
 
-def test_repair_policy_check_sees_flagged_issues(client, repos, monkeypatch):
+def test_post_draft_repair_is_rejected_without_calling_the_model(client, repos, monkeypatch):
     pid = ready(client, repos)
     original = worker.generate
     def broken(stage, context, job):
@@ -135,37 +139,32 @@ def test_repair_policy_check_sees_flagged_issues(client, repos, monkeypatch):
     proposal = job(client, pid, "generate")["proposal"]
     flagged = proposal["issues"]
     assert any(i["severity"] == "blocking" for i in flagged)
-    seen = {}
+    seen = []
     def recording(stage, context, job):
-        seen.setdefault(stage, context.get("issues"))
+        seen.append(stage)
         return original(stage, context, job)
     monkeypatch.setattr(worker, "generate", recording)
-    result = job(client, pid, "repair", "지적된 연결 오류만 정리해 주세요.", proposal["id"])
-    assert result["job"]["status"] == "waiting_review", result["job"]
-    assert seen["policy_check"] == flagged
-    assert seen["repair"] == flagged
+    result = client.post(f"/api/projects/{pid}/jobs", json={"kind": "repair", "request": "연결 오류만 정리", "base_version": 0, "base_proposal_id": proposal["id"]})
+    assert result.status_code == 409
+    assert seen == []
+    assert bundle(client, pid)["proposal"] == proposal
 
-def test_repair_job_keeps_parts_the_model_dropped(client, repos, monkeypatch):
+def test_initial_draft_repair_keeps_parts_the_model_dropped(client, repos, monkeypatch):
     pid = ready(client, repos)
     original = worker.generate
-    def broken(stage, context, job):
+    def dropping(stage, context, job):
         result, usage = original(stage, context, job)
         if stage == "features":
             result["features"][0]["requirement_id"] = "missing"
-        return result, usage
-    monkeypatch.setattr(worker, "generate", broken)
-    base = job(client, pid, "generate")["proposal"]["candidate"]
-    def dropping(stage, context, job):
-        result, usage = original(stage, context, job)
         if stage == "repair":
             result = {**result, "requirements": [], "features": [], "screens": []}
         return result, usage
     monkeypatch.setattr(worker, "generate", dropping)
-    result = job(client, pid, "repair", "지적된 연결 오류만 정리해 주세요.", bundle(client, pid)["proposal"]["id"])
+    result = job(client, pid, "generate")
     assert result["job"]["status"] == "waiting_review", result["job"]
     candidate = result["proposal"]["candidate"]
     for key in ("requirements", "features", "screens"):
-        assert [x["id"] for x in candidate[key]] == [x["id"] for x in base[key]]
+        assert candidate[key]
     assert not any(i["target"] == "snapshot" for i in result["proposal"]["issues"])
 
 

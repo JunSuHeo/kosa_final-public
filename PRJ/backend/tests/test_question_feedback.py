@@ -61,7 +61,7 @@ def test_first_draft_feedback_records_prompts_cards_and_reasons(client, repos, t
     assert "이미 답한 내용을 다시 물었어요" in inappropriate
     assert "    ## 부적합 사례\n    선택지가 모호했어요." in inappropriate
     assert bundle(client, project_id)["messages"] == current["messages"]
-    assert job(client, project_id, "discuss", "추가로 업무를 보완합니다.", proposal_id)["question_feedback"] is None
+    assert job(client, project_id, "revise", "제품 목표에 승인 시간 단축을 추가해 주세요.", proposal_id)["question_feedback"] is None
     assert client.post(url, json=payload).json() == {"status": "saved"}
     assert path.read_text(encoding="utf-8") == document
 
@@ -116,15 +116,13 @@ def test_feedback_with_no_cards_retries_and_serializes_submissions(client, repos
         assert "inappropriate" not in reference_cases(c, tmp_path / FILENAME, project, first["job"])
 
 
-def test_regenerated_draft_is_not_surveyed(client, repos, tmp_path, monkeypatch):
+def test_revised_draft_is_not_surveyed(client, repos, tmp_path, monkeypatch):
     monkeypatch.setattr(settings(), "question_feedback_dir", tmp_path)
     project_id, _, _, _ = setup_business(client, repos)
     draft = first_draft(client, project_id)["proposal"]["id"]
-    rejected = client.post(f"/api/projects/{project_id}/proposals/{draft}/reject", json={"expected_version": 0})
-    assert rejected.status_code == 200
-    regenerated = job(client, project_id, "generate")
-    assert regenerated["question_feedback"] is None
-    assert client.post(feedback_url(project_id, regenerated["proposal"]["id"]), json={"result": "appropriate"}).status_code == 409
+    revised = job(client, project_id, "revise", "제품 목표를 수정해 주세요.", draft)
+    assert revised["question_feedback"] is None
+    assert client.post(feedback_url(project_id, revised["proposal"]["id"]), json={"result": "appropriate"}).status_code == 409
     assert not (tmp_path / FILENAME).exists()
 
 
@@ -154,11 +152,10 @@ def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generatio
     current = first_draft(client, project_id)
     proposal_id = current["proposal"]["id"]
     assert client.post(feedback_url(project_id, proposal_id), json={"result": "appropriate"}).status_code == 200
-    queued = client.post(f"/api/projects/{project_id}/jobs", json={
-        "kind": "discuss", "base_version": 0, "base_proposal_id": proposal_id, "request": "업무 설명을 보완할게요.",
-    })
+    next_project = str(uuid4())
+    queued = client.post("/api/projects", json={**project_input, "id": next_project, "idea": "새 업무 설명을 시작할게요."})
     assert queued.status_code == 201, queued.text
-    queued = queued.json()
+    queued = bundle(client, next_project)["job"]
     with connect() as c:
         c.execute("UPDATE studio_jobs SET ai_mode='live' WHERE id IN (%s,%s)", (queued["id"], current["job"]["id"]))
 
@@ -176,7 +173,7 @@ def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generatio
 
     monkeypatch.setattr(generation, "structured_completion", capture)
     worker.process(queued["id"])
-    discussion = bundle(client, project_id)["job"]["partial"]["discussion"]
+    discussion = bundle(client, next_project)["job"]["partial"]["discussion"]
     assert len(discussion["questions"]) == 2
     context, system = calls["discuss"]
     assert "요구사항 충분성 판단 및 추가 질문 생성 가이드" in system

@@ -256,6 +256,14 @@ class SourceDraft(DraftSnapshot):
     implementation: ImplementationPlan
 
 
+class RevisionDraft(DraftSnapshot):
+    planning: Planning | None = None
+
+
+class SourceRevisionDraft(RevisionDraft):
+    implementation: ImplementationPlan
+
+
 class Snapshot(DraftSnapshot):
     planning: Planning | None = None
     source_context: SourceContext | None = None
