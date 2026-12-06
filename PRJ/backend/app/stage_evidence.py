@@ -32,7 +32,8 @@ class DamagedPack(RuntimeError):
 def allowed(scope):
     """The code-transfer consent covers sending these stages' excerpts (checked again right before each use)."""
     from .source_api import CONSENT_SCOPE
-    return scope == CONSENT_SCOPE
+    from .native_ui import CONSENT_SCOPE as NATIVE_SCOPE
+    return scope in (CONSENT_SCOPE, NATIVE_SCOPE)
 
 
 def enabled(scope, review=False):

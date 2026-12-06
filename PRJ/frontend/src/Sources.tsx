@@ -6,6 +6,7 @@ import type { CodeEvidence, Snapshot, Source, SourcePreview } from "./types";
 
 export const sourceStatus = (source: Source) => {
   if (source.last_error) return "접근 실패";
+  if (source.ui_preparation && source.ui_preparation.status !== "ready") return source.ui_preparation.status === "app_selection" ? "웹 앱 선택 필요" : source.ui_preparation.status === "review" ? "IT 검토 필요" : source.ui_preparation.status === "failed" || source.ui_preparation.status === "unsupported" ? "원본 준비 확인 필요" : "원본 화면 준비 중";
   return source.status ? { queued: "대기", running: "분석 중", ready: "준비 완료", failed: "분석 실패" }[source.status] : "미분석";
 };
 
@@ -141,7 +142,7 @@ export function SourcePicker({
           run(async () => {
             const { analysisPaths, ...fields } = Object.fromEntries(form);
             const source = await api<Source>("/api/sources", {
-              ...fields, analysis_paths: String(analysisPaths || "").split(",").map((path) => path.trim()).filter(Boolean),
+              ...fields, prepare_ui: true, analysis_paths: String(analysisPaths || "").split(",").map((path) => path.trim()).filter(Boolean),
             });
             onSelect(source.id);
             setRegistering(false);
@@ -234,6 +235,7 @@ export const STAGE_SCOPE_MOCK = "API 명세·구현 계획·역할 검토를 만
 
 /** The extra-excerpt sentence for the scope a preview response reports; nothing for a scope this screen does not know. */
 export function scopeSentence(preview: { model: unknown; consent_scope?: string }) {
+  if (preview.consent_scope === "plan+stage_packs+native_ui.v1") return (preview.model ? STAGE_SCOPE : STAGE_SCOPE_MOCK) + " 연결된 앱의 원본 화면 목록·요소 라벨·허용된 변경 정의도 기획·검토·수정에 사용하며 기획 기록에 고정합니다.";
   if (preview.consent_scope === "plan+stage_packs.v2") return preview.model ? STAGE_SCOPE : STAGE_SCOPE_MOCK;
   if (preview.consent_scope !== "plan+api_spec_pack.v1") return "";
   return preview.model ? API_SPEC_SCOPE : API_SPEC_SCOPE_MOCK;

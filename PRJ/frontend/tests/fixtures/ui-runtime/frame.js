@@ -4,7 +4,7 @@ const broken = location.pathname.includes("/broken/");
 const brokenList = location.pathname.includes("/broken-list/");
 addEventListener("message", (event) => {
   const message = event.data;
-  if (event.source !== parent || message?.type !== "studio-screen" || message.version !== 1) return;
+  if (event.source !== parent || message?.type !== "studio-screen" || ![1,2].includes(message.version)) return;
   if (broken || (brokenList && message.screen.id === "screen-list")) return post({ type: "studio-error", message: "fixture render failure" });
   const root = document.getElementById("root");
   root.replaceChildren();

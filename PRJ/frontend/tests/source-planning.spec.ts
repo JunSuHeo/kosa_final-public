@@ -1,5 +1,5 @@
 import { login } from "./business-helpers";
-import { expect, test } from "./server-fixture";
+import { expect, test, headers } from "./server-fixture";
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
@@ -11,11 +11,41 @@ import {
   readBundle,
 } from "./business-helpers";
 
+test("MES 재분석 직후 이전 UI 완료 응답을 받으면 새 준비 기준으로 게시 미리보기를 복구한다", async ({page}) => {
+  const base=await businessSource(page.request);
+  const source=(await (await page.request.get('/api/sources',{headers})).json()).find((s:{id:string})=>s.id===base.id);
+  const response=await page.request.post(`/api/sources/${base.id}/snapshots/${source.current_snapshot_id}/publication-preview`,{headers,data:{}});
+  expect(response.ok()).toBeTruthy();
+  const preview=await response.json();
+  let reads=0,previews=0;
+  await page.route('**/api/sources',route=>{
+    reads++;
+    return route.fulfill({json:[{...source,name:'StandardMES',can_manage:true,
+      ui_preparation:{id:reads<3?'old-ui':'new-ui',status:reads===2?'queued':'ready',stage:reads===2?'queued':'ready',total_screens:205,verified_screens:reads===2?0:205,retryable:false,error:null}}]});
+  });
+  await page.route('**/publication-preview',route=>{
+    previews++;
+    return previews===1?route.fulfill({status:409,json:{detail:'MES 원본 UI가 준비되지 않았습니다.'}}):route.fulfill({json:preview});
+  });
+  await page.goto(`/?view=settings&source=${base.id}`);
+  await expect(page.getByRole('heading',{name:'화면 디자인',exact:true})).toBeVisible({timeout:15000});
+  await expect(page.getByRole('button',{name:'이 코드 범위와 디자인으로 준비',exact:true})).toBeEnabled();
+  expect(reads).toBeGreaterThanOrEqual(3);
+  expect(previews).toBe(2);
+  await expect(page.getByText('MES 원본 UI가 준비되지 않았습니다.',{exact:true})).toHaveCount(0);
+});
+
 test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 게시한다", async ({
   page,
 }) => {
   const repository = process.env.E2E_FIXTURE_REPO;
   test.skip(!repository, "Run scripts/e2e.sh to mount the isolated fixture.");
+  // Keep the mock v1 fixture here; live connections always enforce native onboarding.
+  await page.route("**/api/sources", async route => {
+    if(route.request().method()!=="POST")return route.continue();
+    const response=await route.fetch({postData:{...route.request().postDataJSON(),prepare_ui:false}});
+    return route.fulfill({response});
+  });
   // A stale tab: the first preview was computed under an older model and consent scope.
   let first = true;
   await page.route("**/publication-preview", async (route) => {

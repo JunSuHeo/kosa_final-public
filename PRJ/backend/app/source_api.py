@@ -8,7 +8,7 @@ from psycopg import Error as DatabaseError
 from pydantic import Field
 from psycopg.types.json import Jsonb
 
-from . import source_knowledge
+from . import source_knowledge, native_ui
 from .auth import current_user
 from .config import settings
 from .db import connect
@@ -23,6 +23,7 @@ User = Annotated[str, Depends(current_user)]
 
 
 class SourceInput(StrictModel):
+    prepare_ui: bool = Field(default=False, description="live에서는 항상 원본 준비를 적용합니다. mock의 v1 검증 호출만 false를 사용할 수 있습니다.")
     name: str = Field(min_length=1, max_length=150)
     description: str = Field(default="", max_length=1000)
     kind: Literal["local", "github"]
@@ -86,6 +87,7 @@ def ready_snapshot(c, source_id, snapshot_id, owner):
     snapshot = code_snapshot(c, source_id, snapshot_id)
     if snapshot["status"] != "ready":
         raise HTTPException(409, "코드 분석이 준비된 후 기획을 시작해 주세요.")
+    native_ui.require_ready(c, source, snapshot_id)
     return source, snapshot
 
 
@@ -98,7 +100,7 @@ def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED):
 # adds the extra API spec excerpts from the same snapshot, "plan+stage_packs.v2" also those of the implementation
 # plan and role reviews. Older rows (NULL) covered planning evidence only.
 CONSENT_SCOPE = "plan+stage_packs.v2"
-API_SPEC_SCOPES = ("plan+api_spec_pack.v1", CONSENT_SCOPE)
+API_SPEC_SCOPES = ("plan+api_spec_pack.v1", CONSENT_SCOPE, native_ui.CONSENT_SCOPE)
 
 
 def source_fingerprint(context, consent, idea):
@@ -161,6 +163,8 @@ def publication_preview(c, source, snapshot_id, profile=None):
     snapshot = code_snapshot(c, source["id"], snapshot_id)
     if snapshot["status"] != "ready":
         raise HTTPException(409, "업무 분석이 준비된 후 게시해 주세요.")
+    native = native_ui.require_ready(c, source, snapshot_id)
+    consent_scope = native_ui.CONSENT_SCOPE if native else CONSENT_SCOPE
     analysis = snapshot["analysis"]
     profile = profile.model_dump() if profile else extract_design(analysis)
     paths = {entry["path"] for entry in analysis["manifest"]}
@@ -169,9 +173,18 @@ def publication_preview(c, source, snapshot_id, profile=None):
     scope = sorted(analysis["manifest"], key=lambda item: item["path"])
     consent = model_consent()
     context = planning_context(source, snapshot, source["name"] + " " + source["description"])
-    fingerprint = snapshot_hash([str(source["id"]), str(snapshot_id), scope, consent, profile, CONSENT_SCOPE])
+    fingerprint_parts = [str(source["id"]), str(snapshot_id), scope, consent, profile, consent_scope]
+    if native:
+        fingerprint_parts.append(native_ui.basis(native))
+    fingerprint = snapshot_hash(fingerprint_parts)
+    from .ui_runtime import ui_runtime
+    native_screen = next((screen for screen in native["catalog"]["screens"] if "ProductionPlanEntryPage" in screen["path"]), native["catalog"]["screens"][0]) if native else None
     return {"context": context, "model": consent, "fingerprint": fingerprint,
-            "scope": scope, "design_profile": profile, "consent_scope": CONSENT_SCOPE}
+            "ui_runtime": ui_runtime(snapshot_id, native_ui.basis(native)) if native else None,
+            "ui_screen": {"id": "sample", "node_id": "sample", "title": native_screen["title"], "device": "desktop", "blocks": [], "source_screen_id": native_screen["id"], "native_changes": []} if native_screen else None,
+            "scope": scope, "design_profile": profile, "consent_scope": consent_scope,
+            "ui_basis": native_ui.basis(native) if native else None,
+            "ui_scope": [{"id": screen["id"], "path": screen["path"], "title": screen["title"], "labels": [element["label"] for element in screen["elements"]]} for screen in native["catalog"]["screens"] if not screen.get("source_only")] if native else []}
 
 
 def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
@@ -186,6 +199,7 @@ def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
         raise HTTPException(409, "업무 기준이 변경되었습니다. 업무를 다시 선택해 주세요.")
     if publication["consent"] != model_consent():
         raise HTTPException(409, "AI 연결 설정이 변경되었습니다. 업무 연결 설정에서 다시 게시해 주세요.")
+    native_ui.require_ready(c, source, publication["snapshot_id"], publication)
     return source, publication, code_snapshot(c, source_id, publication["snapshot_id"])
 
 
@@ -200,7 +214,7 @@ def list_sources(owner: User):
         rows = c.execute(
                 "SELECT s.*, cs.commit_sha, cs.analysis_version, cs.status, cs.error, "
                 "cs.analysis->>'knowledge_status' AS knowledge_status, "
-                "pub.snapshot_id AS published_snapshot_id, pub.design_profile, pub.consent AS published_model, pub.created_at AS published_at "
+                "pub.ui_preparation_id AS published_ui_id, pub.snapshot_id AS published_snapshot_id, pub.design_profile, pub.consent AS published_model, pub.created_at AS published_at "
                 "FROM studio_sources s LEFT JOIN studio_code_snapshots cs ON cs.id=s.current_snapshot_id "
                 "LEFT JOIN studio_source_publications pub ON pub.id=s.publication_id "
                 "WHERE s.owner_id=%s OR (s.publication_id IS NOT NULL AND EXISTS "
@@ -215,7 +229,13 @@ def list_sources(owner: User):
             view = source_view(row) if manages else {key: row[key] for key in (
                 "id", "name", "description", "publication_id", "published_snapshot_id", "published_model", "published_at"
             )}
-            result.append({**view, "can_manage": manages})
+            preparation = native_ui.summary(c, row)
+            if preparation and not manages:
+                preparation = {key: preparation.get(key) for key in ("id", "status", "stage", "error", "retryable", "total_screens", "verified_screens")}
+            if preparation and not manages and preparation.get("error"):
+                preparation["error"] = "원본 UI 준비에 실패했습니다. 업무 담당자에게 연결 준비 확인을 요청해 주세요."
+            result.append({**view, "can_manage": manages, "ui_preparation": preparation,
+                           "ui_republish_required": bool(preparation and row["published_ui_id"] != preparation["id"])})
         return result
 
 
@@ -266,6 +286,7 @@ def unassign_source(source_id: UUID, account_id: str, owner: User):
 
 @router.post("", status_code=201)
 def register_source(inp: SourceInput, owner: User):
+    prepare_ui = inp.prepare_ui or settings().ai_mode == "live"
     try:
         repository = (github_url(inp.repository.strip()) if inp.kind == "github"
                       else local_path(inp.repository.strip()).relative_to(
@@ -286,19 +307,25 @@ def register_source(inp: SourceInput, owner: User):
         raise HTTPException(422, "이름과 브랜치를 입력해 주세요.")
     with connect() as c:
         result = c.execute(
-            "INSERT INTO studio_sources(id,owner_id,name,description,kind,repository,ref,analysis_paths) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id,kind,repository,ref) DO NOTHING RETURNING *",
-            (uuid4(), owner, name, inp.description.strip(), inp.kind, repository, ref, paths),
+            "INSERT INTO studio_sources(id,owner_id,name,description,kind,repository,ref,analysis_paths,prepare_ui) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id,kind,repository,ref) DO NOTHING RETURNING *",
+            (uuid4(), owner, name, inp.description.strip(), inp.kind, repository, ref, paths, prepare_ui),
         ).fetchone()
         if not result:
             raise HTTPException(409, "이미 같은 저장소와 브랜치가 등록되었습니다.")
-        return source_view(result)
+        if prepare_ui and settings().auth_mode == "supabase" and not is_administrator(c, owner):
+            raise HTTPException(403, "원본 UI 업무 연결은 admin(IT)만 수행할 수 있습니다.")
+        native_ui.enqueue(c, result)
+        return {**source_view(result), "ui_preparation": native_ui.summary(c, result)}
 
 
 @router.post("/{source_id}/analyze")
 def refresh_source(source_id: UUID, owner: User):
     with connect() as c:
         source = owned_source(c, source_id, owner, lock=True)
+        if native_ui.applies(source):
+            row = native_ui.enqueue(c, source, resolve_new=True)
+            return {"id": row["snapshot_id"], "status": "queued", "ui_preparation": native_ui.summary(c, source)}
         try:
             sha, dirty = resolve(source)
         except (RepositoryError, OSError) as error:
@@ -310,7 +337,22 @@ def refresh_source(source_id: UUID, owner: User):
             "UPDATE studio_sources SET current_snapshot_id=%s,last_error=NULL,working_tree_dirty=%s WHERE id=%s",
             (snapshot["id"], dirty, source_id),
         )
+        source["current_snapshot_id"] = snapshot["id"]
+        native_ui.enqueue(c, source)
         return snapshot
+
+
+@router.post("/{source_id}/ui-preparation/retry")
+def retry_ui_preparation(source_id: UUID, owner: User):
+    with connect() as c:
+        source = owned_source(c, source_id, owner, lock=True)
+        if not native_ui.applies(source):
+            raise HTTPException(409, "이 저장소는 MES 원본 UI 준비 대상이 아닙니다.")
+        old = native_ui.latest(c, source_id)
+        if old and old["status"] not in ("failed", "adapter_waiting") and not (old["status"] == "ready" and not native_ui.artifact_exists(old)):
+            raise HTTPException(409, "실패하거나 개발자 구현 대기 중인 준비 작업만 재시도할 수 있습니다.")
+        native_ui.enqueue(c, source, retry=True)
+        return native_ui.summary(c, source)
 
 
 @router.post("/{source_id}/check")
@@ -340,15 +382,19 @@ def preview_publication(source_id: UUID, snapshot_id: UUID, inp: PublicationPrev
 def publish_source(source_id: UUID, inp: PublishInput, owner: User):
     with connect() as c:
         source = owned_source(c, source_id, owner, lock=True)
-        check_confirmed_scope(inp.consent_scope, inp.model.model_dump() if inp.model else None, check_model=True)
+        if native_ui.applies(source):
+            if inp.consent_scope != native_ui.CONSENT_SCOPE or (inp.model.model_dump() if inp.model else None) != model_consent():
+                raise HTTPException(409, SCOPE_CHANGED)
+        else:
+            check_confirmed_scope(inp.consent_scope, inp.model.model_dump() if inp.model else None, check_model=True)
         preview = publication_preview(c, source, inp.snapshot_id, inp.design_profile)
         if preview["fingerprint"] != inp.fingerprint:
             raise HTTPException(409, "코드 범위와 디자인 설정을 다시 확인한 후 게시해 주세요.")
         publication = c.execute(
-            "INSERT INTO studio_source_publications(id,source_id,snapshot_id,owner_id,consent,scope,design_profile,fingerprint,consent_scope) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(source_id,fingerprint) DO NOTHING RETURNING *",
+            "INSERT INTO studio_source_publications(id,source_id,snapshot_id,owner_id,consent,scope,design_profile,fingerprint,consent_scope,ui_preparation_id) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(source_id,fingerprint) DO NOTHING RETURNING *",
             (uuid4(), source_id, inp.snapshot_id, owner, Jsonb(preview["model"]), Jsonb(preview["scope"]),
-             Jsonb(preview["design_profile"]), inp.fingerprint, preview["consent_scope"]),
+             Jsonb(preview["design_profile"]), inp.fingerprint, preview["consent_scope"], (preview["ui_basis"] or {}).get("preparation_id")),
         ).fetchone()
         if not publication:
             publication = c.execute("SELECT * FROM studio_source_publications WHERE source_id=%s AND fingerprint=%s", (source_id, inp.fingerprint)).fetchone()
@@ -364,6 +410,7 @@ def snapshot_detail(source_id: UUID, snapshot_id: UUID, owner: User):
         analysis = snapshot.pop("analysis")
         if analysis:
             snapshot["analysis"] = {k: v for k, v in analysis.items() if k != "files"}
+        snapshot["ui_preparation"] = native_ui.summary(c, owned_source(c, source_id, owner), snapshot_id)
         return snapshot
 
 

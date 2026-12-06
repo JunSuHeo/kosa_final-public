@@ -191,3 +191,12 @@ Environment="OLLAMA_HOST=172.17.0.1:11434"
 ## PDF 저장 볼륨
 
 `studio-attachments`를 API에 rw, worker에 ro로 같은 ATTACHMENTS_DIR에 마운트한다. 첨부 POST만 11MiB 요청을 허용한다. backend·E2E 검증의 Compose 프로젝트·DB·첨부 볼륨은 실제 서비스와 분리한다. DB 이전 도구는 첨부 메타데이터를 포함하나 파일 바이트는 별도 복원해야 한다. [백업·복원·검증](../docs/pdf-planning.md#저장운영).
+
+## MES 원본 UI 실행 구성
+
+`infra/native-ui.compose.yaml`은 ui-builder(단일 빌드 lane·4GB·2 CPU·15분 제한), 별도 origin의 native-ui nginx와 `studio-native-ui` 영속 볼륨을 추가한다. API는 번들을 읽기 전용, 빌드 worker는 쓰기로 사용한다. Makefile의 Supabase 개발 실행에 포함되며 legacy UI_RUNTIME_HOST_DIR와 독립이다. migration 014를 명시적으로 적용한 뒤 실행한다. [원본 UI 계약](../docs/spec/native-ui.md)과 [README](../README.md)의 적용·백업 안내를 따른다.
+
+
+## 저장소 공통 원본 UI 활성화
+
+native-ui overlay는 DB coordinator, 기존 MES 실행기, package/lock만 읽는 ui-dependencies, 네트워크 없는 ui-adapter-executor와 정적 서버를 포함한다. 작업별 UID/no_new_privs와 고정된 toolchain lock을 사용한다. 모델/DB/GitHub 키·원본 archive를 의존성 자식에 전달하지 않는다. 015와 studio-adapter-work·번들·DB의 같은 시점 백업이 필요하다. [공통 실행/보안 계약](../docs/spec/repository-native-ui.md).

@@ -151,6 +151,29 @@ class Screen(StrictModel):
     presentation: ScreenPresentation | None = None
 
 
+class NativeChange(StrictModel):
+    element_id: str = Field(min_length=1, max_length=160)
+    operation: Literal["label", "control", "options", "required", "add", "remove"]
+    label: str | None = Field(default=None, max_length=160)
+    control: Literal["text", "select"] | None = None
+    options: list[str] = Field(default_factory=list, max_length=30)
+    required: bool | None = None
+
+
+class NativeScreen(Screen):
+    native_changes: list[NativeChange] = Field(default_factory=list, max_length=50)
+
+
+class NativeBasis(StrictModel):
+    preparation_id: str
+    snapshot_id: str
+    app: str = Field(min_length=1, max_length=300)
+    adapter_version: str
+    validation_version: str
+    bundle_hash: str
+    catalog_version: str
+
+
 class DesignProfile(StrictModel):
     primary: str = Field(default="#2563eb", pattern=r"^#[0-9a-fA-F]{6}$")
     background: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
@@ -273,7 +296,17 @@ class SourceDocumentRevisionDraft(DocumentRevisionDraft):
     implementation: ImplementationPlan
 
 
+class NativeDraft(SourceDocumentRevisionDraft):
+    screens: list[NativeScreen] = Field(max_length=16)
+
+
+class NativeWireframes(StrictModel):
+    screens: list[NativeScreen] = Field(max_length=16)
+
+
 class Snapshot(DraftSnapshot):
+    screens: list[Screen | NativeScreen] = Field(max_length=16)
+    native_ui: NativeBasis | None = None
     planning: Planning | PlanningV2 | None = None
     document_sources: list[DocumentSource] | None = None
     source_context: SourceContext | None = None

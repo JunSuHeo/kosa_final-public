@@ -301,3 +301,24 @@ Compose API는 전용 nginx 네트워크만 신뢰하는 `app.proxy` 런처를 �
 ## PDF로 업무 설명하기
 
 최초 업무 설명과 대화 입력에서 **PDF 첨부**를 선택한다. PDF만 보내도 된다. 최대 3개, 각각 10MB·30쪽이며 스캔·표·도식도 분석한다. 원본과 분석은 기획에 보관하고 후속 대화에서 재사용한다. [API·파일 보관·백업·검증 안내](docs/pdf-planning.md).
+
+## MES 원본 화면 준비
+
+StandardMES 관리자 웹 `mes_fe`는 원본 준비 완료와 새 업무 게시 후 대화를 시작한다. [계약·검증 범위](docs/spec/native-ui.md)를 확인한다. 모델·인증·기존 revision은 변경하지 않는다.
+
+기존 환경에는 migration **014_native_ui.sql**을 먼저 명시적으로 적용한다. Supabase 관리 컨테이너는 `run --rm manage python -m app.manage migrate`로 실행한다(기존 Compose 옵션·관리 프로필 필요). 이후 `make up`은 API·일반 worker·web과 함께 `ui-builder`(DB 큐 조정), `ui-executor`(서비스 키·DB·PDF 볼륨 없는 원본 빌드), `native-ui`를 실행한다. 원본 UI는 기본 `http://localhost:5191`이며 Studio와 다른 origin이어야 한다. 포트 변경 시 NATIVE_UI_PORT/NATIVE_UI_URL을 함께 맞춘다. 수동 Compose 실행은 기존 파일에 `-f infra/native-ui.compose.yaml`을 추가한다. 특정 호스트 번들 폴더는 필요하지 않다.
+
+`studio-native-ui`는 API/nginx 읽기 전용·ui-builder 쓰기 전용의 영속 번들 볼륨이다. `studio-ui-work`는 조정 worker와 키 없는 실행기만 사용하는 작업 볼륨이다. 실행기는 검증된 package/lock hash·개발자 소유 설정만 사용하고 전체 화면·원본 비교를 통과한 결과만 조정 worker가 영속 번들로 복사한다. 준비 작업은 1개씩 실행하며 작업당 15분 후 자식 프로세스 그룹을 종료한다. 지원되지 않는 어댑터/의존성은 개발자 구현 대기로 표시한다.
+
+백업은 쓰기·worker·빌드 실행기를 멈추고 DB와 `studio-native-ui`를 같은 시점으로 보관한다. DB 이전 목록에 `studio_ui_preparations`를 포함하며 파일 볼륨은 별도로 복사한다. 복원 시 preparation UUID 디렉터리와 bundle/catalog hash를 보존한다. 볼륨 없이 DB만 복원하면 기존 원본 시안은 명시적 오류로 표시하고 게시/새 대화를 막는다. 작업 볼륨은 미완료 준비를 재개하려면 함께 복원하고, 완료 번들의 열람만 복원할 때는 필요하지 않다. 기존 번들·승인 revision을 지우거나 새 기준으로 덮어쓰지 않는다.
+
+
+## 모든 저장소의 원본 UI 준비
+
+admin(IT)의 새 **업무 연결**에서 저장소를 등록하면 웹 앱 후보를 탐지한다. 대상 앱과 원본 코드 전송 범위를 확인하고 어댑터 준비를 시작한다. 서비스에서 코드·빌드 명령·합성 자료·원본 비교 이미지를 검토하고 **검토 승인하고 원본 UI 활성화**를 누른 뒤 업무를 게시한다. 일반 사용자는 게시된 업무에서 기획을 시작한다. 기존 MES 원본 어댑터는 재사용하며 과거 기획을 덮어쓰지 않는다. [공통 계약·제한·API](docs/spec/repository-native-ui.md).
+
+배포 전 API/worker를 중지하고 관리 컨테이너의 `python -m app.manage migrate`로 **015_ui_activation.sql**을 적용한다. 이후 `make up`은 원본 수집/모델 coordinator와 기존 MES 실행기 외에 `ui-dependencies`와 네트워크 없는 `ui-adapter-executor`를 시작한다. 서비스 키·DB·PDF·Docker socket은 두 실행 서비스에 주지 않는다. API는 검토 이미지를 위해 `studio-adapter-work`를 읽기 전용으로 사용한다. 수동 Compose 실행에도 native-ui overlay와 두 서비스를 포함한다. 새로운 UI server 설정은 `infra/native-ui.nginx.conf.template`이다.
+
+기존 non-MES 연결은 원본 준비/IT 승인을 완료하고 다시 게시해야 새 대화를 시작한다. 이전 작업·확정본·내보내기는 보존한다. 코드/어댑터/검증이 같은 결과는 재사용하며, 미지원 실행 환경·누락 화면은 이유와 재시도를 표시한다. 비교/검토를 통과하지 않은 원본을 기본 시안으로 대체하지 않는다.
+
+백업은 쓰기와 모든 worker/수집기/실행기를 멈춘 뒤 DB·`studio-native-ui`·`studio-adapter-work`를 같은 시점에 보관한다. DB에는 준비/승인/런타임 capability 키도 포함돼야 한다. 환경 파일과 실제 키는 별도의 기존 비밀 보관 절차를 유지한다. 분리된 DB/Compose에서 검증한 후 적용하며, 실제 실행 결과와 미확인 항목은 검증 문서를 따른다.

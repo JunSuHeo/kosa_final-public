@@ -1,0 +1,28 @@
+# Native bundles use a different origin and only scoped UI capabilities, never a user JWT.
+server {
+ listen 80;
+ root /usr/share/nginx/html;
+ autoindex off;
+ server_tokens off;
+ resolver 127.0.0.11 ipv6=off valid=10s;
+ add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; form-action 'none'; frame-ancestors ${UI_RUNTIME_FRAME_ANCESTORS}" always;
+ add_header Access-Control-Allow-Origin "*" always;
+ add_header X-Content-Type-Options "nosniff" always;
+ add_header Referrer-Policy "no-referrer" always;
+ location = /_native_auth {
+  internal;
+  proxy_pass http://api:8000/api/ui-runtime/authorize?preparation_id=$native_id&cap=$native_cap;
+  proxy_pass_request_body off;
+  proxy_set_header Content-Length "";
+ }
+ location ~ "^/(?<native_cap>[0-9]+\.[a-f0-9]{64})/(?<native_id>[0-9a-f-]{36})/(?<native_file>.+)$" {
+  auth_request /_native_auth;
+  alias /usr/share/nginx/html/$native_id/$native_file;
+ }
+ location ~ "^/(?<native_id>[0-9a-f-]{36})/(?<native_file>.+)$" {
+  set $native_cap "";
+  auth_request /_native_auth;
+  alias /usr/share/nginx/html/$native_id/$native_file;
+ }
+ location / { return 404; }
+}

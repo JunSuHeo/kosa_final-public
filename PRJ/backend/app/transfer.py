@@ -7,10 +7,10 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb, set_json_loads
 
-TABLES = ('studio_sources', 'studio_code_snapshots', 'studio_source_publications',
+TABLES = ('studio_sources', 'studio_code_snapshots', 'studio_ui_preparations', 'studio_ui_setups', 'studio_source_publications',
           'studio_projects', 'studio_revisions', 'studio_api_specs', 'studio_jobs', 'studio_proposals',
           'studio_messages', 'studio_attachments', 'studio_reviews', 'studio_review_agents', 'studio_source_assignments')
-OWNED = ('studio_sources', 'studio_projects', 'studio_attachments')
+OWNED = ('studio_sources', 'studio_projects', 'studio_attachments', 'studio_ui_preparations', 'studio_ui_setups')
 
 
 def rows(c, table):
@@ -72,6 +72,10 @@ def transfer(source_url, target_url, transfer_id, *, apply=False):
         for table in ('studio_jobs', 'studio_reviews', 'studio_code_snapshots', 'studio_api_specs'):
             if source.execute(sql.SQL("SELECT 1 FROM {} WHERE status IN ('queued','running') LIMIT 1").format(sql.Identifier(table))).fetchone():
                 raise ValueError('진행 중인 작업을 마친 뒤 쓰기와 Worker를 중지해 주세요.')
+        if source.execute("SELECT 1 FROM studio_ui_preparations WHERE status IN ('queued','resolving','analyzing','building','validating') LIMIT 1").fetchone():
+            raise ValueError('원본 UI 준비를 마친 뒤 빌드 worker와 실행기를 중지해 주세요.')
+        if source.execute("SELECT 1 FROM studio_ui_setups WHERE status IN ('queued','resolving','analyzing','drafting','building','validating') LIMIT 1").fetchone():
+            raise ValueError('원본 UI 준비를 마친 뒤 빌드 실행기를 중지해 주세요.')
         if source.execute('SELECT 1 FROM studio_sources GROUP BY kind,repository,ref HAVING count(*)>1 LIMIT 1').fetchone():
             raise ValueError('admin 소유권 통합 시 중복되는 저장소가 있습니다. 이전 전에 정리해 주세요.')
         added = added_columns(source, target)

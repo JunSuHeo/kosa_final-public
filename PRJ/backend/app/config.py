@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     github_app_slug: str = ""
     github_token_encryption_key: str = ""
     local_screen_previews: dict[str, dict[str, str]] = {}
+    native_ui_work_dir: str = "/var/lib/studio/ui-work"
+    ui_adapter_work_dir: str = "/var/lib/studio/ui-adapters"
+    native_ui_url: str = ""
+    native_ui_dir: str = ""
     ui_runtime_url: str = ""
     ui_runtime_dir: str = ""
     question_feedback_dir: Path = Path("../.research/question-feedback")
@@ -76,6 +80,11 @@ class Settings(BaseSettings):
                 if (self.app_env != "local" or parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1"}
                         or parsed.username is not None or parsed.password is not None or not parsed.port):
                     raise ValueError("화면 미리보기에는 로컬 HTTP 주소가 필요합니다.")
+        if self.native_ui_url or self.native_ui_dir:
+            native = urlsplit(self.native_ui_url)
+            if (not self.native_ui_dir or not Path(self.native_ui_dir).is_absolute() or native.scheme not in {"http", "https"}
+                    or not native.hostname or native.username is not None or native.password is not None or native.query or native.fragment):
+                raise ValueError("원본 UI 런타임 주소와 번들 절대 경로를 함께 설정해 주세요.")
         if self.ui_runtime_url or self.ui_runtime_dir:
             runtime = urlsplit(self.ui_runtime_url)
             if (not self.ui_runtime_dir or not Path(self.ui_runtime_dir).is_absolute()

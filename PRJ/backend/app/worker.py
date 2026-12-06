@@ -1,3 +1,4 @@
+from . import native_ui
 import copy
 import json
 import logging
@@ -160,7 +161,20 @@ def _process(job_id):
             {k: v for k, v in revision.items() if k not in {"source_context", "design_profile"}}, pack)
         # Base evidence only: the consent covers the implementation pack for the implementation stage alone.
         context["source_context"] = basis
-    if basis and job["kind"] in {"generate", "revise", "repair"}:
+    if revision.get("native_ui"):
+        if "native_ui_context" not in partial:
+            target = next((screen for screen in revision.get("screens", []) if screen["id"] == context["target_id"]
+                           or any(block["id"] == context["target_id"] for block in screen["blocks"])), None)
+            preferred = ([target.get("source_screen_id")] if target else []) + [screen.get("source_screen_id") for screen in revision.get("screens", [])]
+            query = project["idea"] + " " + job["request"] + " " + json.dumps(context.get("conversation_brief"), ensure_ascii=False) + " " + json.dumps(context.get("documents", []), ensure_ascii=False)[:12000]
+            with connect() as c:
+                partial["native_ui_context"] = native_ui.model_context(c, revision["native_ui"], query, preferred)
+            if not persist(job_id, partial=partial):
+                return
+        if partial["native_ui_context"]["basis"] != revision["native_ui"]:
+            raise RuntimeError("고정된 MES 원본 UI 입력 기준이 다릅니다.")
+        context["native_ui"] = partial["native_ui_context"]
+    if basis and not revision.get("native_ui") and job["kind"] in {"generate", "revise", "repair"}:
         if "repository_ui" not in partial:
             with connect() as c:
                 code = c.execute("SELECT analysis FROM studio_code_snapshots WHERE id=%s AND status='ready'",
@@ -231,7 +245,7 @@ def _process(job_id):
     if job["kind"] in {"revise", "repair"}:
         if explicit_revision:
             revision_context = {key: context[key] for key in (
-                "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents"
+                "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents", "native_ui"
             ) if key in context}
             revision_context["request_message_id"] = str(partial["history_cutoff"])
             original_planning = revision.get("planning")
@@ -315,7 +329,10 @@ def _process(job_id):
         candidate["source_context"] = basis
         if pack:
             candidate["implementation_evidence"] = pack
-        candidate = bind_repository_ui(candidate, context.get("repository_ui", {}), revision)
+        if revision.get("native_ui"):
+            candidate["native_ui"] = revision["native_ui"]
+        else:
+            candidate = bind_repository_ui(candidate, context.get("repository_ui", {}), revision)
     if revision.get("design_profile"):
         candidate["design_profile"] = revision["design_profile"]
     if enhanced:
@@ -350,7 +367,10 @@ def _process(job_id):
             repaired["source_context"] = basis
             if pack:
                 repaired["implementation_evidence"] = pack
-            repaired = bind_repository_ui(repaired, context.get("repository_ui", {}), revision)
+            if revision.get("native_ui"):
+                repaired["native_ui"] = revision["native_ui"]
+            else:
+                repaired = bind_repository_ui(repaired, context.get("repository_ui", {}), revision)
         if revision.get("design_profile"):
             repaired["design_profile"] = revision["design_profile"]
         candidate = repaired

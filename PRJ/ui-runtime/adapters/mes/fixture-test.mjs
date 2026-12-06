@@ -1,0 +1,20 @@
+// Execute only the Studio-owned synthetic transport, never target application modules.
+import ts from 'typescript';import fs from 'node:fs';import assert from 'node:assert/strict';import{createRequire}from'node:module';
+import{bindDynamicScreens}from'./bindings.mjs';
+const require=createRequire(import.meta.url),module={exports:{}};
+const code=ts.transpileModule(fs.readFileSync(new URL('./fixtures.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+new Function('require','module','exports',code)(require,module,module.exports);
+const api=module.exports.default;
+const read=async()=>((await api.post('/production/plan/list',{})).data.data);
+const before=await read();
+await api.post('/production/plan/save',[{itemSq:1,itemCode:'DEMO-001',planDate:'2026-12-06',remark:'긴급'}]);
+const saved=(await read()).find(row=>row.remark==='긴급');assert.ok(saved);
+await api.post('/production/plan/save',[{...saved,remark:'일반'}]);
+assert.equal((await read()).find(row=>row.planSq===saved.planSq).remark,'일반');
+await api.post('/production/plan/delete',{planIds:[saved.planSq]});
+assert.equal((await read()).length,before.length);
+assert.equal(module.exports.writes.length,3);
+console.log('Synthetic production plan create/update/delete verified; no network transport.');
+const catalog=JSON.parse(fs.readFileSync(new URL('./catalog.json',import.meta.url),'utf8'));
+assert.throws(()=>bindDynamicScreens([...structuredClone(catalog.screens),{id:'new-page',path:'mes_fe/src/app/pages/new/NewPage.tsx',kind:'page',elements:[]}]),/Developer screen binding required/);
+console.log('Unknown source page blocks preparation until a developer binds it.');

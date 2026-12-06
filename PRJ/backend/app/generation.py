@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 import httpx
 from .config import settings
-from .schema import Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
+from .schema import NativeDraft, NativeWireframes, Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
 from .draft_revision import PROMPT_VERSION as REVISION_PROMPT_VERSION
 
 from .planning_schema import PolicyAnalysis, PolicyAnalysisV2, Experience, SemanticReview
@@ -69,8 +69,19 @@ def generate(stage: str, context: dict, job: dict):
         result_model = PolicyAnalysisV2
     if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
         result_model = DiscussionV1
+    native_protocol = job.get("partial", {}).get("native_ui_protocol")
+    if native_protocol not in (None, "mes.native.v1", "native.source.v1"):
+        raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
+    if native_protocol in {"mes.native.v1", "native.source.v1"} and context.get("native_ui"):
+        if stage == "wireframes":
+            result_model = NativeWireframes
+        elif stage in {"revise", "repair"}:
+            result_model = NativeDraft
     if job["ai_mode"] == "mock":
         result = mock_result(stage, context, version)
+        if native_protocol in {"mes.native.v1", "native.source.v1"} and stage in {"wireframes", "revise", "repair"}:
+            from .native_ui import mock_screens
+            result = mock_screens(result, context)
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
@@ -91,7 +102,12 @@ def generate(stage: str, context: dict, job: dict):
     if source:
         source_prompt = prompt_file.with_name("source.v1.md")
         system += "\n" + source_prompt.read_text(encoding="utf-8")
-    return structured_completion(stage, context, job, system, result_model, version)
+    if native_protocol:
+        if native_protocol not in {"mes.native.v1", "native.source.v1"}:
+            raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
+        native_prompt = prompt_file.with_name(native_protocol + ".md")
+        system += "\n" + native_prompt.read_text(encoding="utf-8")
+    return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 
 
 def structured_completion(stage, context, job, system, result_model, prompt_version, max_tokens=16000, file=None):
@@ -592,6 +608,10 @@ def mock_result(stage, ctx, prompt_version=None):
         result.pop("design_profile", None)
         result.pop("planning", None)
         result.pop("document_sources", None)
+        result.pop("native_ui", None)
+        if not ctx.get("native_ui"):
+            for screen in result["screens"]:
+                screen.pop("native_changes", None)
         if stage == "revise":
             request = ctx.get("request", "수정")
             target = ctx.get("target_id")

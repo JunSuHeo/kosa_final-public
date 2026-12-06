@@ -10,5 +10,7 @@ RUN uv venv /opt/graphify \
     && uv pip install --python /opt/graphify/bin/python --no-cache --only-binary :all: --require-hashes -r graphify-requirements.txt
 COPY backend/ ./
 COPY prompts/ /prompts/
+COPY ui-runtime/adapters/ /app/ui-runtime/adapters/
+COPY ui-runtime/generic/ /opt/studio-adapters/generic/
 ENV PATH="/app/.venv/bin:$PATH"
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

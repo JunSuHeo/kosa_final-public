@@ -273,7 +273,7 @@ function ScreenThumbnail({
           style={{ transform: `scale(${fit?.scale ?? 1})` }}
         >
           {uiRuntime ? (
-            <SourceUiFrame url={uiRuntime.url} variant="content" screen={screen} screens={screens} fallback={wire} />
+            <SourceUiFrame protocol={uiRuntime.protocol} required={uiRuntime.required} error={uiRuntime.error} url={uiRuntime.url} variant="content" screen={screen} screens={screens} fallback={wire} />
           ) : wire}
         </div>
       </div>
@@ -375,9 +375,9 @@ export default function Wireframes({
   }, [focusId, snapshot.screens]);
   const screen = snapshot.screens.find((s) => s.id === selected);
   const sourcePreview = screen ? screenPreviews?.[screen.id] : undefined;
-  const displayingSource = !!sourcePreview && showSource && !editing;
-  const displayingRuntime = !!uiRuntime && !showWire && !displayingSource && !editing;
-  const block = screen?.blocks.find((b) => b.id === blockId);
+  const displayingSource = !uiRuntime?.required && !!sourcePreview && showSource && !editing;
+  const displayingRuntime = !!uiRuntime && (uiRuntime.required || (!showWire && !displayingSource && !editing));
+  const block = uiRuntime?.required ? undefined : screen?.blocks.find((b) => b.id === blockId);
   useEffect(() => {
     const canvas = canvasRef.current;
     const page = sheetRef.current?.firstElementChild as HTMLElement | null;
@@ -472,7 +472,13 @@ export default function Wireframes({
       onNavigate={pick}
     />
   );
-  if (simulate && snapshot.planning && !editing) return <SimulationView snapshot={snapshot} onClose={() => setSimulate(false)} onRequest={readOnly ? undefined : onSimulationRequest} />;
+  if (simulate && uiRuntime?.required && screen) return <section className="simulation-view">
+    <button onClick={() => setSimulate(false)}>미리보기로 돌아가기</button>
+    <p>고정 커밋의 원본 관리자 화면 · 합성 데이터 · 저장과 삭제는 이 화면의 모의 상태에서만 실행됩니다.</p>
+    <SourceUiFrame {...uiRuntime} variant="full" screen={screen} screens={snapshot.screens}
+      onNavigate={(id) => snapshot.screens.some(s=>s.id===id) && pick(id)} fallback={null}/>
+  </section>;
+  if (simulate && snapshot.planning && !editing && !uiRuntime?.required) return <SimulationView snapshot={snapshot} onClose={() => setSimulate(false)} onRequest={readOnly ? undefined : onSimulationRequest} />;
   return (
     <>
       <div className="view-toolbar">
@@ -503,7 +509,7 @@ export default function Wireframes({
           )}
         </div>
         <div className="toolbar-actions">
-          {screen && (sourcePreview || uiRuntime) && !editing && (
+          {screen && (sourcePreview || uiRuntime) && !uiRuntime?.required && !editing && (
             <div className="segmented" aria-label="화면 보기 방식">
               {sourcePreview && (
                 <button
@@ -666,6 +672,9 @@ export default function Wireframes({
                     {displayingRuntime && uiRuntime ? (
                       <SourceUiFrame
                         key={uiRuntime.url}
+                        protocol={uiRuntime.protocol}
+                        required={uiRuntime.required}
+                        error={uiRuntime.error}
                         url={uiRuntime.url}
                         variant="full"
                         screen={screen}
@@ -839,7 +848,7 @@ export default function Wireframes({
 
                     </>
                   )}
-                  {editing && (
+                  {editing && !uiRuntime?.required && (
                     <div className="block-actions">
                       <button
                         className="secondary small"
@@ -879,7 +888,7 @@ export default function Wireframes({
                 <>
                   <span className="eyebrow">화면</span>
                   <h2>{screen.title}</h2>
-                  {!readOnly && (
+                  {!readOnly && !uiRuntime?.required && (
                     <>
                       <label className="property-label">
                         화면 제목
@@ -945,7 +954,15 @@ export default function Wireframes({
                 </p>
               )}
             </div>
-            {editing && (
+            {editing && uiRuntime?.required && screen && <section className="native-edit" aria-label="원본 UI 직접 편집">
+              <p>원본 화면을 유지합니다. 지원하지 않는 요소 편집은 대화에서 수정 내용을 전달해 주세요.</p>
+              <label>변경할 라벨<select value="" onChange={event=>{
+                const element=uiRuntime.catalog?.find(entry=>entry.id===screen.source_screen_id)?.elements.find(entry=>entry.id===event.target.value);
+                if(element) update(value=>{const target=value.screens.find(entry=>entry.id===screen.id)!;target.native_changes=[...(target.native_changes||[]).filter(change=>change.element_id!==element.id||change.operation!=="label"),{element_id:element.id,operation:"label",label:element.label}];});
+              }}><option value="">원본 요소 선택</option>{uiRuntime.catalog?.find(entry=>entry.id===screen.source_screen_id)?.elements.filter(entry=>entry.operations.includes("label")).map(entry=><option key={entry.id} value={entry.id}>{entry.label}</option>)}</select></label>
+              {screen.native_changes?.filter(change=>change.operation==="label").map(change=><label key={change.element_id}>변경 라벨<input value={change.label||""} maxLength={160} onChange={event=>update(value=>{const target=value.screens.find(entry=>entry.id===screen.id)!.native_changes!.find(entry=>entry.element_id===change.element_id&&entry.operation==="label")!;target.label=event.target.value;})}/></label>)}
+            </section>}
+            {editing && !uiRuntime?.required && (
               <div className="inspector-footer">
                 <button
                   className="secondary"

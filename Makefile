@@ -4,7 +4,7 @@ COMPOSE := docker compose --env-file .env.example -f compose.yaml -f infra/test.
 UI_RUNTIME_HOST_DIR ?= $(HOME)/.local/share/studio-ui-runtime
 export UI_RUNTIME_HOST_DIR
 UI_RUNTIME := $(if $(wildcard $(UI_RUNTIME_HOST_DIR)),-f infra/ui-runtime.compose.yaml --profile ui-runtime)
-DEV := STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml $(UI_RUNTIME)
+DEV := NATIVE_UI_AUTH_MODE=supabase STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml -f infra/native-ui.compose.yaml $(UI_RUNTIME)
 
 .PHONY: help up ps logs down test e2e
 
@@ -18,7 +18,7 @@ help:
 
 up:
 	cd PRJ && $(DEV) run --build --rm --no-deps -T worker python -m app.prepare_embedding
-	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web $(if $(UI_RUNTIME),ui-runtime)
+	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web ui-builder ui-executor ui-dependencies ui-adapter-executor native-ui $(if $(UI_RUNTIME),ui-runtime)
 	@cd PRJ && web=$$($(DEV) port web 80) && api=$$($(DEV) port api 8000) && \
 		printf 'Web: http://%s/\nAPI: http://%s/docs\n' "$$web" "$$api"
 	@$(if $(UI_RUNTIME),cd PRJ && printf 'UI runtime: http://%s/ (bundles: %s)\n' "$$($(DEV) port ui-runtime 80)" "$(UI_RUNTIME_HOST_DIR)")

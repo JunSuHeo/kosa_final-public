@@ -68,6 +68,12 @@ export class ApiError extends Error {
     super(message);
   }
 }
+export async function apiBlob(path: string, signal?: AbortSignal) {
+  await waitGuard(path, "GET", signal);
+  const response = await fetch(path, { headers: { Authorization: `Bearer ${accessToken}` }, signal });
+  if (!response.ok) throw new ApiError("검증 이미지를 읽지 못했습니다.", response.status);
+  return response.blob();
+}
 export async function download(path: string) {
   await accessGuard?.(path, "GET");
   const res = await fetch(path, {
