@@ -130,11 +130,16 @@ def test_summary_counts_missing_records_as_failures_and_excludes_pilot(tmp_path)
     assert (s["runs"], s["pass"], l["runs"], l["pass"]) == (8, 8, 8, 1)
     assert l["no_record"] == 7 and l["regressions"] == 1 and s["out_of_scope_files"] == 8
     assert s["tokens"] == {"input": 80, "cached": 8, "output": 16, "reasoning": 8}
-    assert summary["verdict"] == "Studio 우세"
+    assert summary["verdict"] == "Studio 우세 (미완료: 기록 없는 실행 7회를 실패로 셈)"
     assert len(summary["runs"]) == 16 and len(summary["pilot_runs"]) == 2
     assert all(row["task"] != r.PILOT for row in summary["runs"])
     md = r.to_markdown(summary)
     assert "탐색적 결과" in md and "no_record" in md and md.count("| llm | petstore-") - md.count(f"| llm | {r.PILOT} |") == 8
+
+
+def test_summary_with_only_pilot_records_is_not_judged(tmp_path):
+    write_records(tmp_path, [record(r.PILOT, "studio", 1, True), record(r.PILOT, "llm", 1, True)])
+    assert r.summarize(r.load_records(tmp_path))["verdict"] == "미실행"
 
 
 def run_args(tmp_path, **kw):

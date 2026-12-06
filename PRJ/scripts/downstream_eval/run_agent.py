@@ -288,7 +288,14 @@ def summarize(records, repeats=REPEATS):
             cell = tests.setdefault(r["task"], {}).setdefault(test_id, {a: 0 for a in ARMS})
             cell[r["arm"]] += status == "pass"
     s, l = arms["studio"], arms["llm"]
-    return {"label": "탐색적 결과", "verdict": verdict(s["pass"], l["pass"], s["regressions"], l["regressions"]),
+    missing = s["no_record"] + l["no_record"]
+    if missing == len(rows):
+        judged = "미실행"
+    else:
+        judged = verdict(s["pass"], l["pass"], s["regressions"], l["regressions"])
+        if missing:
+            judged += f" (미완료: 기록 없는 실행 {missing}회를 실패로 셈)"
+    return {"label": "탐색적 결과", "verdict": judged,
             "arms": arms, "acceptance_by_test": tests, "runs": rows, "pilot_runs": pilot}
 
 
