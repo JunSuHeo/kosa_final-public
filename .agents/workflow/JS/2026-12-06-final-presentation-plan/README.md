@@ -69,7 +69,10 @@
 
 ## 진행 기록
 
-- 2026-12-06: 계획 합의, 이 기록 작성. 2026-12-05 미커밋 평가 작업을 브랜치로 옮겨 PR로 게시한다.
+- 2026-12-06: 계획 합의, 이 기록 작성. 2026-12-05 미커밋 평가 작업을 브랜치로 옮겨 PR #60으로 게시했다. #20·#34를 닫았다.
+- 2026-12-06 #39 재확인(읽기 전용 분석): 프런트엔드 변경은 `main`에 이미 있다. `accounts.py`의 역할 정책 호환 수정과 `test_role_policy_compat.py`는 `main`에 없다. 충돌은 `.agents/workflow/JS/README.md` 하나다. 백엔드 두 파일의 변경만 새 브랜치로 옮긴다.
+- 2026-12-06 요청 외 변경 156개 원인: ID 재부여·순서 착시가 아니라 실제 누락이다. `PRJ/docs/luna-evaluation/events-1.json`·`events-2.json`의 수정 후보(`/revision/proposal/candidate/flow`)에서 흐름 node·edge가 모두 0개다. 수정 전 확정본은 node 18·edge 28, node 23·edge 37이다. reading·rooms 4건은 흐름을 유지했다(메인 세션에서 원시 JSON으로 직접 확인). 서버 검증은 이 후보를 오류 0으로 통과시켰다. 원인은 아직 모른다. 하위 코딩 평가의 핵심 주장과 직결되므로 동결 전 수정 대상이다.
+- 2026-12-06 Studio 문서 내보내기: `GET /api/projects/{id}/revisions/{version}/export?format=markdown`(`main.py` `export`, `source_review.py` `source_markdown`)이 구현 계획·코드 근거를 포함한다. API 명세는 포함하지 않는다. 평가에서는 같은 revision의 API 명세를 Markdown 뒤에 붙인다. jpetstore 고정 커밋은 `golden.json`의 `20055b5b`다.
 
 ## 결과·인계
 
