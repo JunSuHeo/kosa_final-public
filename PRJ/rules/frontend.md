@@ -16,6 +16,7 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/Documents.tsx` | PRD, 기능명세, React Flow Canvas, Inspector |
 | `frontend/src/FlowCanvas.tsx` | 실측 기반 업무 흐름 조회 배치·연결 설명·배율·수동 좌표 편집 |
 | `frontend/src/Wireframes.tsx` | 화면 목록·단일 화면·블록 편집, `WirePage` 미리보기 |
+| `frontend/src/SourceUiFrame.tsx` | `ui_runtime` 번들을 sandbox iframe으로 표시, 프로토콜 v1 송수신, 실패·8초 무응답 시 `WirePage` 대체 |
 | `frontend/src/Review.tsx` | diff·경고, 수정안 승인·거절, 역할 검토 연결 |
 | `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling. 결과 `evidence_removed`가 있는 지적에는 서버가 제외한 근거 수 한 줄, 근거가 모두 빠지면 "근거 없음" 한 줄(ApiSpecView 제외 안내와 같은 방식, E2E `role-review-polling.spec.ts`) |
 | `frontend/src/SharedProjects.tsx` | 홈의 배정 프로젝트별 기획 목록 |
@@ -74,6 +75,8 @@ update((snapshot) => {
 ```
 
 연결된 `target_screen_id`로 이동하는 미리보기다. AI HTML·JavaScript·CSS를 실행하는 방식으로 확장하지 않는다.
+
+상세 응답·공유 상세에 `ui_runtime`이 있으면 목록 썸네일(variant content)과 직접 편집이 아닌 상세(variant full, **원본 UI / 화면 시안** 전환)를 `SourceUiFrame`으로 표시한다. iframe은 `sandbox="allow-scripts"`만 사용하고, 받은 메시지는 해당 iframe의 `contentWindow`인지 확인한다. 직접 편집은 항상 `WirePage`다. 프로토콜·한계는 [원본 UI 런타임](../docs/source-ui-runtime.md), 회귀는 `source-ui-runtime.spec.ts`(fixture 번들·mock API).
 
 ## 대화·산출물 배치
 

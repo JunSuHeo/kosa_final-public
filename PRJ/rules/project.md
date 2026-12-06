@@ -70,6 +70,7 @@ kosa_final-public/
 | 저장소 분석·구현 인계 | `repositories.py`, `source_api.py`, `source_review.py`, `Sources.tsx`, `source.v1.md` |
 | API 명세 | `api_spec_schema.py`, `api_specs.py`, `route_verification/`, `shared_api.py`, `ApiSpecView.tsx`, `api_spec.v1.md`, 관련 테스트 |
 | 실행·배포·환경변수 | `compose.yaml`, `infra/`, `config.py`, `.env.example`, `README.md` |
+| 원본 UI 런타임 | `ui-runtime/`, `ui_runtime.py`, `SourceUiFrame.tsx`, `infra/ui-runtime.*`, `docs/source-ui-runtime.md`, `source-ui-runtime.spec.ts`, `test_ui_runtime.py` |
 
 ## 작업과 검증
 
@@ -92,5 +93,7 @@ kosa_final-public/
 업무 대화의 새 초안·수정안·보정은 정책 구조화·중요 충돌 질문·공통 정책 생성·검수 시나리오·의미 검토를 수행한다. 화면 시안에서 합성 데이터로 체험하고 수정 요청을 대화에 전달한다. 계약·실행 범위는 [생성·모의 테스트 안내](../docs/planning-simulation.md)를 따른다.
 
 저장소 업무 UI를 참고하는 새 시안은 기존 JSON 렌더러를 확장한 업무형/본문·상세 분할 배치를 지원한다. [저장소 업무 UI 시안](../docs/repository-ui-wireframes.md)에 추출 범위·이전 버전 호환·검증을 정리한다.
+
+[원본 UI 런타임](../docs/source-ui-runtime.md)은 업무 저장소의 실제 UI를 별도 빌드 번들로 만들어 화면 시안 목록·상세에서 sandbox iframe으로 표시한다. 번들이 없거나 실패하면 기존 렌더러를 쓴다. 현재 어댑터는 캐터링 하나다.
 
 저장소 UI v2는 고정 분석본의 TSX·공통 컴포넌트·스타일을 분석하고 검증된 표시 설정을 새 시안에 저장한다. 원본 스타일을 우선하며 과거 시안은 수정안으로 반영한다. [지원 범위·호환·검증](../docs/repository-ui-wireframes.md#원본-구성스타일-반영-v2).

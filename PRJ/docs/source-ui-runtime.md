@@ -1,0 +1,98 @@
+# 원본 UI 런타임 (화면 시안)
+
+업무 연결된 저장소의 실제 프런트엔드 UI로 화면 시안을 표시한다. Studio가 만든 화면 JSON을 원본 저장소의 공통 셸·컴포넌트·테마로 렌더한다. 목록 썸네일과 상세 화면(직접 편집이 아닐 때)에 사용하고 공유 읽기 전용 화면도 같다. 번들이 없거나 실패하면 기존 JSON 렌더러(`WirePage`)를 표시한다.
+
+## 구성
+
+| 구성 | 위치 | 책임 |
+| --- | --- | --- |
+| 빌드 스크립트 | `ui-runtime/build.sh` | 저장소를 고정 커밋으로 받아 어댑터 빌드를 실행하고 `<out-root>/<snapshot-id>/`에 둔다 |
+| 어댑터 | `ui-runtime/adapters/<name>/` | 대상 저장소 하나의 UI를 프로토콜 v1 정적 페이지로 만든다 |
+| 런타임 서버 | `infra/ui-runtime.compose.yaml`, `infra/ui-runtime.nginx.conf.template` | out-root를 Studio와 다른 origin에서 정적으로 제공한다 |
+| API | `backend/app/ui_runtime.py` | 프로젝트의 `code_snapshot_id` 번들이 있으면 `ui_runtime.url`을 응답한다 |
+| 화면 | `frontend/src/SourceUiFrame.tsx`, `Wireframes.tsx` | sandbox iframe 표시, 메시지 송수신, 대체 표시 |
+
+어댑터는 현재 `catering`(React 18 + Mantine 7, `frontend/yarn.lock`) 하나다. 저장소별 어댑터 자동 생성은 범위 밖이다.
+
+## 실행 규칙
+
+- 대상 코드는 Studio 앱 번들에 넣지 않는다. 별도로 빌드한 정적 번들로만 실행하며, 다른 origin의 `sandbox="allow-scripts"` iframe(`allow-same-origin` 없음, opaque origin)에서 네트워크를 막은 채 실행한다.
+- AI가 만든 HTML·JS·CSS는 여전히 실행하지 않는다. 프레임에 전달하는 것은 검증된 화면 JSON뿐이다.
+- 런타임 서버 응답 헤더: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-ancestors <Studio origin>`, `Access-Control-Allow-Origin: *`(opaque origin에서 `crossorigin` 모듈 스크립트·글꼴을 읽기 위해 필요), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, 디렉터리 목록·숨김 경로 404.
+- 번들 안의 `fetch`·XHR·WebSocket·EventSource·`sendBeacon`은 어댑터의 net guard가 실패로 돌려준다. CSP `connect-src 'none'`이 두 번째 차단이다.
+- 응답에는 snapshot ID로 만든 URL만 있다. 커밋 SHA·경로·추출 힌트는 내보내지 않는다.
+
+## 메시지 프로토콜 v1
+
+타입 원본은 `frontend/src/types.ts`의 `StudioScreenMessage`·`SourceUiMessage`다.
+
+| 방향 | 메시지 | 의미 |
+| --- | --- | --- |
+| Studio → 프레임 | `{type:"studio-screen", version:1, variant:"full"\|"content", screen, screens:[{id,title}]}` | 표시할 화면. full은 원본 셸 포함, content는 본문만(목록 썸네일) |
+| 프레임 → Studio | `{type:"studio-ready"}` | 시작 완료. Studio는 이후 화면을 보낸다 |
+| 프레임 → Studio | `{type:"studio-rendered", screenId}` | 렌더 완료 |
+| 프레임 → Studio | `{type:"studio-navigate", screenId}` | `target_screen_id` 버튼이나 셸 메뉴로 다른 화면 요청 |
+| 프레임 → Studio | `{type:"studio-error", message}` | 렌더 실패. Studio는 기존 렌더러로 대체한다 |
+
+- Studio는 `event.source`가 해당 iframe의 `contentWindow`인 메시지만 받는다. 프레임은 opaque origin이라 targetOrigin `"*"`로 보내며 비밀값을 담지 않는다.
+- `studio-ready`가 iframe load 뒤 8초 안에 오지 않거나 `studio-error`가 오면 `WirePage`를 표시한다.
+- 스크린샷용으로 `index.html?variant=content&screen=<URL 인코딩한 Screen JSON>`도 받는다.
+
+## 어댑터 계약
+
+- `ui-runtime/adapters/<name>/build.sh <checked-out-repo-dir> <out-dir>`를 실행 파일로 둔다. 상위 `build.sh`가 고정 커밋을 임시 디렉터리에 받은 뒤 호출한다.
+- 출력은 `<out-dir>/index.html`과 상대 경로 자산뿐이다. 소스맵·절대 URL·실행 중 네트워크 요청이 없어야 하며 opaque origin sandbox에서 동작해야 한다.
+- 페이지는 위 프로토콜 v1을 구현한다. API·runtime 서버·`SourceUiFrame`은 이 계약 외에 어댑터 종류를 가정하지 않는다. React/Vite가 아닌 저장소(예: 서버 렌더 UI, `.xfdl`)는 Studio가 작성한 렌더러와 대상 CSS·테마 자산으로 같은 계약을 만족시킬 수 있다.
+
+### catering 어댑터
+
+- Studio 소유 진입점(`src/main.tsx`)이 대상의 `MainLayout`·`MainContentTemplate`·`ScreenToolbar`·`DataGrid`·`buildTheme`를 사용한다. 블록 유형 → 컴포넌트, 입력 형태 → 컴포넌트, 버튼 라벨 → 툴바 슬롯은 `src/blocks.tsx`의 표로 관리한다.
+- 셸의 메뉴·사용자·탭은 대상 API 대신 스토어에 화면 목록으로 채운다. 버튼 권한 hook은 `src/stubs/`로 대체한다.
+- 로그인 화면(배치 form이며 비밀번호 입력이 있거나 제목에 "로그인")은 full이어도 셸 없이 대상 로그인 화면 틀로 표시한다.
+- 의존성은 `yarn install --frozen-lockfile --ignore-scripts`로 받는다. 빌드는 대상 저장소의 vite.config·postcss 설정·package scripts·`.env`·`public/`을 읽지 않고 어댑터의 `vite.config.mjs`로 실행한다. 설치와 빌드는 일회용 `node:24-bookworm-slim` 컨테이너에서 하며 빌드 단계는 `--network none`이다.
+
+## 빌드와 실행
+
+```sh
+# 저장소 루트에서. GITHUB_TOKEN이 있으면 사용하고, 없으면 gh 로그인, 둘 다 없으면 익명으로 받는다.
+PRJ/ui-runtime/build.sh catering https://github.com/junsuheo/hyundaicatering \
+  f4471ad9fd67450b945bcbf9c2a506c68f56401d <code_snapshot_id> /절대경로/ui-runtime-out
+```
+
+- 토큰은 credential helper로만 전달하며 argv·원격 URL·`.git/config`·로그에 남기지 않는다. 완성된 번들은 기존 `<snapshot-id>/`를 한 번의 이름 변경으로 대체한다.
+- `<code_snapshot_id>`는 기획의 기준 분석본 ID다. 같은 커밋의 다른 분석본에는 같은 번들을 다시 빌드하거나 복사한다.
+
+```sh
+# PRJ/에서. UI_RUNTIME_HOST_DIR는 위 out-root 절대 경로
+UI_RUNTIME_HOST_DIR=/절대경로/ui-runtime-out \
+  docker compose -f compose.yaml -f infra/ui-runtime.compose.yaml --profile ui-runtime up -d ui-runtime api
+```
+
+| 환경변수 | 용도 |
+| --- | --- |
+| `UI_RUNTIME_URL` | 브라우저가 여는 런타임 서버 기본 URL. Compose 기본 `http://127.0.0.1:5190` |
+| `UI_RUNTIME_DIR` | API가 번들 존재를 확인하는 읽기 전용 경로. Compose는 `/var/lib/studio/ui-runtime` |
+| `UI_RUNTIME_HOST_DIR` | 호스트 out-root 절대 경로(Compose 마운트) |
+| `UI_RUNTIME_PORT` | 런타임 서버 루프백 포트. 기본 5190 |
+| `UI_RUNTIME_FRAME_ANCESTORS` | 프레임을 넣을 수 있는 Studio origin 목록. 기본 `http://127.0.0.1:5174 http://localhost:5174` |
+
+두 API 설정이 모두 비면 기존 렌더러만 사용한다. 하나만 있거나 URL이 HTTP(S)가 아니거나 인증정보·query를 포함하거나 디렉터리가 절대 경로가 아니면 시작을 거부한다.
+
+## 화면 동작
+
+- 목록 썸네일은 variant content를 1440×900으로 렌더한 뒤 기존 자동 맞춤으로 축소한다. 썸네일 안은 클릭을 받지 않는다.
+- 상세 화면의 **원본 UI / 화면 시안** 전환으로 원본 UI(full)와 기존 렌더러를 고른다. 기본은 원본 UI다. 원본 UI에서는 요소 선택(대화 태그)과 미리보기 버튼이 없으므로 필요하면 화면 시안으로 바꾼다. 확대/축소와 이전·다음 화면은 유지한다.
+- 직접 편집 중에는 항상 기존 렌더러를 사용해 블록 선택·편집이 바뀌지 않는다. `LOCAL_SCREEN_PREVIEWS`의 **기존 화면** 전환도 그대로 있다.
+
+## 한계
+
+- 어댑터는 catering 하나다. 다른 저장소는 번들이 없으므로 기존 렌더러로 표시한다.
+- 런타임 서버에는 인증이 없다. snapshot ID를 아는 사람은 번들을 받을 수 있으므로 루프백 또는 신뢰된 네트워크에만 바인딩한다.
+- 번들에는 컴파일된 대상 프런트엔드 코드가 들어 있다. 배포·공유 범위는 원본 저장소 접근 권한과 같게 다룬다.
+- 사용자가 원본 앱에서 저장한 테마 설정은 반영하지 않는다. 대상 기본 테마를 사용한다.
+- 대상 API에 묶인 컴포넌트·hook은 stub이거나 빈 상태로 표시된다. 화면 JSON에 없는 실제 데이터·권한·공통 코드는 표시하지 않는다.
+
+## 검증
+
+- 백엔드: `backend/tests/test_ui_runtime.py`(번들 유무·설정 검증·소유자/공유 응답), `test_shared_projects.py`의 공유 응답 필드.
+- 화면: `frontend/tests/source-ui-runtime.spec.ts`는 fixture 번들(`tests/fixtures/ui-runtime/`)과 mock API로 iframe 속성·썸네일·상세·이동·직접 편집·대체 표시(번들 없음·오류·무응답)를 확인한다. 실제 빌드는 필요 없다.
