@@ -53,7 +53,7 @@
 
 ## 해석
 
-- **Studio가 진 이유는 구현 품질이 아니라 문서 생성 실패다.** petstore-08·12에서 Studio가 자기 수정안에 blocking 1개(warning 3개)를 표시해 승인이 막혔고(HTTP 409), 사전 등록 §3대로 4회를 불합격으로 셌다. blocking의 구체 내용은 격리 스택 정리(`down -v`)로 남지 않았다. 원인은 같은 조건 재현으로 따로 확인해야 한다.
+- **Studio가 진 이유는 구현 품질이 아니라 문서 생성 실패다.** petstore-08·12에서 Studio가 자기 수정안에 blocking 1개(warning 3개)를 표시해 승인이 막혔고(HTTP 409), 사전 등록 §3대로 4회를 불합격으로 셌다. blocking의 구체 내용은 격리 스택 정리(`down -v`)로 남지 않았다. 진단(같은 조건 재현, 평가 집계와 별개)에서 원인을 확인했다. 첫 구현 계획의 ID 오류를 repair가 고치지만 구현 계획만 출력하고 다른 산출물을 비워, worker가 repair 결과 전체를 버린다([진단 기록](../../.agents/workflow/JS/2026-12-06-downstream-coding-eval/diagnose-blocking.md)). 구현 품질이 아니라 제품의 repair 병합 결함이다.
 - **문서가 나온 과제(petstore-01·02)에서는 두 군 모두 4/4 통과다.** 이 두 과제는 천장이라 문서 차이를 가르지 못한다. 같은 과제의 Codex 입력 토큰(Studio 2,249,027 / LLM 2,258,663)과 시간(677초 / 680초)도 비슷하다.
 - **요청 범위 밖 수정(Studio 0 / LLM 5)은 비교할 수 없다.** LLM의 5건은 모두 Studio 실행이 없는 petstore-08·12에서 나왔다. 두 군이 모두 실행된 petstore-01·02에서는 둘 다 0이다.
 - **petstore-12 LLM r1은 합격 테스트 결함 의심이다.** 에이전트가 `org.mybatis.jpetstore.service` 패키지에 `MapperTestContext`를 import하는 테스트 전용 `@Configuration`을 추가했다. 합격 테스트가 띄우는 `applicationContext.xml`의 component-scan이 이를 함께 읽어 DataSource 빈이 충돌했고, 합격 테스트 4개가 모두 컨텍스트 로드 오류(`error`)가 됐다. 운영 코드와 기존 테스트(회귀 0)는 영향이 없다. 사전 등록대로 결과는 바꾸지 않는다. 이 실행을 통과로 바꿔도 판정은 같다(4 / 8).
