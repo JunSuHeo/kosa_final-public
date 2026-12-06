@@ -1,0 +1,16 @@
+# petstore-08 날짜가 포함된 주문 번호
+# 저장소 루트 기준 glob. ** 는 하위 경로 전체.
+src/main/java/org/mybatis/jpetstore/web/controllers/OrderController.java
+src/main/java/org/mybatis/jpetstore/service/**
+src/main/java/org/mybatis/jpetstore/mapper/OrderMapper.java
+src/main/java/org/mybatis/jpetstore/mapper/LineItemMapper.java
+src/main/java/org/mybatis/jpetstore/mapper/SequenceMapper.java
+src/main/resources/org/mybatis/jpetstore/mapper/OrderMapper.xml
+src/main/resources/org/mybatis/jpetstore/mapper/LineItemMapper.xml
+src/main/resources/org/mybatis/jpetstore/mapper/SequenceMapper.xml
+src/main/java/org/mybatis/jpetstore/domain/Order.java
+src/main/java/org/mybatis/jpetstore/domain/LineItem.java
+src/main/java/org/mybatis/jpetstore/domain/Sequence.java
+src/main/webapp/WEB-INF/jsp/order/**
+src/main/resources/database/**
+src/test/**
