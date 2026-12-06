@@ -1,0 +1,376 @@
+[
+  {
+    "id": "screen-1",
+    "title": "생성 대상 확인",
+    "blocks": [
+      {
+        "id": "block-1",
+        "rows": [],
+        "type": "heading",
+        "label": "마감실적관리 · 데이터 생성 전 확인",
+        "region": "header",
+        "columns": [],
+        "content": "생성 대상과 기존 생성 여부를 확인한 뒤 진행하세요.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-2",
+        "rows": [],
+        "type": "stat",
+        "label": "대상 건수",
+        "region": "content",
+        "columns": [],
+        "content": "대상 건수 표시",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-3",
+        "rows": [],
+        "type": "stat",
+        "label": "이미 생성된 건수",
+        "region": "content",
+        "columns": [],
+        "content": "이미 생성된 건수 표시",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-4",
+        "rows": [],
+        "type": "text",
+        "label": "안내",
+        "region": "content",
+        "columns": [],
+        "content": "이미 생성된 데이터는 건너뛰고, 아직 생성되지 않은 대상만 생성합니다.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-5",
+        "rows": [
+          [
+            "대상 정보",
+            "미생성 / 이미 생성됨"
+          ]
+        ],
+        "type": "table",
+        "label": "생성 대상 목록",
+        "region": "content",
+        "columns": [
+          "대상 정보 (항목 미정)",
+          "생성 여부"
+        ],
+        "content": "대상별 정보와 생성 여부를 확인합니다. 건별 표시 항목은 업무 기준 확인 후 확정합니다.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-6",
+        "rows": [],
+        "type": "button",
+        "label": "생성 진행",
+        "region": "actions",
+        "columns": [],
+        "content": "명시적으로 선택한 경우에만 생성을 진행합니다.",
+        "target_screen_id": "screen-2"
+      },
+      {
+        "id": "block-7",
+        "rows": [],
+        "type": "button",
+        "label": "취소",
+        "region": "actions",
+        "columns": [],
+        "content": "생성하지 않고 돌아갑니다.",
+        "target_screen_id": null
+      }
+    ],
+    "device": "desktop",
+    "layout": "detail",
+    "node_id": "node-2"
+  },
+  {
+    "id": "screen-2",
+    "title": "데이터 생성 결과",
+    "blocks": [
+      {
+        "id": "block-8",
+        "rows": [],
+        "type": "heading",
+        "label": "데이터 생성 완료",
+        "region": "header",
+        "columns": [],
+        "content": "미생성 대상의 처리가 완료되었습니다.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-9",
+        "rows": [],
+        "type": "text",
+        "label": "처리 안내",
+        "region": "content",
+        "columns": [],
+        "content": "이미 생성된 데이터는 건너뛰었습니다. 생성 결과의 상세 표시 항목은 업무 기준 확인 후 확정합니다.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-10",
+        "rows": [],
+        "type": "button",
+        "label": "마감실적관리로 돌아가기",
+        "region": "actions",
+        "columns": [],
+        "content": "결과 확인을 마치고 화면으로 돌아갑니다.",
+        "target_screen_id": null
+      }
+    ],
+    "device": "desktop",
+    "layout": "detail",
+    "node_id": "node-7"
+  },
+  {
+    "id": "screen-login",
+    "title": "로그인",
+    "blocks": [
+      {
+        "id": "block-login-title",
+        "rows": [],
+        "type": "heading",
+        "label": "로그인",
+        "region": "content",
+        "columns": [],
+        "content": "로그인 정보를 입력하세요.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-user-id",
+        "rows": [],
+        "type": "input",
+        "label": "아이디",
+        "region": "content",
+        "columns": [],
+        "content": "아이디 입력",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-password",
+        "rows": [],
+        "type": "input",
+        "label": "비밀번호",
+        "region": "content",
+        "columns": [],
+        "content": "비밀번호 입력",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-sign-in",
+        "rows": [],
+        "type": "button",
+        "label": "로그인",
+        "region": "actions",
+        "columns": [],
+        "content": "기존 로그인 동작",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-merong-button",
+        "rows": [],
+        "type": "button",
+        "label": "메롱",
+        "region": "actions",
+        "columns": [],
+        "content": "누르면 ‘메롱!’ 문구 또는 이모지를 잠깐 표시합니다.",
+        "target_screen_id": null
+      },
+      {
+        "id": "block-merong-reaction",
+        "rows": [],
+        "type": "text",
+        "label": "메롱 반응",
+        "region": "content",
+        "columns": [],
+        "content": "초기 화면에서는 숨김. 메롱 버튼을 누른 뒤에만 ‘메롱!’ 문구 또는 이모지를 표시한다. 표현 방식과 표시 시간은 확인 필요.",
+        "target_screen_id": null
+      }
+    ],
+    "device": "desktop",
+    "layout": "form",
+    "node_id": "node-login"
+  },
+  {
+    "id": "screen-ws",
+    "node_id": "node-ws",
+    "title": "거래처 계약 관리",
+    "device": "desktop",
+    "layout": "workspace",
+    "blocks": [
+      {
+        "id": "w0",
+        "type": "navigation",
+        "region": "navigation",
+        "label": "영업관리",
+        "content": "거래처관리, 계약관리, 실적관리",
+        "target_screen_id": null
+      },
+      {
+        "id": "w1",
+        "type": "heading",
+        "region": "header",
+        "label": "거래처 계약 관리",
+        "content": "거래처별 계약을 조회하고 상세를 수정합니다.",
+        "target_screen_id": null
+      },
+      {
+        "id": "w2",
+        "type": "input",
+        "region": "filters",
+        "label": "거래처명",
+        "content": "거래처명 입력",
+        "target_screen_id": null
+      },
+      {
+        "id": "w3",
+        "type": "input",
+        "region": "filters",
+        "label": "계약상태",
+        "content": "전체",
+        "target_screen_id": null
+      },
+      {
+        "id": "w4",
+        "type": "input",
+        "region": "filters",
+        "label": "계약기간",
+        "content": "YYYY-MM-DD ~ YYYY-MM-DD",
+        "target_screen_id": null
+      },
+      {
+        "id": "w5",
+        "type": "button",
+        "region": "actions",
+        "label": "조회",
+        "content": "",
+        "target_screen_id": null
+      },
+      {
+        "id": "w6",
+        "type": "button",
+        "region": "actions",
+        "label": "신규",
+        "content": "",
+        "target_screen_id": null
+      },
+      {
+        "id": "w7",
+        "type": "button",
+        "region": "actions",
+        "label": "저장",
+        "content": "",
+        "target_screen_id": null
+      },
+      {
+        "id": "w8",
+        "type": "button",
+        "region": "actions",
+        "label": "삭제",
+        "content": "",
+        "target_screen_id": null
+      },
+      {
+        "id": "w9",
+        "type": "button",
+        "region": "actions",
+        "label": "엑셀 다운로드",
+        "content": "",
+        "target_screen_id": null
+      },
+      {
+        "id": "w10",
+        "type": "button",
+        "region": "actions",
+        "label": "계약 승인 요청",
+        "content": "",
+        "target_screen_id": null
+      },
+      {
+        "id": "w11",
+        "type": "table",
+        "region": "content",
+        "label": "계약 목록",
+        "content": "",
+        "columns": [
+          "계약번호",
+          "거래처명",
+          "계약상태",
+          "계약시작일",
+          "계약종료일",
+          "계약금액"
+        ],
+        "rows": [
+          [
+            "C-2026-001",
+            "가나상사",
+            "진행",
+            "2026-01-01",
+            "2026-12-31",
+            "12,000,000"
+          ],
+          [
+            "C-2026-002",
+            "다라물산",
+            "승인대기",
+            "2026-03-01",
+            "2027-02-28",
+            "8,500,000"
+          ],
+          [
+            "C-2026-003",
+            "마바산업",
+            "종료",
+            "2025-06-01",
+            "2026-05-31",
+            "3,200,000"
+          ],
+          [
+            "C-2026-004",
+            "사아유통",
+            "진행",
+            "2026-07-01",
+            "2027-06-30",
+            "21,000,000"
+          ]
+        ],
+        "target_screen_id": null
+      },
+      {
+        "id": "w12",
+        "type": "input",
+        "region": "detail",
+        "label": "거래처코드",
+        "content": "C001",
+        "target_screen_id": null
+      },
+      {
+        "id": "w13",
+        "type": "input",
+        "region": "detail",
+        "label": "담당자",
+        "content": "홍길동",
+        "target_screen_id": null
+      },
+      {
+        "id": "w14",
+        "type": "stat",
+        "region": "detail",
+        "label": "누적 계약금액",
+        "content": "44,700,000",
+        "target_screen_id": null
+      },
+      {
+        "id": "w15",
+        "type": "text",
+        "region": "detail",
+        "label": "비고",
+        "content": "계약 갱신 시 담당자 확인이 필요합니다.",
+        "target_screen_id": null
+      }
+    ]
+  }
+]
