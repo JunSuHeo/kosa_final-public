@@ -9,7 +9,7 @@ import httpx
 import psycopg
 import pytest
 
-from app import repositories, role_reviews
+from app import repositories, role_reviews, worker
 from app.config import settings
 from app.db import connect
 from app.repositories import process_analysis
@@ -270,3 +270,61 @@ def test_live_code_consent_binds_preview_snapshot_and_model(client, repos, monke
     assert client.post(f"/api/projects/{pid}/jobs", json={
         "base_version": 0, "kind": "generate", "request": body["idea"],
     }).status_code == 409
+
+
+def test_generation_repair_keeps_parts_it_left_empty(client, repos, monkeypatch):
+    # Live repair fixed a wrong requirement ID in the implementation plan but returned every other part empty.
+    a = register(client, "alpha")
+    snap = queue(client, a)
+    process_analysis(snap["id"])
+    pid = start(client, source_body(a, snap))
+    original = worker.generate
+    seen = {}
+
+    def short_repair(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "implementation":
+            result["tasks"][0]["requirement_ids"] = ["req-missing"]
+        if stage == "repair":
+            seen["before"] = copy.deepcopy(context["snapshot"])
+            result["implementation"]["tasks"][0]["requirement_ids"] = [result["requirements"][0]["id"]]
+            result["prd"]["sections"] = []
+            result.update(requirements=[], features=[], flow={"nodes": [], "edges": []}, screens=[])
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", short_repair)
+    proposal = generate(client, pid)["proposal"]
+    before, candidate = seen["before"], proposal["candidate"]
+    assert not [i for i in proposal["issues"] if i["severity"] == "blocking"], proposal["issues"]
+    for key in ("prd", "requirements", "features", "flow", "screens"):
+        assert candidate[key] == before[key], key
+    assert candidate["implementation"]["tasks"][0]["requirement_ids"] == [before["requirements"][0]["id"]]
+    assert approve(client, pid, proposal).status_code == 200
+
+
+def test_generation_repair_that_drops_items_is_not_used(client, repos, monkeypatch):
+    # A repair must not delete planning items: an empty part is restored, but a part with missing IDs discards the repair.
+    a = register(client, "alpha")
+    snap = queue(client, a)
+    process_analysis(snap["id"])
+    pid = start(client, source_body(a, snap))
+    original = worker.generate
+    seen = {}
+
+    def truncating_repair(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "implementation":
+            result["tasks"][0]["requirement_ids"] = ["req-missing"]
+        if stage == "repair":
+            seen["before"] = copy.deepcopy(context["snapshot"])
+            result["implementation"]["tasks"][0]["requirement_ids"] = [result["requirements"][0]["id"]]
+            result["prd"]["sections"] = result["prd"]["sections"][:1]
+            result["screens"] = []
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", truncating_repair)
+    proposal = generate(client, pid)["proposal"]
+    before, candidate = seen["before"], proposal["candidate"]
+    assert len(before["prd"]["sections"]) > 1
+    assert candidate["prd"] == before["prd"] and candidate["screens"] == before["screens"]
+    assert [i for i in proposal["issues"] if i["severity"] == "blocking"]
