@@ -20,24 +20,17 @@ log = logging.getLogger(__name__)
 STAGES = ["prd", "features", "flow", "wireframes", "implementation", "validation"]
 
 
-def artifact_parts(snapshot):
-    return (
-        snapshot["prd"]["sections"],
-        snapshot["requirements"],
-        snapshot["features"],
-        snapshot["flow"]["nodes"],
-        snapshot["screens"],
-        snapshot.get("implementation"),
-    )
-
-
-def restore_dropped(original, candidate):
+def restore_dropped(original, candidate, job_id):
     """A repair returns the whole snapshot; a part the model left empty keeps the original instead of being wiped."""
+    restored = []
     for key, part in (("prd", lambda s: s["prd"]["sections"]), ("requirements", lambda s: s["requirements"]),
                       ("features", lambda s: s["features"]), ("flow", lambda s: s["flow"]["nodes"]),
                       ("screens", lambda s: s["screens"]), ("implementation", lambda s: s.get("implementation"))):
         if part(original) and not part(candidate):
             candidate[key] = copy.deepcopy(original[key])
+            restored.append(key)
+    if restored:
+        log.info("repair_restored job=%s parts=%s", job_id, ",".join(restored))
     return candidate
 
 
@@ -217,7 +210,7 @@ def _process(job_id):
             candidate, tokens = generate(job["kind"], context, job)
             usage += [tokens]
         if job["kind"] == "repair":
-            candidate = restore_dropped(revision, candidate)
+            candidate = restore_dropped(revision, candidate, job_id)
     else:
         for stage in (STAGES if enhanced else STAGES[STAGES.index(job["stage"]) :]):
             if stage == "validation" or (stage == "implementation" and not basis):
@@ -293,6 +286,7 @@ def _process(job_id):
         else:
             repaired, tokens = generate("repair", repair_context, job)
             usage += [tokens]
+        repaired = restore_dropped(candidate, repaired, job_id)
         if basis:
             repaired["source_context"] = basis
             if pack:
@@ -300,19 +294,16 @@ def _process(job_id):
             repaired = bind_repository_ui(repaired, context.get("repository_ui", {}), revision)
         if revision.get("design_profile"):
             repaired["design_profile"] = revision["design_profile"]
-        if all(not original or updated for original, updated in zip(
-            artifact_parts(candidate), artifact_parts(repaired)
-        )):
-            candidate = repaired
-            if enhanced:
-                candidate = pipeline.enrich(candidate, {**context, "issues": issues}, job, persist, generate, "experience_repaired")
-            issues, diff = review(revision, candidate)
-            if enhanced:
-                semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
-                if semantic["conflicts"]:
-                    pipeline.wait(job, partial, usage, semantic["conflicts"])
-                    return
-                issues += semantic["issues"]
+        candidate = repaired
+        if enhanced:
+            candidate = pipeline.enrich(candidate, {**context, "issues": issues}, job, persist, generate, "experience_repaired")
+        issues, diff = review(revision, candidate)
+        if enhanced:
+            semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
+            if semantic["conflicts"]:
+                pipeline.wait(job, partial, usage, semantic["conflicts"])
+                return
+            issues += semantic["issues"]
     if enhanced:
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
         if not persist(job_id, partial=partial, usage=usage):
