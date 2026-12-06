@@ -1,9 +1,10 @@
 from .source_review import source_issues
 from .schema import changes, validate_snapshot
+from . import native_ui
 
 
 def review(before: dict, candidate: dict):
-    issues = validate_snapshot(candidate) + source_issues(before, candidate)
+    issues = validate_snapshot(candidate) + source_issues(before, candidate) + native_ui.issues(before, candidate)
     documents = {str(d["id"]): d for d in candidate.get("document_sources") or []}
     if any(documents.get(str(d["id"])) != d for d in before.get("document_sources") or []):
         issues.append({"severity": "blocking", "target": "planning", "message": "기존 문서 근거는 삭제하거나 변경할 수 없습니다."})

@@ -227,3 +227,7 @@ worker가 기획의 고정 code_snapshot_id 분석본에서 repository_ui.py로 
 ## PDF 첨부
 
 `attachments.py`는 인증된 임시 업로드·메시지 연결·분석 체크포인트를 담당한다. 원본은 ATTACHMENTS_DIR, 분석은 migration 013의 studio_attachments에 둔다. business.v5/v6·planning.v2는 문서 페이지 근거를 전달하며 이전 작업 버전을 보존한다. API 작성·승인 때 보관된 분석과 비교한다. [계약·검증](../docs/pdf-planning.md).
+
+## MES 원본 UI 준비
+
+`native_ui.py`는 MES 대상 판정·예약·불변 기준·카탈로그/변경 검증, `ui_build_worker.py`는 모델 worker와 독립된 단일 빌드 큐를 담당한다. migration 014가 준비 작업과 publication의 UI 기준을 저장한다. 게시·새 대화 gate와 재시도 API는 `source_api.py`, 새 작업 지침 고정은 main.py의 partial.native_ui_protocol이다. [원본 UI 계약](../docs/spec/native-ui.md)을 확인한다. 기존 고정 지침과 AI 수정 1회 제한을 유지한다.

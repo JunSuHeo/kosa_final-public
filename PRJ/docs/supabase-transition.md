@@ -42,3 +42,8 @@
 - `infra/supabase.compose.yaml`은 `AUTH_MODE=supabase`, `AUTO_MIGRATE=false`를 적용한다. 과거 README의 "시작 시 migration 실행" 설명은 이 모드에는 해당하지 않는다.
 - 관리 명령은 Supabase 설정 파일을 사용하는 `manage` 서비스에서 실행한다. API·Worker 실행과 분리한다.
 - 기존 브라우저 목업 계정·비밀번호 검증값을 실제 Auth 계정으로 자동 이전하지 않는다. 초기 계정은 admin 하나다.
+
+
+### MES 원본 UI (migration 014)
+
+이전 목록에 `studio_ui_preparations`와 publication의 UI 준비 참조를 포함한다. DB 이전 전에 일반 작업뿐 아니라 원본 UI 준비도 종료하고 ui-builder/ui-executor를 중지한다. 불변 번들은 `studio-native-ui`, 미완료 실행 재개 자료는 `studio-ui-work`에 있으므로 DB와 같은 시점으로 별도 백업·복원한다. [실행·백업 안내](../README.md#mes-원본-화면-준비)와 [계약](spec/native-ui.md)을 따른다. 운영 자료·원본 번들·DB dump는 Git과 작업 기록에 넣지 않는다.

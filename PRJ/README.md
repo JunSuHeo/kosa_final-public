@@ -301,3 +301,13 @@ Compose API는 전용 nginx 네트워크만 신뢰하는 `app.proxy` 런처를 �
 ## PDF로 업무 설명하기
 
 최초 업무 설명과 대화 입력에서 **PDF 첨부**를 선택한다. PDF만 보내도 된다. 최대 3개, 각각 10MB·30쪽이며 스캔·표·도식도 분석한다. 원본과 분석은 기획에 보관하고 후속 대화에서 재사용한다. [API·파일 보관·백업·검증 안내](docs/pdf-planning.md).
+
+## MES 원본 화면 준비
+
+StandardMES 관리자 웹 `mes_fe`는 원본 준비 완료와 새 업무 게시 후 대화를 시작한다. [계약·검증 범위](docs/spec/native-ui.md)를 확인한다. 모델·인증·기존 revision은 변경하지 않는다.
+
+기존 환경에는 migration **014_native_ui.sql**을 먼저 명시적으로 적용한다. Supabase 관리 컨테이너는 `run --rm manage python -m app.manage migrate`로 실행한다(기존 Compose 옵션·관리 프로필 필요). 이후 `make up`은 API·일반 worker·web과 함께 `ui-builder`(DB 큐 조정), `ui-executor`(서비스 키·DB·PDF 볼륨 없는 원본 빌드), `native-ui`를 실행한다. 원본 UI는 기본 `http://localhost:5191`이며 Studio와 다른 origin이어야 한다. 포트 변경 시 NATIVE_UI_PORT/NATIVE_UI_URL을 함께 맞춘다. 수동 Compose 실행은 기존 파일에 `-f infra/native-ui.compose.yaml`을 추가한다. 특정 호스트 번들 폴더는 필요하지 않다.
+
+`studio-native-ui`는 API/nginx 읽기 전용·ui-builder 쓰기 전용의 영속 번들 볼륨이다. `studio-ui-work`는 조정 worker와 키 없는 실행기만 사용하는 작업 볼륨이다. 실행기는 검증된 package/lock hash·개발자 소유 설정만 사용하고 전체 화면·원본 비교를 통과한 결과만 조정 worker가 영속 번들로 복사한다. 준비 작업은 1개씩 실행하며 작업당 15분 후 자식 프로세스 그룹을 종료한다. 지원되지 않는 어댑터/의존성은 개발자 구현 대기로 표시한다.
+
+백업은 쓰기·worker·빌드 실행기를 멈추고 DB와 `studio-native-ui`를 같은 시점으로 보관한다. DB 이전 목록에 `studio_ui_preparations`를 포함하며 파일 볼륨은 별도로 복사한다. 복원 시 preparation UUID 디렉터리와 bundle/catalog hash를 보존한다. 볼륨 없이 DB만 복원하면 기존 원본 시안은 명시적 오류로 표시하고 게시/새 대화를 막는다. 작업 볼륨은 미완료 준비를 재개하려면 함께 복원하고, 완료 번들의 열람만 복원할 때는 필요하지 않다. 기존 번들·승인 revision을 지우거나 새 기준으로 덮어쓰지 않는다.

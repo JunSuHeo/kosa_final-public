@@ -80,7 +80,10 @@ export type Block = {
   source_element_id?: string | null;
   presentation?: BlockPresentation | null;
 };
+export type NativeChange = { element_id: string; operation: "label" | "control" | "options" | "required" | "add" | "remove"; label?: string | null; control?: "text" | "select" | null; options?: string[]; required?: boolean | null };
+export type UiPreparation = { id: string | null; status: string; stage: string; error: string | null; retryable: boolean; total_screens: number; verified_screens: number };
 export type Screen = {
+  native_changes?: NativeChange[];
   id: string;
   node_id: string;
   title: string;
@@ -114,6 +117,7 @@ export type ConversationBrief = {
 };
 export type PlanningIntent = "new_feature" | "improve" | "process";
 export type Snapshot = {
+  native_ui?: { preparation_id: string; snapshot_id: string; app: "mes_fe"; adapter_version: string; validation_version: string; bundle_hash: string; catalog_version: string } | null;
   planning?: Planning | null;
   prd: {
     title: string;
@@ -361,6 +365,8 @@ export type SourceContext = {
 };
 export type SourceModule = { name: string; path: string; paths: string[]; files: number };
 export type Source = {
+  ui_preparation?: UiPreparation | null;
+  ui_republish_required?: boolean;
   knowledge_status?: "ready" | "failed" | null;
   can_manage?: boolean;
   published_at?: string;
@@ -391,6 +397,8 @@ export type BusinessSource = Pick<
   | "published_snapshot_id"
   | "published_model"
   | "published_at"
+  | "ui_preparation"
+  | "ui_republish_required"
 >;
 export type AssignableSource = {
   id: string;
@@ -412,6 +420,9 @@ export type SourceSelection = {
   source_publication_id?: string;
 };
 export type PublicationPreview = SourcePreview & {
+  ui_runtime?: UiRuntime | null;
+  ui_screen?: Screen | null;
+  ui_scope?: {id: string; path: string; title: string; labels: string[]}[];
   scope: { path: string; sha256: string }[];
   design_profile: DesignProfile;
 };
@@ -442,14 +453,15 @@ export type Implementation = {
   acceptance: { id: string; scenario: string }[];
 };
 // Source UI runtime (docs/source-ui-runtime.md): a separately built bundle of the source's real UI.
-export type UiRuntime = { url: string };
+export type UiRuntime = { url: string; protocol?: 2; required?: boolean; error?: string | null;
+  catalog?: {id: string; title: string; elements: {id: string; label: string; operations: string[]}[]}[] };
 // Studio screen protocol v1. Studio -> frame:
 export type StudioScreenMessage = {
   type: "studio-screen";
-  version: 1;
+  version: 1 | 2;
   variant: "full" | "content";
   screen: Screen;
-  screens: { id: string; title: string }[];
+  screens: { id: string; title: string; source_screen_id?: string | null }[];
 };
 // Frame -> Studio:
 export type SourceUiMessage =

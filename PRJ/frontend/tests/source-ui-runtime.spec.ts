@@ -21,7 +21,7 @@ const snapshot = {
 };
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/ui-runtime/${name}`, import.meta.url));
 
-async function open(page: Page, uiRuntime: { url: string } | null) {
+async function open(page: Page, uiRuntime: { url: string; protocol?: 2; required?: boolean; error?: string } | null) {
   const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export", "specs.read"];
   const policy = Object.fromEntries(["USER1", "USER2", "DEVELOPER", "ADMINISTRATOR"].map(role => [role, Object.fromEntries(permissions.map(p => [p, p === "specs.read" ? role === "DEVELOPER" : role !== "DEVELOPER" || p === "plans.read"]))]));
   const identity = { account: { id: "runtime-owner", loginId: "worker", name: "업무 담당자", role: "USER1", active: true }, policy };
@@ -108,4 +108,32 @@ test("준비 신호가 8초 안에 오지 않으면 기존 시안으로 대체�
   await expect(frames(page)).toHaveCount(2);
   await expect(page.locator(".wire-thumbnail .wire-page")).toHaveCount(2, { timeout: 15000 });
   await expect(frames(page)).toHaveCount(0);
+});
+
+
+test("MES 원본 필수 번들 오류와 시간 초과는 기본 시안으로 대체하지 않는다", async ({ page }) => {
+  await open(page, { url: `${RUNTIME}/broken/index.html`, protocol: 2, required: true });
+  await expect(page.locator(".source-ui-error")).toHaveCount(2);
+  await expect(page.locator(".wire-page")).toHaveCount(0);
+  await expect(page.locator(".source-ui-error").first()).toContainText("fixture render failure");
+  await page.locator(".wire-thumbnail").first().click();
+  await page.getByRole("button", {name:"원본 화면 다시 시도"}).click();
+  await expect(page.locator(".source-ui-error")).toHaveCount(1);
+  await expect(page.locator(".wire-page")).toHaveCount(0);
+});
+
+test("MES 직접 편집도 원본 프레임을 보존하고 미지원 편집을 안내한다", async ({ page }) => {
+  await open(page, { url: `${RUNTIME}/ok/index.html`, protocol: 2, required: true });
+  await page.locator(".wire-thumbnail").first().click();
+  await expect(frames(page)).toHaveCount(1);
+  await page.getByRole("button", {name:"직접 편집",exact:true}).click();
+  await expect(frames(page)).toHaveCount(1);
+  await expect(page.locator(".wire-page")).toHaveCount(0);
+  await expect(page.getByLabel("원본 UI 직접 편집")).toContainText("지원하지 않는 요소 편집은 대화");
+});
+
+test("MES 응답 없는 번들은 시간 초과와 재시도를 표시한다", async ({ page }) => {
+  await open(page, { url: `${RUNTIME}/silent/index.html`, protocol: 2, required: true });
+  await expect(page.locator(".source-ui-error")).toHaveCount(2,{timeout:15000});
+  await expect(page.locator(".wire-page")).toHaveCount(0);
 });

@@ -14,6 +14,9 @@ export default function SourceUiFrame({
   screens,
   onNavigate,
   fallback,
+  protocol,
+  required = false,
+  error,
 }: {
   url: string;
   variant: StudioScreenMessage["variant"];
@@ -21,6 +24,9 @@ export default function SourceUiFrame({
   screens: Screen[];
   onNavigate?: (screenId: string) => void;
   fallback: ReactNode;
+  protocol?: 2;
+  required?: boolean;
+  error?: string | null;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const readySeen = useRef(false);
@@ -28,17 +34,19 @@ export default function SourceUiFrame({
   // dead: the bundle never became ready; failedScreen: it reported an error for that screen only.
   const [dead, setDead] = useState(false);
   const [failedScreen, setFailedScreen] = useState<string | null>(null);
+  const [failure, setFailure] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const navigate = useRef(onNavigate);
   navigate.current = onNavigate;
   const screenId = useRef(screen.id);
   screenId.current = screen.id;
   const message = useMemo<StudioScreenMessage>(() => ({
     type: "studio-screen",
-    version: 1,
+    version: protocol || 1,
     variant,
     screen,
-    screens: screens.map(({ id, title }) => ({ id, title })),
-  }), [variant, screen, screens]);
+    screens: screens.map(({ id, title, source_screen_id }) => protocol === 2 ? { id, title, source_screen_id } : { id, title }),
+  }), [variant, screen, screens, protocol]);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!frame.current || event.source !== frame.current.contentWindow) return;
@@ -47,7 +55,10 @@ export default function SourceUiFrame({
         readySeen.current = true;
         setReady((n) => n + 1);
       }
-      else if (data?.type === "studio-error") setFailedScreen(screenId.current);
+      else if (data?.type === "studio-error") {
+        setFailedScreen(screenId.current);
+        setFailure(typeof (data as {message?: string}).message === "string" ? (data as {message: string}).message : "원본 화면 대응에 실패했습니다.");
+      }
       else if (data?.type === "studio-navigate" && typeof data.screenId === "string") navigate.current?.(data.screenId);
     };
     window.addEventListener("message", onMessage);
@@ -59,18 +70,23 @@ export default function SourceUiFrame({
       window.removeEventListener("message", onMessage);
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [attempt]);
   useEffect(() => {
     // The frame's origin is opaque, so "*" is the only target that reaches it. The screen is not secret.
     if (ready) frame.current?.contentWindow?.postMessage(message, "*");
   }, [ready, message]);
-  if (dead) return <>{fallback}</>;
   const failed = failedScreen === screen.id;
+  if (required && (dead || failed || !url || error)) return <div role="alert" className="source-ui-error">
+    <p>{error || failure || "원본 화면 응답 시간이 초과됐습니다."}</p>
+    {variant === "content" ? <p>상세 화면에서 다시 시도해 주세요.</p> : <button onClick={event => {event.stopPropagation();readySeen.current=false;setReady(0);setDead(false);setFailedScreen(null);setFailure("");setAttempt(n=>n+1);}}>원본 화면 다시 시도</button>}
+  </div>;
+  if (dead) return <>{fallback}</>;
   return (
     <>
     {failed && fallback}
     <iframe
       ref={frame}
+      key={attempt}
       className="source-ui-frame"
       src={url}
       title={`원본 UI 화면 ${screen.title}`}

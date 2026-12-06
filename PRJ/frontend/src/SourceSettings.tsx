@@ -3,6 +3,7 @@ import { ArrowLeft, Check, LoaderCircle, Settings2 } from "lucide-react";
 import { api } from "./api";
 import { SourcePicker, Evidence, scopeSentence } from "./Sources";
 import { Brand } from "./BusinessHome";
+import SourceUiFrame from "./SourceUiFrame";
 import { WirePage } from "./Wireframes";
 import SourceAssignments from "./SourceAssignments";
 import type { DesignProfile, PublicationPreview, Source } from "./types";
@@ -54,7 +55,8 @@ export default function SourceSettings({
     void refresh().catch(onError);
   }, [refresh, onError]);
   const analyzing = sources.some((s) =>
-    ["queued", "running"].includes(s.status || ""),
+    ["queued", "running"].includes(s.status || "") ||
+    !!s.ui_preparation && ["queued", "resolving", "analyzing", "building", "validating"].includes(s.ui_preparation.status),
   );
   useEffect(() => {
     if (!analyzing) return;
@@ -62,7 +64,7 @@ export default function SourceSettings({
     return () => clearInterval(timer);
   }, [analyzing, refresh, onError]);
   const snapshotId = selected?.current_snapshot_id;
-  const ready = selected?.status === "ready";
+  const ready = selected?.status === "ready" && (!selected.ui_preparation || selected.ui_preparation.status === "ready");
   useEffect(() => {
     let active = true;
     setPreview(null);
@@ -146,6 +148,17 @@ export default function SourceSettings({
             onError={onError}
           />
         </fieldset>
+        {selected?.ui_preparation && (
+          <section className="settings-section" aria-label="MES 원본 UI 준비">
+            <h2>MES 원본 UI 준비</h2>
+            <p role="status">단계: {({queued:"준비 예약",resolving:"코드 기준 확정",analyzing:"코드 분석",adapter_waiting:"개발자 구현 대기",building:"원본 화면 빌드",validating:"화면 검증",ready:"활성화 완료",failed:"준비 실패"} as Record<string,string>)[selected.ui_preparation.status]}</p>
+            <p>화면 검증 {selected.ui_preparation.verified_screens}/{selected.ui_preparation.total_screens}</p>
+            {selected.ui_preparation.error && <p role="alert">{selected.ui_preparation.error}</p>}
+            {selected.ui_preparation.retryable && <button disabled={working} onClick={() => void run(async () => { await api(`/api/sources/${sourceId}/ui-preparation/retry`, {}); await refresh(); })}>원본 UI 준비 재시도</button>}
+            {selected.ui_republish_required && <p>준비 완료 후 추가 UI 근거 전송 범위를 확인하고 업무를 다시 게시해 주세요.</p>}
+            <p>연결된 고정 커밋의 관리자 웹을 합성 데이터로 표시합니다. 운영 화면 버전과 다를 수 있습니다.</p>
+          </section>
+        )}
         {selected && !ready && (
           <div className="home-empty">
             <LoaderCircle size={22} className={analyzing ? "spin" : ""} />
@@ -157,12 +170,12 @@ export default function SourceSettings({
             <section className="settings-section">
               <h2>화면 디자인</h2>
               <p>
-                {profile.evidence.length
+                {preview.ui_runtime?.required ? "고정 커밋의 원본 메뉴·헤더·스타일을 사용합니다. 화면 변경은 기획 대화에서 전달해 주세요." : profile.evidence.length
                   ? "분석된 소스의 스타일에서 가져온 값입니다. 공통 화면에 맞게 보완할 수 있습니다."
                   : "확인 가능한 스타일이 없어 기본 디자인을 사용합니다. 필요한 값을 직접 지정할 수 있습니다."}
               </p>
-              <div className="design-settings-grid">
-                <div className="design-fields">
+              <div className={`design-settings-grid ${preview.ui_runtime?.required ? "native-design-preview" : ""}`}>
+                {!preview.ui_runtime?.required && <div className="design-fields">
                   {(
                     [
                       ["primary", "주요 버튼"],
@@ -233,9 +246,9 @@ export default function SourceSettings({
                       onChange={(e) => change("radius", Number(e.target.value))}
                     />
                   </label>
-                </div>
+                </div>}
                 <div className="design-sample">
-                  <WirePage
+                  {preview.ui_runtime && preview.ui_screen ? <SourceUiFrame {...preview.ui_runtime} variant="full" screen={preview.ui_screen} screens={[preview.ui_screen]} fallback={null}/> : <WirePage
                     designProfile={profile}
                     screen={{
                       id: "sample",
@@ -287,7 +300,7 @@ export default function SourceSettings({
                         },
                       ],
                     }}
-                  />
+                  />}
                 </div>
               </div>
               {!!profile.evidence.length && (
@@ -307,13 +320,18 @@ export default function SourceSettings({
               <h2>코드 사용 범위 확인</h2>
               <p>
                 이 업무의 대화·기획·검토는 아래 분석 파일 중 요청과 관련된
-                발췌를 사용합니다. 게시 후 시작하는 기획은 이 코드 기준과 디자인
+                발췌를 사용합니다. MES는 검증된 원본 화면 목록·요소 라벨·허용된 변경 정의도 모델에 전달합니다. 게시 후 시작하는 기획은 이 코드 기준과 디자인
                 설정을 고정합니다.
               </p>
               <p>
                 {/* The values of the preview that will be submitted, never an earlier one. */}
                 {publicationConsent(confirmed ?? preview)}
               </p>
+              {!!(confirmed ?? preview).ui_scope?.length && <details>
+                <summary>원본 UI 근거 {(confirmed ?? preview).ui_scope!.length}개 화면·상태 (요청별 최대 12개)</summary>
+                <p>아래 화면 경로·요소 라벨과 허용된 변경 정의를 기획 대화·상세 생성·검토·수정에 전달합니다.</p>
+                <ul className="scope-files">{(confirmed ?? preview).ui_scope!.map(screen=><li key={screen.id}><code>{screen.path}</code> · {screen.title} · {screen.labels.join(", ")}</li>)}</ul>
+              </details>}
               <details>
                 <summary>
                   사용 가능한 분석 파일 {(confirmed ?? preview).scope.length}개

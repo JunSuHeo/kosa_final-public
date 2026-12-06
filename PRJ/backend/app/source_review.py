@@ -124,4 +124,5 @@ def source_markdown(snapshot):
                 f"{item['path']}:{item['start_line']}–{item['end_line']} · SHA-256 {item['sha256']}",
                 "", *(f"    {line}" for line in item["quote"].split("\n")), "",
             ]
-    return lines
+    from .native_ui import export_lines
+    return lines + export_lines(snapshot)

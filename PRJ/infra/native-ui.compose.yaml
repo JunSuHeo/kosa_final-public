@@ -1,0 +1,52 @@
+# Persistent MES native UI preparation; independent of optional legacy host bundles.
+services:
+  ui-builder:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    command: ["python", "-m", "app.ui_build_worker"]
+    env_file: [{path: .env}, {path: .env.supabase, required: false}]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://studio:studio@db:5432/studio}
+      APP_ENV: ${APP_ENV:-local}
+      AUTH_MODE: ${NATIVE_UI_AUTH_MODE:-${AUTH_MODE:-supabase}}
+      AI_MODE: ${AI_MODE:-mock}
+      AUTO_MIGRATE: "false"
+      NATIVE_UI_DIR: /var/lib/studio/native-ui
+      NATIVE_UI_URL: ${NATIVE_UI_URL:-http://localhost:5191}
+    volumes: ["studio-native-ui:/var/lib/studio/native-ui", "studio-ui-work:/var/lib/studio/ui-work"]
+    init: true
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 512
+    shm_size: 512mb
+    restart: unless-stopped
+    depends_on: {api: {condition: service_healthy}}
+  ui-executor:
+    build: {context: ., dockerfile: infra/ui-builder.Dockerfile}
+    command: ["python", "/opt/studio-adapters/executor.py"]
+    # No env_file, DB/model/GitHub keys, Docker socket or bundle/attachment volumes.
+    volumes: ["studio-ui-work:/var/lib/studio/ui-work"]
+    user: "1000:1000"
+    init: true
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 512
+    shm_size: 512mb
+    restart: unless-stopped
+    depends_on: [ui-builder]
+  native-ui:
+    image: nginx:stable-alpine
+    environment:
+      UI_RUNTIME_FRAME_ANCESTORS: ${UI_RUNTIME_FRAME_ANCESTORS:-http://127.0.0.1:${STUDIO_WEB_PORT:-5174} http://localhost:${STUDIO_WEB_PORT:-5174}}
+    volumes:
+      - ./infra/ui-runtime.nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - studio-native-ui:/usr/share/nginx/html:ro
+    ports: ["127.0.0.1:${NATIVE_UI_PORT:-5191}:80"]
+    restart: unless-stopped
+  api:
+    environment:
+      NATIVE_UI_URL: ${NATIVE_UI_URL:-http://localhost:5191}
+      NATIVE_UI_DIR: /var/lib/studio/native-ui
+    volumes: ["studio-native-ui:/var/lib/studio/native-ui:ro"]
+volumes:
+  studio-native-ui:
+  studio-ui-work:

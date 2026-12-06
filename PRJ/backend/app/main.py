@@ -1,3 +1,4 @@
+from . import native_ui
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Literal
@@ -11,7 +12,7 @@ from .auth import current_user
 from .accounts import router as accounts_router
 from .shared_api import router as shared_router
 from .config import settings
-from .ui_runtime import ui_runtime
+from .ui_runtime import project_runtime
 from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
@@ -210,6 +211,9 @@ def add_job(c, p, inp):
         history_size += len(content)
     partial = {"target_id": inp.target_id, "conversation_brief": p["conversation_brief"],
                "history": list(reversed(bounded_history)), "planning_intent": p["planning_intent"]}
+    native_fixed = c.execute("SELECT snapshot->'native_ui' AS basis FROM studio_revisions WHERE project_id=%s AND version=0", (p["id"],)).fetchone()
+    if native_fixed and native_fixed["basis"]:
+        partial["native_ui_protocol"] = "mes.native.v1"
     if input_ids:
         partial["input_attachment_ids"] = input_ids
     has_documents = bool(input_ids or attachments.pinned(c, p["id"]))
@@ -330,7 +334,9 @@ def create_project(inp: ProjectInput, owner: User):
                     if inp.code_snapshot_id != snapshot["id"]:
                         raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
                 else:
-                    ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
+                    source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
+                    if native_ui.applies(source):
+                        raise HTTPException(409, "MES는 원본 UI 근거 전송 범위를 확인한 게시 업무에서 대화를 시작해 주세요.")
                 if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
                     raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
         # Embed with no transaction open; a failure falls back to keyword_graph evidence.
@@ -369,6 +375,9 @@ def create_project(inp: ProjectInput, owner: User):
                 consent, scope = publication["consent"], publication["consent_scope"]
                 initial["design_profile"] = publication["design_profile"]
             else:
+                source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
+                if native_ui.applies(source):
+                    raise HTTPException(409, "MES는 게시 업무에서 새 대화를 시작해 주세요.")
                 context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector)
                 consent = model_consent()
                 if consent:  # the model is bound by the fingerprint; the scope must also be echoed explicitly
@@ -383,6 +392,10 @@ def create_project(inp: ProjectInput, owner: User):
             if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
                 raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
             initial["source_context"] = context
+            source = c.execute("SELECT * FROM studio_sources WHERE id=%s", (inp.source_id,)).fetchone()
+            native = native_ui.require_ready(c, source, inp.code_snapshot_id, publication if inp.start_mode == "conversation" else None)
+            if native:
+                initial["native_ui"] = native_ui.basis(native)
         p = c.execute(
             "INSERT INTO studio_projects(id,owner_id,title,idea,planning_type,source_id,code_snapshot_id,forked_from,code_model_consent,start_mode,planning_intent,source_publication_id,code_consent_scope) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
@@ -461,7 +474,7 @@ def get_project(project_id: UUID, owner: User):
             "messages": messages,
             "revisions": revisions,
             "screen_previews": settings().local_screen_previews.get(str(project_id), {}) if p["code_snapshot_id"] else {},
-            "ui_runtime": ui_runtime(p["code_snapshot_id"]),
+            "ui_runtime": project_runtime(c, p, revision["snapshot"]),
             "changed_block_ids": changed_block_ids,
             "question_feedback": feedback,
             "ai_revision": draft_revision.state(c, p),

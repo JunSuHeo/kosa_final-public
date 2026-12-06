@@ -1223,6 +1223,221 @@
       "title": "InputBinding",
       "type": "object"
     },
+    "NativeBasis": {
+      "additionalProperties": false,
+      "properties": {
+        "preparation_id": {
+          "title": "Preparation Id",
+          "type": "string"
+        },
+        "snapshot_id": {
+          "title": "Snapshot Id",
+          "type": "string"
+        },
+        "app": {
+          "const": "mes_fe",
+          "title": "App",
+          "type": "string"
+        },
+        "adapter_version": {
+          "title": "Adapter Version",
+          "type": "string"
+        },
+        "validation_version": {
+          "title": "Validation Version",
+          "type": "string"
+        },
+        "bundle_hash": {
+          "title": "Bundle Hash",
+          "type": "string"
+        },
+        "catalog_version": {
+          "title": "Catalog Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "preparation_id",
+        "snapshot_id",
+        "app",
+        "adapter_version",
+        "validation_version",
+        "bundle_hash",
+        "catalog_version"
+      ],
+      "title": "NativeBasis",
+      "type": "object"
+    },
+    "NativeChange": {
+      "additionalProperties": false,
+      "properties": {
+        "element_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Element Id",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "label",
+            "control",
+            "options",
+            "required",
+            "add",
+            "remove"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "control": {
+          "anyOf": [
+            {
+              "enum": [
+                "text",
+                "select"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Control"
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 30,
+          "title": "Options",
+          "type": "array"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required"
+        }
+      },
+      "required": [
+        "element_id",
+        "operation"
+      ],
+      "title": "NativeChange",
+      "type": "object"
+    },
+    "NativeScreen": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "device": {
+          "enum": [
+            "mobile",
+            "desktop"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "maxItems": 24,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "layout": {
+          "default": "form",
+          "enum": [
+            "form",
+            "list",
+            "detail",
+            "dashboard",
+            "workspace",
+            "master_detail"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "source_screen_id": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Screen Id"
+        },
+        "presentation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreenPresentation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "native_changes": {
+          "items": {
+            "$ref": "#/$defs/NativeChange"
+          },
+          "maxItems": 50,
+          "title": "Native Changes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "node_id",
+        "title",
+        "device",
+        "blocks"
+      ],
+      "title": "NativeScreen",
+      "type": "object"
+    },
     "Node": {
       "additionalProperties": false,
       "properties": {
@@ -2718,11 +2933,29 @@
     },
     "screens": {
       "items": {
-        "$ref": "#/$defs/Screen"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Screen"
+          },
+          {
+            "$ref": "#/$defs/NativeScreen"
+          }
+        ]
       },
       "maxItems": 16,
       "title": "Screens",
       "type": "array"
+    },
+    "native_ui": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NativeBasis"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "planning": {
       "anyOf": [

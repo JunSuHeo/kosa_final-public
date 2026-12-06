@@ -7,8 +7,8 @@ from .api_specs import NOT_FOUND, read_api_spec, request_api_spec
 from .auth import current_user
 from .config import settings
 from .db import connect
-from .schema import DesignProfile, DraftSnapshot
-from .ui_runtime import ui_runtime
+from .schema import DesignProfile, DraftSnapshot, NativeChange
+from .ui_runtime import project_runtime
 
 router = APIRouter(prefix="/api/shared")
 User = Annotated[str, Depends(current_user)]
@@ -57,9 +57,14 @@ def masked_title(project: dict, title: str | None) -> str:
 
 
 def public_snapshot(snapshot: dict, project: dict) -> dict:
-    result = DraftSnapshot.model_validate({k: snapshot[k] for k in DraftSnapshot.model_fields}).model_dump()
-    for screen in result["screens"]:
-        screen.pop("source_screen_id", None)
+    value = {k: snapshot[k] for k in DraftSnapshot.model_fields}
+    value["screens"] = [{k: v for k, v in screen.items() if k != "native_changes"} for screen in snapshot["screens"]]
+    result = DraftSnapshot.model_validate(value).model_dump()
+    for screen, original in zip(result["screens"], snapshot["screens"]):
+        if snapshot.get("native_ui"):
+            screen["native_changes"] = [NativeChange.model_validate(change).model_dump() for change in original.get("native_changes", [])]
+        else:
+            screen.pop("source_screen_id", None)
         for block in screen["blocks"]:
             block.pop("source_element_id", None)
     result["prd"]["title"] = masked_title(project, result["prd"]["title"])
@@ -156,7 +161,7 @@ def get_project(project_id: UUID, viewer: User):
             "revisions": [{"version": r["version"], "created_at": r["created_at"]} for r in revisions],
             "draft": public_snapshot(candidate, row) if candidate else None,
             "confirmed": public_snapshot(revision["snapshot"], row) if revision else None,
-            "ui_runtime": ui_runtime(project["code_snapshot_id"]),
+            "ui_runtime": project_runtime(c, project, candidate or (revision and revision["snapshot"]) or {}),
         }
 
 

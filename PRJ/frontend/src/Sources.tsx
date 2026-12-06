@@ -234,6 +234,7 @@ export const STAGE_SCOPE_MOCK = "API 명세·구현 계획·역할 검토를 만
 
 /** The extra-excerpt sentence for the scope a preview response reports; nothing for a scope this screen does not know. */
 export function scopeSentence(preview: { model: unknown; consent_scope?: string }) {
+  if (preview.consent_scope === "plan+stage_packs+native_ui.v1") return (preview.model ? STAGE_SCOPE : STAGE_SCOPE_MOCK) + " MES 원본 화면 목록·요소 라벨·허용된 변경 정의도 기획·검토·수정에 사용하며 기획 기록에 고정합니다.";
   if (preview.consent_scope === "plan+stage_packs.v2") return preview.model ? STAGE_SCOPE : STAGE_SCOPE_MOCK;
   if (preview.consent_scope !== "plan+api_spec_pack.v1") return "";
   return preview.model ? API_SPEC_SCOPE : API_SPEC_SCOPE_MOCK;

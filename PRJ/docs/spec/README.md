@@ -220,3 +220,5 @@ Screen의 source_screen_id/presentation, Block의 source_element_id/presentation
 ## PDF 첨부
 
 업로드·메시지 첨부·페이지 분석·planning.v2 문서 근거·보관 계약은 [PDF 업무 기획](../pdf-planning.md)을 따른다. 기존 API 입력은 attachment_ids=[]로 호환되며 기존 고정 프롬프트와 planning.v1은 유지한다.
+
+- [MES 원본 UI 준비·시안 계약 v1](native-ui.md): 고정 번들, 준비 gate, 선언된 변경과 실패 처리.

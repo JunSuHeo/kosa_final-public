@@ -8,10 +8,35 @@ from uuid import UUID
 from .config import settings
 
 
-def ui_runtime(snapshot_id: UUID | None) -> dict | None:
+def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
     config = settings()
+    if native:
+        available = bool(config.native_ui_dir and config.native_ui_url
+                         and (Path(config.native_ui_dir) / native["preparation_id"] / "index.html").is_file())
+        from .db import connect
+        from .native_ui import catalog_for
+        try:
+            with connect() as c:
+                catalog = catalog_for(c, native)
+        except ValueError:
+            return {"url": "", "protocol": 2, "required": True, "error": "고정된 원본 UI 검증 기준을 읽을 수 없습니다."}
+        return {"url": f"{config.native_ui_url.rstrip('/')}/{native['preparation_id']}/index.html" if available else "",
+                "protocol": 2, "required": True,
+                "catalog": [{"id": screen["id"], "title": screen["title"], "elements": screen["elements"]} for screen in catalog["screens"]],
+                "error": None if available else "고정된 MES 원본 UI 번들을 읽을 수 없습니다. 연결 설정과 볼륨을 확인해 주세요."}
     if not (snapshot_id and config.ui_runtime_url and config.ui_runtime_dir):
         return None
     if not (Path(config.ui_runtime_dir) / str(snapshot_id) / "index.html").is_file():
         return None
     return {"url": f"{config.ui_runtime_url.rstrip('/')}/{snapshot_id}/index.html"}
+
+
+def project_runtime(c, project, snapshot):
+    native = snapshot.get("native_ui")
+    if not native and project.get("source_id"):
+        from .native_ui import applies
+        source = c.execute("SELECT kind,repository FROM studio_sources WHERE id=%s", (project["source_id"],)).fetchone()
+        if source and applies(source):
+            return {"url": "", "protocol": 2, "required": True,
+                    "error": "이전 시안에는 원본 UI 연결 정보가 없습니다. 원본 준비 후 재게시한 업무에서 새 기획을 시작해 주세요. 이전 확정본과 내보내기는 유지됩니다."}
+    return ui_runtime(project["code_snapshot_id"], native)

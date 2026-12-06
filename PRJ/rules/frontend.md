@@ -203,3 +203,7 @@ sessionStorage 쓰기가 실패하면 입력 화면(첫 설명·대화 입력·�
 ## PDF 첨부
 
 `Attachments.tsx`를 최초 Intake와 Chat에서 공유한다. 파일 선택 시 업로드하고 전송 후 분석한다. 임시 저장에는 메타데이터만 둔다. 업로드 중 전송·상세 생성을 막고, 실패 시 입력을 보존한다. 메시지 첨부 카드에서 원본 다운로드·페이지별 분석을 표시한다. [계약·검증](../docs/pdf-planning.md).
+
+## MES 원본 UI
+
+MES `ui_runtime.required=true, protocol=2`는 썸네일·상세·직접 편집·모의 테스트에서 같은 원본을 사용한다. `SourceUiFrame`은 오류·8초 무응답을 재시도 안내로 표시하며 이 모드에서는 WirePage로 대체하지 않는다. `SourceSettings`가 ui_preparation을 폴링하고 준비 전 게시를 차단하며 BusinessHome/Intake도 새 대화를 차단한다. 원본 라벨 직접 편집은 선언된 요소만 선택한다. [계약](../docs/spec/native-ui.md) 참조.

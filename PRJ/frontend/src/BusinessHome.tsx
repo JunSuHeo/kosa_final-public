@@ -40,6 +40,7 @@ export function Brand() {
 export function sourceAvailable(source: Source, health: Health) {
   return (
     !!source.publication_id &&
+    (!source.ui_preparation || (source.ui_preparation.status === "ready" && !source.ui_republish_required)) &&
     (health.ai_mode === "mock"
       ? !source.published_model
       : source.published_model?.provider === health.provider &&

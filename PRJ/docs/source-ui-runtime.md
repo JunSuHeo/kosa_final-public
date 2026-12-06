@@ -112,3 +112,7 @@ UI_RUNTIME_HOST_DIR=/절대경로/ui-runtime-out \
 
 - 백엔드: `backend/tests/test_ui_runtime.py`(번들 유무·설정 검증·소유자/공유 응답), `test_shared_projects.py`의 공유 응답 필드.
 - 화면: `frontend/tests/source-ui-runtime.spec.ts`는 fixture 번들(`tests/fixtures/ui-runtime/`)과 mock API로 iframe 속성·썸네일·상세·이동·직접 편집·대체 표시(번들 없음·오류·무응답)를 확인한다. 실제 빌드는 필요 없다.
+
+## MES 원본 전체 화면 준비
+
+MES는 위의 opt-in v1 대체 표시와 분리된 [원본 UI 계약 v1](spec/native-ui.md)을 사용한다. `infra/native-ui.compose.yaml`의 영속 볼륨·별도 ui-builder·native-ui 서버를 항상 구성하며 특정 호스트 폴더의 존재로 기능을 켜고 끄지 않는다. MES 준비 전 게시·새 대화는 서버에서 차단하고, 실패 시 기본 시안을 표시하지 않는다. 기존 세 어댑터와 다른 저장소의 동작은 유지한다.
