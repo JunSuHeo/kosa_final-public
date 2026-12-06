@@ -27,6 +27,7 @@ GOLDEN = HERE.parent / "knowledge_retrieval" / "golden.json"
 TEMPLATE = HERE / "llm_doc_template.md"
 DEFAULT_MODEL = "gpt-6-luna"
 MAX_TOKENS = 16_000
+REASONING_EFFORT = "low"  # A군(Studio)의 단계별 추론 강도와 같다. JS 결정 2026-12-06
 REPO_ID = "jpetstore"
 HANDOFF_HEADING = "# 코딩 도구 인계"
 EVIDENCE_HEADING = "## 코드 근거"
@@ -144,10 +145,11 @@ def run(args, post=None, env=None):
         "model": args.model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": MAX_TOKENS,
+        "reasoning": {"effort": REASONING_EFFORT},
     }
     record = {
         "task_id": args.task_id, "model": args.model, "commit": commit, "file_count": len(files),
-        "provider": "openai", "prompt_chars": len(system) + len(user), "max_chars": max_chars,
+        "provider": "openai", "reasoning_effort": REASONING_EFFORT, "prompt_chars": len(system) + len(user), "max_chars": max_chars,
         "studio_doc_chars": len(studio),
         "started_at": datetime.now(timezone.utc).isoformat(), "status": "failed", "error": None,
         "length": None, "measured_length": None, "outline_match": None, "usage": {}, "response_id": None,

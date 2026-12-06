@@ -5,7 +5,8 @@
 - 실행 전 커밋: 이 문서, 문서 템플릿, 생성 스크립트가 들어간 커밋이 본 평가 실행보다 먼저다. 실행 후에는 이 문서의 설계를 바꾸지 않는다.
 - 상태: 실행 전. 파일럿과 본 평가 결과는 이 문서에 쓰지 않고 별도 결과 문서에 쓴다.
 - 정정 (2026-12-06, JS 결정, 파일럿 문서 생성 전): B군 목차를 A군 export 전체로, 길이 상한을 고정 12,000자에서 과제별 A군 길이로, B군 호출 경로를 OpenAI 직접 호출로 바꿨다. "혼재" 판정을 확정했다. 바뀐 곳은 §3·§7에 표시했다.
-- 정정 2 (2026-12-06, 파일럿 A군 생성 뒤·B군 생성 전): A군 절차(`start_mode=generate`)의 export에는 `snapshot.planning`이 없어 `# 업무 정책`·`# 확인 필요`·`# 검수 시나리오 (모의 검토용)`이 나오지 않는다(`main.py` `markdown`의 `if s.get("planning")`). "B군은 A군과 같은 목차" 원칙에 맞춰 B군 템플릿과 `OUTLINE`에서 세 헤딩을 뺐다. 길이·내용은 보고 정하지 않았고 헤딩 구조만 맞췄다.
+- 정정 2 (2026-12-06, 파일럿 A군 생성 뒤·B군 생성 전): A군 절차(`start_mode=generate`)의 export에는 `snapshot.planning`이 없어 `# 업무 정책`·`# 확인 필요`·`# 검수 시나리오 (모의 검토용)`이 나오지 않는다(`main.py` `markdown`의 `if s.get("planning")`). "B군은 A군과 같은 목차" 원칙에 맞춰 B군 템플릿과 `OUTLINE`에서 세 헤딩을 뺐다. 길이·내용은 보고 정하지 않았고 헤딩 구조만 맞췄다. 이 상태를 JS가 2026-12-06에 확정했다(확정: 이번 A군 생성 경로에서 세 구간이 나오지 않으므로 B군 목차에서도 뺀다).
+- 정정 3 (2026-12-06, JS 결정, 파일럿 B군 재생성 전): B군 추론 강도를 A군 단계별 호출과 같은 low로 고정한다(`make_llm_doc.py`가 `reasoning.effort=low`를 보내고 호출 기록에 `reasoning_effort`를 남긴다). 추론 강도 미지정으로 만든 파일럿 B군 v1은 `llm.v1-default-effort.*`로 보존하고 본 평가에는 쓰지 않는다. §7에 반영했다.
 - 범위: 탐색적 평가다. 통계적 유의성을 주장하지 않는다.
 
 ## 1. 질문
@@ -59,7 +60,7 @@ Studio가 만든 변경 기획 문서를 코딩 에이전트에 주면, 단독 L
 - A군 export 전체(PRD·요구사항·기능명세·유저플로우·와이어프레임 + "코딩 도구 인계")와 같은 목차로 쓰게 한다(2026-12-06 정정. 이전에는 "코딩 도구 인계" 구간만. 업무 정책 등 planning 구간은 A군 절차에서 나오지 않아 뺐다). 템플릿은 [`llm_doc_template.md`](../scripts/downstream_eval/llm_doc_template.md)다.
 - 고정 헤딩(`make_llm_doc.py`의 `OUTLINE`)이 A군 문서와 다르면 스크립트가 호출하지 않는다. B군 결과의 고정 헤딩 일치 여부는 호출 기록의 `outline_match`에 남긴다. 일치하지 않아도 문서를 고치거나 다시 호출하지 않고 결과 표에 적는다.
 - Studio 내부 용어와 Studio에만 있는 정보(근거 id, SHA-256, 분석 id)는 요구하지 않는다.
-- 생성은 [`make_llm_doc.py`](../scripts/downstream_eval/make_llm_doc.py)로 과제당 모델을 한 번 부른다. OpenAI chat completions를 직접 호출하고 키는 `OPENAI_API_KEY`다. 추론 강도는 지정하지 않는다(모델 기본값). 재시도하지 않는다. 같은 문서로 반복 2회를 실행한다.
+- 생성은 [`make_llm_doc.py`](../scripts/downstream_eval/make_llm_doc.py)로 과제당 모델을 한 번 부른다. OpenAI chat completions를 직접 호출하고 키는 `OPENAI_API_KEY`다. 추론 강도는 A군과 같은 low로 고정한다(2026-12-06 정정 3, 호출 기록 `reasoning_effort`). 재시도하지 않는다. 같은 문서로 반복 2회를 실행한다.
 - 과제가 API 변경이면 A군과 같은 방식으로 API 명세를 붙인다. 이 스크립트는 API 명세를 만들지 않는다.
 
 ### 파일 목록의 범위

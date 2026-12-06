@@ -102,6 +102,7 @@ def test_success_saves_doc_and_record(tmp_path, repo):
     assert (record["status"], record["response_id"], record["usage"]["completion_tokens"], record["model"]) == ("ok", "resp-1", 7, "m")
     assert record["outline_match"] is True and record["max_chars"] == m.measured_length(STUDIO)
     assert len(post.calls) == 1 and "usage" not in post.calls[0]
+    assert post.calls[0]["reasoning"] == {"effort": "low"} and record["reasoning_effort"] == "low"
     with pytest.raises(m.Refused):  # 재호출 거부
         m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENAI_API_KEY": "k"})
 
@@ -164,3 +165,17 @@ def test_real_template_splits_on_marker_lines():
     system, user = m.build_prompt("요청 문장", "c" * 40, ["A.java"], 123)
     assert system.startswith("당신은") and "<!--" not in system and "<!--" not in user
     assert user.startswith("## 변경 요청") and "123자 이하" in user and "{{" not in system + user
+
+
+def test_studio_reuses_existing_source(monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    import make_studio_doc as s
+
+    listed = [
+        {"id": "other", "kind": "local", "repository": "elsewhere", "ref": "HEAD", "can_manage": True},
+        {"id": "assigned", "kind": "local", "repository": "jpetstore", "ref": "HEAD", "can_manage": False},
+        {"id": "mine", "kind": "local", "repository": "jpetstore", "ref": "HEAD", "can_manage": True},
+    ]
+    monkeypatch.setattr(s, "request", lambda api, method, path, body=None, raw=False: (200, listed))
+    assert s.find_source("http://x", "jpetstore")["id"] == "mine"
+    assert s.find_source("http://x", "missing") is None
