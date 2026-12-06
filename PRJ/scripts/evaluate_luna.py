@@ -56,8 +56,8 @@ def budget():
     unknown = sum(c.get("tokens", {}).get("cost") is None for c in calls)
     unknown += sum(a["status"] == "failed" and not a.get("usage") for record in records for a in record.get("review", {}).get("agents", []))
     unknown += sum(record.get(stage, {}).get("job", {}).get("status") == "failed" for record in records for stage in ("generation", "revision"))
-    if sum(c.get("tokens", {}).get("cost") or 0 for c in calls) + unknown * 0.25 >= 3:
-        raise RuntimeError("US$3 evaluation budget reached")
+    if sum(c.get("tokens", {}).get("cost") or 0 for c in calls) + unknown * 0.25 >= 1000:
+        raise RuntimeError("US$1000 evaluation budget reached")
 
 
 def run(key, idea):
@@ -135,7 +135,8 @@ def run(key, idea):
 def main():
     ROOT.mkdir(exist_ok=True)
     health = api("/health")
-    assert (health["auth_mode"], health["ai_mode"], health["model"]) == ("mock", "live", "openai/gpt-6-luna")
+    assert (health["auth_mode"], health["ai_mode"], health["provider"], health["model"]) in {
+        ("mock", "live", "openai", "gpt-6-luna"), ("mock", "live", "openrouter", "openai/gpt-6-luna")}
     for domain, idea in CASES.items():
         for repeat in (1, 2):
             run(f"{domain}-{repeat}", idea)

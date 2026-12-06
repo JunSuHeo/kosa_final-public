@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+from pydantic import ValidationError
+
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "backend")]
 
@@ -73,6 +75,23 @@ def post_openrouter(body, api_key, timeout):
 
     with httpx.Client(timeout=timeout) as client:
         response = client.post(URL, headers={"Authorization": "Bearer " + api_key}, json=body)
+    return response.status_code, response.json() if response.status_code < 400 else {}
+
+
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+
+
+def post_openai(body, api_key, timeout):
+    """Direct OpenAI chat completions: no OpenRouter-only fields; max_completion_tokens; reasoning_effort."""
+    import httpx
+
+    body = dict(body)
+    body.pop("usage", None)
+    body["max_completion_tokens"] = body.pop("max_tokens")
+    if "reasoning" in body:
+        body["reasoning_effort"] = body.pop("reasoning")["effort"]
+    with httpx.Client(timeout=timeout) as client:
+        response = client.post(OPENAI_URL, headers={"Authorization": "Bearer " + api_key}, json=body)
     return response.status_code, response.json() if response.status_code < 400 else {}
 
 
@@ -188,9 +207,8 @@ def validate(snapshot):
         return 1, 0, 0
     try:
         issues = validate_snapshot(snapshot)
-    except Exception as error:
-        count = len(error.errors()) if hasattr(error, "errors") else 1
-        return count, 0, 0
+    except ValidationError as error:
+        return len(error.errors()), 0, 0  # anything else (e.g. missing DB driver) is an environment error, not a schema error
     return 0, sum(i["severity"] == "blocking" for i in issues), sum(i["severity"] == "warning" for i in issues)
 
 
@@ -211,16 +229,23 @@ def edit_check(before, after, edit):
 
 
 def score_run(case, before, after, edit, calls, seconds):
+    """generation_* checks the first generated snapshot; revision_* checks the edit candidate (the artifact the user would approve)."""
     errors, blocking, warnings = validate(before) if before else (None, None, None)
+    revision_missing = bool(edit) and not isinstance(after, dict)  # no/unparsable revision is a failure, never "0 changes"
+    rev_errors, rev_blocking, rev_warnings = validate(after) if isinstance(after, dict) else (None, None, None)
     exact, unexpected = edit_check(before, after, edit) if before else (None, [])
     scope = scope_violations(case, before) if before else []
     costs = [call_cost(c) for c in calls]
     return {
         "case": case,
         "generated": before is not None,
-        "schema_errors": errors,
-        "blocking_issues": blocking,
-        "warnings": warnings,
+        "generation_schema_errors": errors,
+        "generation_blocking_issues": blocking,
+        "generation_warnings": warnings,
+        "revision_missing": revision_missing,
+        "revision_schema_errors": rev_errors,
+        "revision_blocking_issues": rev_blocking,
+        "revision_warnings": rev_warnings,
         "scope_violations": len(scope),
         "scope_hits": scope[:5],
         "exact_edit": exact,
@@ -230,7 +255,8 @@ def score_run(case, before, after, edit, calls, seconds):
         "cost_usd": round(sum(c or 0 for c in costs), 8),
         "unreported_cost_calls": sum(c is None for c in costs),
         "seconds": seconds,
-        "structural_pass": bool(before) and errors == 0 and blocking == 0 and not scope and exact is True,
+        "structural_pass": bool(before) and errors == 0 and blocking == 0 and not scope and exact is True
+        and rev_errors == 0 and rev_blocking == 0,
     }
 
 
@@ -263,8 +289,12 @@ def aggregate(group, runs, expected):
         "missing_or_unfinished_runs": expected - len(runs),
         "generated": sum(r["generated"] for r in runs),
         "structural_pass": sum(r["structural_pass"] for r in runs),
-        "schema_errors": sum(r["schema_errors"] or 0 for r in runs),
-        "blocking_issues": sum(r["blocking_issues"] or 0 for r in runs),
+        "generation_schema_errors": sum(r["generation_schema_errors"] or 0 for r in runs),
+        "generation_blocking_issues": sum(r["generation_blocking_issues"] or 0 for r in runs),
+        "revised": sum(r["revision_schema_errors"] is not None for r in runs),
+        "revision_missing": sum(r["revision_missing"] for r in runs),
+        "revision_schema_errors": sum(r["revision_schema_errors"] or 0 for r in runs),
+        "revision_blocking_issues": sum(r["revision_blocking_issues"] or 0 for r in runs),
         "scope_violations": sum(r["scope_violations"] for r in runs),
         "exact_edit": sum(r["exact_edit"] is True for r in runs),
         "unexpected_changed_keys": sum(len(r["unexpected_changes"]) for r in runs),
@@ -290,11 +320,11 @@ def build_summary(out, studio_dir, repeats=2):
 
 def report_markdown(summary):
     lines = ["# Studio vs 단독 LLM 비교 결과 (자동 지표)", "", "소표본이다. 일반 성능으로 확대 해석하지 않는다. 사람 평가와 별개이며 비용은 공급자 보고 하한이다.", "",
-             "| 군 | 기록/예상 | 생성됨 | 구조 통과 | 스키마 오류 | blocking | 제외범위 위반 | 요청대로만 수정 | 요청 외 변경 키 | 호출 | 토큰 | 비용 USD 하한 | 비용 미확인 호출 | 시간(초) |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| 군 | 기록/예상 | 생성됨 | 구조 통과 | 생성본 스키마 오류 | 생성본 blocking | 수정 결과 있음 | 수정 결과 없음 | 수정 후보 스키마 오류 | 수정 후보 blocking | 제외범위 위반 | 요청대로만 수정 | 요청 외 변경 키 | 호출 | 토큰 | 비용 USD 하한 | 비용 미확인 호출 | 시간(초) |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for g in summary["groups"]:
-        lines.append(f"| {g['group']} | {g['recorded_runs']}/{g['expected_runs']} | {g['generated']} | {g['structural_pass']} | {g['schema_errors']} | {g['blocking_issues']} | {g['scope_violations']} | {g['exact_edit']} | {g['unexpected_changed_keys']} | {g['calls']} | {g['tokens']} | {g['cost_usd_lower_bound']:.6f} | {g['unreported_cost_calls']} | {g['seconds']} |")
-    lines += ["", "제외범위 위반은 키워드 후보이며 사람이 확인한다. 기록이 없는 실행은 실패로 간주하며 분모에서 빼지 않는다."]
+        lines.append(f"| {g['group']} | {g['recorded_runs']}/{g['expected_runs']} | {g['generated']} | {g['structural_pass']} | {g['generation_schema_errors']} | {g['generation_blocking_issues']} | {g['revised']} | {g['revision_missing']} | {g['revision_schema_errors']} | {g['revision_blocking_issues']} | {g['scope_violations']} | {g['exact_edit']} | {g['unexpected_changed_keys']} | {g['calls']} | {g['tokens']} | {g['cost_usd_lower_bound']:.6f} | {g['unreported_cost_calls']} | {g['seconds']} |")
+    lines += ["", "제외범위 위반은 키워드 후보이며 사람이 확인한다. 기록이 없는 실행은 실패로 간주하며 분모에서 빼지 않는다. 생성본은 첫 생성 결과, 수정 후보는 수정 요청 뒤 산출물이다. 수정 결과 없음(실패·파싱 실패)은 요청 외 변경 0으로 세지 않으며, 요청 외 변경 키는 수정 결과가 있는 실행만 센다."]
     return "\n".join(lines) + "\n"
 
 
@@ -408,11 +438,16 @@ def main(argv=None):
         if args.cmd == "plan":
             print(json.dumps(estimate(len(models), args.repeats, args.max_cost_usd), ensure_ascii=False, indent=2))
             return
-        key = os.environ.get("OPENROUTER_API_KEY")
-        if not args.confirm_live or not key:
-            raise SystemExit("live run needs --confirm-live and OPENROUTER_API_KEY")
         for label, model in models.items():
-            run_baseline(OUT, label, model, CASES, args.repeats, args.max_cost_usd, key, post_openrouter, args.reasoning_effort)
+            # "openai:<id>" calls the OpenAI API directly; anything else goes through OpenRouter.
+            if model.startswith("openai:"):
+                key_name, post, model_id = "OPENAI_API_KEY", post_openai, model[len("openai:"):]
+            else:
+                key_name, post, model_id = "OPENROUTER_API_KEY", post_openrouter, model
+            key = os.environ.get(key_name)
+            if not args.confirm_live or not key:
+                raise SystemExit(f"live run needs --confirm-live and {key_name}")
+            run_baseline(OUT, label, model_id, CASES, args.repeats, args.max_cost_usd, key, post, args.reasoning_effort)
     elif args.cmd == "score":
         summary = build_summary(OUT, STUDIO_DIR)
         (OUT / "comparison-summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
