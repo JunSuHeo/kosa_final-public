@@ -76,6 +76,23 @@ def post_openrouter(body, api_key, timeout):
     return response.status_code, response.json() if response.status_code < 400 else {}
 
 
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+
+
+def post_openai(body, api_key, timeout):
+    """Direct OpenAI chat completions: no OpenRouter-only fields; max_completion_tokens; reasoning_effort."""
+    import httpx
+
+    body = dict(body)
+    body.pop("usage", None)
+    body["max_completion_tokens"] = body.pop("max_tokens")
+    if "reasoning" in body:
+        body["reasoning_effort"] = body.pop("reasoning")["effort"]
+    with httpx.Client(timeout=timeout) as client:
+        response = client.post(OPENAI_URL, headers={"Authorization": "Bearer " + api_key}, json=body)
+    return response.status_code, response.json() if response.status_code < 400 else {}
+
+
 def call_model(model, messages, api_key, post, timeout=240, reasoning=None):
     """One call, no retry. Returns a call record; output is parsed JSON or None."""
     body = {"model": model, "messages": messages, "max_tokens": MAX_TOKENS, "usage": {"include": True}}
@@ -408,11 +425,16 @@ def main(argv=None):
         if args.cmd == "plan":
             print(json.dumps(estimate(len(models), args.repeats, args.max_cost_usd), ensure_ascii=False, indent=2))
             return
-        key = os.environ.get("OPENROUTER_API_KEY")
-        if not args.confirm_live or not key:
-            raise SystemExit("live run needs --confirm-live and OPENROUTER_API_KEY")
         for label, model in models.items():
-            run_baseline(OUT, label, model, CASES, args.repeats, args.max_cost_usd, key, post_openrouter, args.reasoning_effort)
+            # "openai:<id>" calls the OpenAI API directly; anything else goes through OpenRouter.
+            if model.startswith("openai:"):
+                key_name, post, model_id = "OPENAI_API_KEY", post_openai, model[len("openai:"):]
+            else:
+                key_name, post, model_id = "OPENROUTER_API_KEY", post_openrouter, model
+            key = os.environ.get(key_name)
+            if not args.confirm_live or not key:
+                raise SystemExit(f"live run needs --confirm-live and {key_name}")
+            run_baseline(OUT, label, model_id, CASES, args.repeats, args.max_cost_usd, key, post, args.reasoning_effort)
     elif args.cmd == "score":
         summary = build_summary(OUT, STUDIO_DIR)
         (OUT / "comparison-summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
