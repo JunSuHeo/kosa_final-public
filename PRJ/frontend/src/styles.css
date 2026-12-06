@@ -2389,8 +2389,17 @@ a {
   flex-shrink: 0;
   padding-top: 30px;
 }
-.thumbnail-scale .wire-page {
+.thumbnail-scale .wire-page,
+.thumbnail-scale .source-ui-frame {
   box-shadow: 0 10px 45px #0003;
+}
+/* Fixed render size of the source UI bundle; list thumbnails and the detail zoom scale it. */
+.source-ui-frame {
+  display: block;
+  width: 1440px;
+  height: 900px;
+  border: 0;
+  background: #fff;
 }
 .thumbnail-source {
   position: absolute;

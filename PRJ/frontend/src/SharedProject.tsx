@@ -271,6 +271,7 @@ function SharedContent({
                 update={noop}
                 onSelectItem={noop}
                 onFlow={() => go("tab", "flow")}
+                uiRuntime={plan?.ui_runtime}
                 readOnly
               />
             )}

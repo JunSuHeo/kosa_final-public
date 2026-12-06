@@ -1643,6 +1643,7 @@ export default function App() {
                         return sent;
                       }}
                       screenPreviews={bundle.screen_previews}
+                      uiRuntime={bundle.ui_runtime}
                       editing={!!edit}
                       update={update}
                       onSelectItem={(id) => {
