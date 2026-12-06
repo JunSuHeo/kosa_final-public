@@ -1,0 +1,101 @@
+/* Structure for the Nexacro-like DOM. Visual defaults sit in :where() so the converted theme wins. */
+html, body { margin: 0; padding: 0; background: #fff; }
+body { overflow-x: hidden; }
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.nx, .nx *, .nx *::before, .nx *::after { box-sizing: border-box; }
+:where(.nx) { font: 12px "Gulim", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; color: #555; }
+.nx-abs { position: absolute; }
+
+/* Frames */
+.MainFrame { position: relative; display: flex; overflow: hidden; background: #fff; }
+.nx-v, .nx-h, .nx-stack { display: flex; min-width: 0; min-height: 0; }
+.nx-v { flex-direction: column; }
+.nx-h { flex-direction: row; }
+.MainFrame > *, .nx-stack > * { flex: 1 1 0; }
+.ChildFrame { position: relative; display: flex; overflow: hidden; min-width: 0; min-height: 0; }
+.ChildFrame > .Form { flex: 1 1 auto; min-width: 0; }
+.Form { position: relative; }
+.nx-designform { overflow: hidden; }
+.nx-workframe > .Form { overflow: auto; }
+
+/* Components */
+.Static, .Button { display: flex; flex-direction: column; justify-content: center; overflow: hidden; white-space: pre-line; }
+:where(.Button) { text-align: center; cursor: pointer; user-select: none; background: #f4f4f4; border: 1px solid #c2c2c2; }
+:where(.Edit, .MaskEdit, .Combo, .Calendar, .TextArea) { background: #fff; border: 1px solid #d5d5d5; }
+.Edit, .MaskEdit, .Combo, .Calendar, .TextArea { display: flex; align-items: stretch; overflow: hidden; }
+.nx-input { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 5px; border: 0; outline: 0; background: transparent; font: inherit; color: inherit; text-align: inherit; }
+textarea.nx-input { resize: none; padding: 4px 5px; }
+.MaskEdit .nx-input { text-align: right; }
+.comboedit, .calendaredit { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; padding: 0 5px; white-space: nowrap; overflow: hidden; }
+.dropbutton { position: relative; flex: 0 0 22px; }
+.dropbutton::after { content: ""; position: absolute; inset: 0; background: var(--nexa-icon) no-repeat center; }
+.CheckBox { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.nx-icon { flex: 0 0 auto; width: 15px; height: 15px; background: var(--nexa-icon) no-repeat center; }
+
+.GroupBox { position: relative; padding: 1.7em 12px 12px; }
+.GroupBox > .groupboxcontents { position: absolute; inset: .6em 0 0 0; pointer-events: none; }
+:where(.GroupBox > .groupboxcontents) { border: 1px solid #ccc; }
+.GroupBox > .groupboxtitle { position: absolute; top: 0; left: 10px; padding: 0 4px; line-height: 1.2em; white-space: nowrap; background: #fff; }
+.GroupBox[data-titlealign="topcenter"] > .groupboxtitle { left: 50%; transform: translateX(-50%); }
+.GroupBox[data-titlealign="topright"] > .groupboxtitle { left: auto; right: 10px; }
+.nx-gbody { position: relative; }
+
+.Grid { display: flex; flex-direction: column; overflow: hidden; }
+:where(.Grid) { background: #fff; border: 1px solid #c2c2c2; }
+.Grid .row { display: grid; grid-template-columns: var(--nx-cols); }
+.Grid .cell { display: flex; align-items: center; min-width: 0; padding: 0 4px; overflow: hidden; height: var(--nx-row-h, 24px); }
+.Grid .cell > span { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.Grid .head .cell { height: var(--nx-head-h, 24px); text-align: center; }
+:where(.Grid .head .cell) { background: #efefef; border-right: 1px solid #d5d5d5; border-bottom: 1px solid #d5d5d5; color: #333; }
+:where(.Grid .body .cell) { border-right: 1px solid #e5e5e5; border-bottom: 1px solid #e5e5e5; }
+.Grid .body { flex: 1 1 auto; overflow: hidden; }
+.Grid .body .row[data-nav] { cursor: pointer; }
+
+.Menu { display: flex; flex-direction: row; align-items: stretch; overflow: hidden; }
+.Menu .menuitem { display: flex; align-items: center; padding: 0 16px; white-space: nowrap; }
+.Tab { display: flex; flex-direction: column; }
+.nx-tabbar { display: flex; flex: 0 0 auto; }
+.Tab .tabbuttonitem { padding: 4px 14px; white-space: nowrap; }
+:where(.Tab .tabbuttonitem) { border: 1px solid #ccc; background: #f4f4f4; }
+.Tab .tabpage { position: relative; flex: 1 1 auto; }
+:where(.Tab .tabpage) { border: 1px solid #ccc; }
+.ImageViewer { display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ImageViewer img { width: 100%; height: 100%; object-fit: contain; }
+.ImageViewer[data-stretch="fit"] img { object-fit: fill; }
+.ImageViewer[data-stretch="none"] img { width: auto; height: auto; object-fit: none; }
+.Div { overflow: hidden; }
+
+/* Studio screen layout (work frame) */
+.nx-work { display: flex; flex-direction: column; gap: 10px; min-height: 100%; padding: 14px 18px 18px; }
+.nx-toprow { display: flex; align-items: center; gap: 12px; min-height: 34px; }
+.nx-title { flex: 1 1 auto; font-weight: bold; font-size: 18px; }
+.nx-subtitle { margin-top: -4px; }
+.nx-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.nx-buttons > .Button { height: 30px; min-width: 80px; padding: 0 12px; }
+.nx-main .nx-buttons { justify-content: flex-start; }
+.nx-search > .nx-gbody { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
+.nx-field { display: flex; align-items: center; gap: 6px; }
+.nx-field > .Static { flex: 0 0 auto; min-width: 70px; height: 28px; }
+.nx-field > .nx-control { width: 170px; height: 28px; }
+.nx-field > .TextArea { height: 60px; }
+.nx-body { display: flex; align-items: flex-start; gap: 12px; }
+.nx-main { flex: 1 1 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.nx-detail { flex: 0 0 36%; }
+.nx-detail > .nx-gbody { display: flex; flex-direction: column; gap: 8px; }
+.nx-detail .nx-field > .nx-control, .nx-main .nx-field > .nx-control { flex: 1 1 auto; width: auto; max-width: 420px; }
+.nx-stats { display: flex; gap: 10px; }
+.nx-stat { flex: 1 1 0; gap: 4px; padding: 8px 12px; }
+:where(.nx-stat) { background: #f7f7f7; border: 1px solid #c7c7c7; }
+.nx-stat-value { font-size: 20px; font-weight: bold; }
+.nx-label { font-weight: bold; }
+.nx-section { display: flex; flex-direction: column; gap: 4px; }
+
+/* Login-like screens */
+.nx-login { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 48px 0; min-height: 100%; }
+.nx-login-title { font-size: 34px; font-weight: bold; text-align: center; }
+.nx-login-box { width: 380px; display: flex; flex-direction: column; gap: 14px; padding: 28px; border-radius: 5px; }
+:where(.nx-login-box) { background: #fff; border: 1px solid #ddd; }
+.nx-login .nx-field > .nx-control { flex: 1 1 auto; width: auto; height: 38px; }
+.nx-login .nx-buttons { justify-content: center; }
+.nx-login .nx-buttons > .Button { height: 40px; min-width: 120px; }
+.nx-error { padding: 16px; color: #b00020; }
