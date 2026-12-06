@@ -56,6 +56,62 @@ def test_validate_counts_schema_and_reference_errors():
     assert cb.validate("x")[0] == 1
 
 
+def collapsed(snap):
+    """Revision that kept only the edited block: the failure seen in the Luna events runs."""
+    s = edited(snap)
+    s["prd"].update(sections=[], roles=[], platforms=[], assumptions=[])
+    s["requirements"], s["features"], s["flow"] = [], [], {"nodes": [], "edges": []}
+    return s
+
+
+def test_score_run_checks_revision_candidate_separately():
+    before = snapshot()
+    edit = {"target": "block-1", "label": "저장 · 확인"}
+    result = cb.score_run("reading-1", before, collapsed(before), edit, [], 1)
+    assert result["generation_schema_errors"] == 0 and result["generation_blocking_issues"] == 0
+    assert result["revision_schema_errors"] == 0 and result["revision_blocking_issues"] >= 1
+    assert result["revision_missing"] is False and result["structural_pass"] is False
+    assert "schema_errors" not in result and "blocking_issues" not in result
+    ok = cb.score_run("reading-1", before, edited(before), edit, [], 1)
+    assert ok["revision_blocking_issues"] == 0 and ok["structural_pass"] is True
+
+
+def test_missing_revision_is_not_a_zero_change_success():
+    before = snapshot()
+    edit = {"target": "block-1", "label": "저장 · 확인"}
+    result = cb.score_run("reading-1", before, None, edit, [], 1)
+    assert result["revision_missing"] is True and result["revision_schema_errors"] is None
+    assert result["structural_pass"] is False and result["exact_edit"] is False
+    group = cb.aggregate("g", [result], 1)
+    assert group["revision_missing"] == 1 and group["revised"] == 0 and group["unexpected_changed_keys"] == 0
+    assert "수정 결과 없음" in cb.report_markdown({"groups": [group]})
+
+
+def test_studio_collapsed_revision_fails_structure(tmp_path):
+    before = snapshot()
+    record = {"case": "events-1", "edit": {"target": "block-1", "label": "저장 · 확인"},
+              "generation": {"proposal": {"candidate": before}}, "revision": {"proposal": {"candidate": collapsed(before)}}}
+    studio = tmp_path / "studio"
+    studio.mkdir()
+    (studio / "events-1.json").write_text(json.dumps(record))
+    g = cb.build_summary(tmp_path / "out", studio)["groups"][0]
+    assert g["structural_pass"] == 0 and g["generation_blocking_issues"] == 0 and g["revision_blocking_issues"] >= 1
+    assert g["unexpected_changed_keys"] > 0
+
+
+def test_validate_does_not_hide_non_validation_errors(monkeypatch):
+    def broken(snapshot):
+        raise RuntimeError("db unavailable")
+
+    monkeypatch.setattr(cb, "validate_snapshot", broken)
+    try:
+        cb.validate(snapshot())
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("environment error was counted as a schema error")
+
+
 def test_scope_violation_ignores_exclusion_statements():
     s = snapshot()
     s["prd"]["sections"][0]["content"] = "결제는 제외한다"
