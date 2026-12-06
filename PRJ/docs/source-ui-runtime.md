@@ -36,7 +36,7 @@
 | 프레임 → Studio | `{type:"studio-error", message}` | 렌더 실패. Studio는 기존 렌더러로 대체한다 |
 
 - Studio는 `event.source`가 해당 iframe의 `contentWindow`인 메시지만 받는다. 프레임은 opaque origin이라 targetOrigin `"*"`로 보내며 비밀값을 담지 않는다.
-- `studio-ready`가 iframe load 뒤 8초 안에 오지 않거나 `studio-error`가 오면 `WirePage`를 표시한다.
+- `studio-ready`가 iframe을 붙인 뒤 8초 안에 오지 않거나 `studio-error`가 오면 `WirePage`를 표시한다. `studio-error`는 그 화면에만 적용하고 다른 화면은 다시 원본 UI로 시도한다.
 - 스크린샷용으로 `index.html?variant=content&screen=<URL 인코딩한 Screen JSON>`도 받는다.
 
 ## 어댑터 계약
