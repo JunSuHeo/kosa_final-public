@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     github_app_slug: str = ""
     github_token_encryption_key: str = ""
     local_screen_previews: dict[str, dict[str, str]] = {}
+    ui_runtime_url: str = ""
+    ui_runtime_dir: str = ""
     question_feedback_dir: Path = Path("../.research/question-feedback")
 
     @model_validator(mode="after")
@@ -73,6 +75,13 @@ class Settings(BaseSettings):
                 if (self.app_env != "local" or parsed.scheme != "http" or parsed.hostname not in {"localhost", "127.0.0.1"}
                         or parsed.username is not None or parsed.password is not None or not parsed.port):
                     raise ValueError("화면 미리보기에는 로컬 HTTP 주소가 필요합니다.")
+        if self.ui_runtime_url or self.ui_runtime_dir:
+            runtime = urlsplit(self.ui_runtime_url)
+            if (not self.ui_runtime_dir or not Path(self.ui_runtime_dir).is_absolute()
+                    or runtime.scheme not in {"http", "https"} or not runtime.hostname
+                    or runtime.username is not None or runtime.password is not None
+                    or runtime.query or runtime.fragment):
+                raise ValueError("UI 런타임에는 공개 HTTP(S) 주소와 번들 디렉터리 절대 경로가 필요합니다.")
         if self.llm_provider not in {"openai", "openrouter"}:
             raise ValueError("지원하지 않는 LLM_PROVIDER입니다.")
         if self.ai_mode == "live" and not self.api_key:

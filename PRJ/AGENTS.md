@@ -85,7 +85,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
   흐름도 역시 검증된 JSON 노드/간선만 React Flow로 렌더한다. 연결 ID와 시작/종료/도달성을 검증한다.
 - export는 지정된 불변 revision의 Markdown/JSON만 즉시 생성한다. pending proposal과 LLM을 읽지 않는다.
   새 export는 DB 큐/저장 파일 없이 즉시 다운로드 응답하므로 과거 파일 만료/공유 볼륨 계약을 적용하지 않는다.
-- 실제 관찰·REA 정적 분석·추론을 docs/reverse-engineering.md에서 구분한다. 원본 대상 코드를 제품에 넣지 않는다.
+- 실제 관찰·REA 정적 분석·추론을 docs/reverse-engineering.md에서 구분한다. 원본 대상 코드를 Studio 앱 번들에 넣지 않는다.
+  대상 코드는 별도로 빌드한 번들로만, 다른 origin의 sandbox iframe(allow-scripts만)에서 네트워크를 막고 실행한다(docs/source-ui-runtime.md).
 - 결제·공동편집·파일 업로드·외부 공유·제품 MCP는 이번 범위에 없다.
 - 의존성 변경 후 uv.lock/package-lock.json을 갱신한다. 재현 설치는 uv sync --frozen / npm ci다.
 - 실행과 backend/격리 E2E 검증 명령은 README.md에 유지한다. PostgreSQL 테스트를 SQLite로 대체하지 않는다.

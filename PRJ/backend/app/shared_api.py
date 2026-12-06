@@ -8,6 +8,7 @@ from .auth import current_user
 from .config import settings
 from .db import connect
 from .schema import DesignProfile, DraftSnapshot
+from .ui_runtime import ui_runtime
 
 router = APIRouter(prefix="/api/shared")
 User = Annotated[str, Depends(current_user)]
@@ -142,7 +143,7 @@ def list_projects(source_id: UUID, viewer: User):
 def get_project(project_id: UUID, viewer: User):
     with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        shared_project(c, project_id, viewer)
+        project = shared_project(c, project_id, viewer)
         row = c.execute(PROJECT_COLUMNS + "WHERE p.id=%s", (project_id,)).fetchone()
         candidate = draft_candidate(c, project_id)
         revision = confirmed_revision(c, row)
@@ -155,6 +156,7 @@ def get_project(project_id: UUID, viewer: User):
             "revisions": [{"version": r["version"], "created_at": r["created_at"]} for r in revisions],
             "draft": public_snapshot(candidate, row) if candidate else None,
             "confirmed": public_snapshot(revision["snapshot"], row) if revision else None,
+            "ui_runtime": ui_runtime(project["code_snapshot_id"]),
         }
 
 

@@ -72,6 +72,8 @@ cd .. && make up
 | `STUDIO_REPOSITORY_HOST_ROOT` | 선택적 마운트의 호스트 절대 경로 |
 | `GITHUB_USER_TOKENS`, `GITHUB_LOCAL_TOKEN` | 서버 전용. H‑PlanIT 계정 ID별 매핑 / local 검증용 |
 | `LOCAL_SCREEN_PREVIEWS` | local HTTP 미리보기 매핑, config.py 제약 확인 |
+| `UI_RUNTIME_URL`, `UI_RUNTIME_DIR` | API 전용. 원본 UI 번들의 브라우저용 기본 URL과 읽기 전용 번들 경로. 둘 다 비면 사용 안 함 |
+| `UI_RUNTIME_HOST_DIR`, `UI_RUNTIME_PORT`, `UI_RUNTIME_FRAME_ANCESTORS` | `infra/ui-runtime.compose.yaml`(profile `ui-runtime`)의 out-root 마운트·루프백 포트(기본 5190)·허용 Studio origin |
 | `STUDIO_COMPOSE_PROJECT`, `STUDIO_DB_PORT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT` | Compose 프로젝트·포트 격리 |
 | `QUESTION_FEEDBACK_DIR` | API와 worker가 쓰는 질문 평가 디렉터리. Compose는 `/var/lib/hplanit/feedback`, `PRJ/backend/`에서 직접 실행할 때의 기본값은 `../.research/question-feedback` |
 
@@ -87,6 +89,8 @@ Compose는 `studio-question-feedback` 영속 볼륨을 API에는 읽기·쓰기,
 STUDIO_REPOSITORY_HOST_ROOT=/절대경로/허용저장소모음 \
   docker compose -f compose.yaml -f infra/repositories.compose.yaml up --build -d
 ```
+
+원본 UI 런타임은 `infra/ui-runtime.compose.yaml`을 추가하고 `--profile ui-runtime`으로 nginx 정적 서버를 Studio와 다른 origin(루프백 포트)에서 실행한다. 같은 파일이 API에 out-root를 읽기 전용으로 마운트한다. 서버에는 인증이 없으므로 외부에 바인딩하지 않는다. 번들 빌드(`ui-runtime/build.sh`)는 일회용 Docker 컨테이너를 사용한다. [원본 UI 런타임](../docs/source-ui-runtime.md).
 
 저장소 루트는 앱 소스와 분리하고 읽기 전용으로 유지한다. `repositories.py`의 상한은 파일당 40,000 bytes, 360개, 총 2,400,000 bytes, 모델 발췌 32,000 bytes다. 로컬 저장소 분석은 전체 60초로 제한한다. GitHub 백그라운드 분석은 개별 네트워크 요청 타임아웃을 적용한다.
 

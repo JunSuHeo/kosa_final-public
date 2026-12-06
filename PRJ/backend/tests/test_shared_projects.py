@@ -40,7 +40,7 @@ def test_shared_responses_never_include_conversation(client, repos):
     listed, detail, revision = [r.json() for r in responses]
     fields = {"id", "title", "author_name", "mine", "status", "current_version", "updated_at"}
     assert set(listed[0]) == fields and listed[0]["status"] == "draft"
-    assert set(detail) == fields | {"source_id", "revisions", "draft", "confirmed"}
+    assert set(detail) == fields | {"source_id", "revisions", "draft", "confirmed", "ui_runtime"}
     assert [set(r) for r in detail["revisions"]] == [{"version", "created_at"}]
     assert set(revision) == {"version", "created_at", "snapshot"}
     for snapshot in (detail["draft"], detail["confirmed"], revision["snapshot"]):

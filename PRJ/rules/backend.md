@@ -77,7 +77,7 @@ curl -fsS http://localhost:8011/api/projects \
   --data '{"idea":"작은 팀의 일정 관리 서비스"}'
 ```
 
-응답의 `id`를 사용해 `GET /api/projects/{project_id}`를 같은 인증 헤더로 조회한다. 상세 응답은 `project`, `revision`, `proposal`, `job`, `messages`, `revisions`, `screen_previews`를 포함한다.
+응답의 `id`를 사용해 `GET /api/projects/{project_id}`를 같은 인증 헤더로 조회한다. 상세 응답은 `project`, `revision`, `proposal`, `job`, `messages`, `revisions`, `screen_previews`, `ui_runtime`을 포함한다. `ui_runtime`은 `UI_RUNTIME_URL`·`UI_RUNTIME_DIR`이 설정되고 `<UI_RUNTIME_DIR>/<code_snapshot_id>/index.html`이 있을 때만 `{url}`이고 아니면 null이다(`ui_runtime.py`, 공유 상세도 같다). [원본 UI 런타임](../docs/source-ui-runtime.md).
 
 `job.status=awaiting_answers`일 때 `POST /api/projects/{project_id}/jobs/{job_id}/answers`에 다음 형식을 전송한다. `실제_question_key`는 응답의 질문 key로 바꾸고 질문 수만큼 채운다. 기준 버전도 응답 값을 사용한다.
 

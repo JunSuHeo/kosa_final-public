@@ -1,0 +1,28 @@
+# Opt-in source UI runtime (PRJ/docs/source-ui-runtime.md).
+# docker compose -f compose.yaml -f infra/ui-runtime.compose.yaml --profile ui-runtime up -d ui-runtime api
+# UI_RUNTIME_HOST_DIR is the absolute out-root that PRJ/ui-runtime/build.sh writes to.
+services:
+  ui-runtime:
+    image: nginx:stable-alpine
+    profiles: [ui-runtime]
+    environment:
+      UI_RUNTIME_FRAME_ANCESTORS: ${UI_RUNTIME_FRAME_ANCESTORS:-http://127.0.0.1:5174 http://localhost:5174}
+    volumes:
+      - ./infra/ui-runtime.nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - type: bind
+        source: ${UI_RUNTIME_HOST_DIR:?Set the absolute ui-runtime out-root}
+        target: /usr/share/nginx/html
+        read_only: true
+        bind: {create_host_path: false}
+    ports: ["127.0.0.1:${UI_RUNTIME_PORT:-5190}:80"]
+    restart: unless-stopped
+  api:
+    environment:
+      UI_RUNTIME_URL: ${UI_RUNTIME_URL:-http://127.0.0.1:5190}
+      UI_RUNTIME_DIR: /var/lib/studio/ui-runtime
+    volumes:
+      - type: bind
+        source: ${UI_RUNTIME_HOST_DIR:?Set the absolute ui-runtime out-root}
+        target: /var/lib/studio/ui-runtime
+        read_only: true
+        bind: {create_host_path: false}

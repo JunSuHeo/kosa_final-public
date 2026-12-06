@@ -206,6 +206,7 @@ export type Bundle = {
   messages: { id: number; role: "user" | "assistant"; content: string }[];
   revisions: Omit<Revision, "snapshot">[];
   screen_previews?: Record<string, string>;
+  ui_runtime?: UiRuntime | null;
   changed_block_ids?: string[];
   question_feedback?: { proposal_id: string; question_count: number } | null;
 };
@@ -228,6 +229,7 @@ export type SharedDetail = SharedSummary & {
   revisions: { version: number; created_at: string }[];
   draft: PublicSnapshot | null;
   confirmed: PublicSnapshot | null;
+  ui_runtime?: UiRuntime | null;
 };
 export type SharedRevision = {
   version: number;
@@ -438,3 +440,19 @@ export type Implementation = {
   }[];
   acceptance: { id: string; scenario: string }[];
 };
+// Source UI runtime (docs/source-ui-runtime.md): a separately built bundle of the source's real UI.
+export type UiRuntime = { url: string };
+// Studio screen protocol v1. Studio -> frame:
+export type StudioScreenMessage = {
+  type: "studio-screen";
+  version: 1;
+  variant: "full" | "content";
+  screen: Screen;
+  screens: { id: string; title: string }[];
+};
+// Frame -> Studio:
+export type SourceUiMessage =
+  | { type: "studio-ready" }
+  | { type: "studio-rendered"; screenId: string }
+  | { type: "studio-navigate"; screenId: string }
+  | { type: "studio-error"; message: string };

@@ -1,4 +1,5 @@
 import SimulationView from "./SimulationView";
+import SourceUiFrame from "./SourceUiFrame";
 import { BusinessFrame, blockRegion, designStyle, isBusinessScreen } from "./ScreenLayout";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
@@ -26,6 +27,7 @@ import type {
   Screen,
   Snapshot,
   DesignProfile,
+  UiRuntime,
 } from "./types";
 type Update = (fn: (s: Snapshot) => void) => void;
 const blockLabels: Record<BlockType, string> = {
@@ -200,11 +202,16 @@ export function WirePage({
 
 function ScreenThumbnail({
   screen,
+  screens,
   designProfile,
+  uiRuntime,
 }: {
   screen: Screen;
+  screens: Screen[];
   designProfile?: DesignProfile;
+  uiRuntime?: UiRuntime | null;
 }) {
+  const wire = <WirePage screen={screen} designProfile={designProfile} />;
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<{
@@ -265,7 +272,9 @@ function ScreenThumbnail({
           className="thumbnail-scale"
           style={{ transform: `scale(${fit?.scale ?? 1})` }}
         >
-          <WirePage screen={screen} designProfile={designProfile} />
+          {uiRuntime ? (
+            <SourceUiFrame url={uiRuntime.url} variant="content" screen={screen} screens={screens} fallback={wire} />
+          ) : wire}
         </div>
       </div>
     </div>
@@ -316,12 +325,14 @@ export default function Wireframes({
   onFlow,
   focusId,
   screenPreviews,
+  uiRuntime,
   previousSnapshot,
   changedBlockIds,
   readOnly = false,
   onSimulationRequest,
 }: {
   snapshot: Snapshot;
+  uiRuntime?: UiRuntime | null;
   onSimulationRequest?: (text: string, screenId: string) => Promise<boolean>;
   screenPreviews?: Record<string, string>;
   previousSnapshot?: Snapshot;
@@ -335,6 +346,7 @@ export default function Wireframes({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(false);
+  const [showWire, setShowWire] = useState(false);
   const [blockId, setBlockId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(85);
   const [fit, setFit] = useState(85);
@@ -364,6 +376,7 @@ export default function Wireframes({
   const screen = snapshot.screens.find((s) => s.id === selected);
   const sourcePreview = screen ? screenPreviews?.[screen.id] : undefined;
   const displayingSource = !!sourcePreview && showSource && !editing;
+  const displayingRuntime = !!uiRuntime && !showWire && !displayingSource && !editing;
   const block = screen?.blocks.find((b) => b.id === blockId);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -378,7 +391,7 @@ export default function Wireframes({
     const observer = new ResizeObserver(measure);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [screen?.id, screen?.device, displayingSource]);
+  }, [screen?.id, screen?.device, displayingSource, displayingRuntime]);
   const index = snapshot.screens.findIndex((s) => s.id === selected);
   const pick = (id: string) => {
     setSelected(id);
@@ -425,6 +438,40 @@ export default function Wireframes({
         [items[i], items[j]] = [items[j], items[i]];
     });
   };
+  const detailWire = screen && (
+    <WirePage
+      screen={screen}
+      designProfile={snapshot.design_profile}
+      changedIds={
+        changedBlockIds ||
+        (previousSnapshot?.screens.length
+          ? screen.blocks
+              .filter((b) => {
+                const old = previousSnapshot.screens
+                  .flatMap((s) => s.blocks)
+                  .find((item) => item.id === b.id);
+                return (
+                  !old ||
+                  JSON.stringify(old) !== JSON.stringify(b)
+                );
+              })
+              .map((b) => b.id)
+          : [])
+      }
+      selectedBlock={blockId || undefined}
+      onSelect={
+        !preview && !readOnly
+          ? (id) => {
+              setBlockId(id);
+              setProperties(true);
+              onSelectItem(id);
+            }
+          : undefined
+      }
+      interactive={preview}
+      onNavigate={pick}
+    />
+  );
   if (simulate && snapshot.planning && !editing) return <SimulationView snapshot={snapshot} onClose={() => setSimulate(false)} onRequest={readOnly ? undefined : onSimulationRequest} />;
   return (
     <>
@@ -456,22 +503,40 @@ export default function Wireframes({
           )}
         </div>
         <div className="toolbar-actions">
-          {sourcePreview && !editing && (
+          {screen && (sourcePreview || uiRuntime) && !editing && (
             <div className="segmented" aria-label="화면 보기 방식">
+              {sourcePreview && (
+                <button
+                  className={displayingSource ? "active" : ""}
+                  aria-pressed={displayingSource}
+                  onClick={() => {
+                    setPreview(false);
+                    setShowSource(true);
+                  }}
+                >
+                  기존 화면
+                </button>
+              )}
+              {uiRuntime && (
+                <button
+                  className={displayingRuntime ? "active" : ""}
+                  aria-pressed={displayingRuntime}
+                  onClick={() => {
+                    setPreview(false);
+                    setShowSource(false);
+                    setShowWire(false);
+                  }}
+                >
+                  원본 UI
+                </button>
+              )}
               <button
-                className={displayingSource ? "active" : ""}
-                aria-pressed={displayingSource}
+                className={!displayingSource && !displayingRuntime ? "active" : ""}
+                aria-pressed={!displayingSource && !displayingRuntime}
                 onClick={() => {
-                  setPreview(false);
-                  setShowSource(true);
+                  setShowSource(false);
+                  setShowWire(true);
                 }}
-              >
-                기존 화면
-              </button>
-              <button
-                className={!displayingSource ? "active" : ""}
-                aria-pressed={!displayingSource}
-                onClick={() => setShowSource(false)}
               >
                 화면 시안
               </button>
@@ -479,7 +544,7 @@ export default function Wireframes({
           )}
           {screen && !displayingSource && (
             <>
-              <button
+              {!displayingRuntime && <button
                 className={`secondary small ${preview ? "is-active" : ""}`}
                 onClick={() => {
                   setPreview(!preview);
@@ -488,7 +553,7 @@ export default function Wireframes({
               >
                 <MousePointer2 size={13} />
                 {preview ? "미리보기 종료" : "미리보기"}
-              </button>
+              </button>}
               {!preview && (
                 <button
                   className="icon-button"
@@ -556,7 +621,9 @@ export default function Wireframes({
                     </div>
                     <ScreenThumbnail
                       screen={w}
+                      screens={snapshot.screens}
                       designProfile={snapshot.design_profile}
+                      uiRuntime={uiRuntime}
                     />
                     <div className="thumbnail-footer">
                       <span>
@@ -596,38 +663,17 @@ export default function Wireframes({
                     mobileScale={Math.max(0.25, (fit + zoom - 85) / 100)}
                     sheetRef={sheetRef}
                   >
-                    <WirePage
-                      screen={screen}
-                      designProfile={snapshot.design_profile}
-                      changedIds={
-                        changedBlockIds ||
-                        (previousSnapshot?.screens.length
-                          ? screen.blocks
-                              .filter((b) => {
-                                const old = previousSnapshot.screens
-                                  .flatMap((s) => s.blocks)
-                                  .find((item) => item.id === b.id);
-                                return (
-                                  !old ||
-                                  JSON.stringify(old) !== JSON.stringify(b)
-                                );
-                              })
-                              .map((b) => b.id)
-                          : [])
-                      }
-                      selectedBlock={blockId || undefined}
-                      onSelect={
-                        !preview && !readOnly
-                          ? (id) => {
-                              setBlockId(id);
-                              setProperties(true);
-                              onSelectItem(id);
-                            }
-                          : undefined
-                      }
-                      interactive={preview}
-                      onNavigate={pick}
-                    />
+                    {displayingRuntime && uiRuntime ? (
+                      <SourceUiFrame
+                        key={uiRuntime.url}
+                        url={uiRuntime.url}
+                        variant="full"
+                        screen={screen}
+                        screens={snapshot.screens}
+                        onNavigate={(id) => snapshot.screens.some((s) => s.id === id) && pick(id)}
+                        fallback={detailWire}
+                      />
+                    ) : detailWire}
                   </WireSheet>
                 </div>
               )}
