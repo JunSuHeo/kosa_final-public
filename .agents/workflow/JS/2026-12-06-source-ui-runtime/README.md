@@ -1,7 +1,7 @@
 # 화면 시안을 원본 저장소 UI로 렌더링 (C안)
 
 - 날짜: 2026-12-06 (Asia/Seoul)
-- 상태: 구현·검증 완료, PR 전(브랜치 `feat/source-ui-runtime`, push 안 함)
+- 상태: PR #68 병합(6cded7b), 5178 서비스 적용 완료
 - 담당 팀원: JS
 - 참여 AI 에이전트·담당 범위: Claude Code(메인, 설계·검토), poteto-agent(실현 가능성 프로토타입, scratch 전용)
 - 요청·목표: 업무 영역에 등록한 GitHub 저장소의 실제 UI 컴포넌트로 화면 시안의 미리보기(목록 썸네일)와 상세를 보여준다.
@@ -56,3 +56,13 @@
 
 - 남은 일: PR 생성·리뷰, 운영 적용 시 번들 빌드 자동화(분석 완료 시 큐), 업무와 어댑터 연결 설정(지금은 빌드 명령에 어댑터 이름을 직접 지정), 상세 시안 기본 배율(1440px가 속성 패널에 가려짐), 썸네일 iframe 수가 많을 때의 부하.
 - nexacro·idempiere는 원본 런타임이 아닌 재현이다. 저장소 UI의 실제 화면 대비 픽셀 비교는 하지 않았다.
+
+### 4. 서비스 적용 (2026-12-06)
+
+- 원인 확인: 5178이 병합 전 `main`으로 실행 중이었고 런타임 서버·환경변수·실제 스냅샷 번들이 없어 모든 시안이 기존 렌더러로 보였다.
+- PR #68 병합, 메인 체크아웃 `git pull --ff-only`(미커밋 개선점 스캔 기록 보존).
+- 캐터링 번들: 스냅샷 `de104252`(기획 13건)·`e3908e29`(7건), 같은 커밋 f4471ad. 위치 `~/.local/share/studio-ui-runtime/`.
+- 재시작: `make up`의 compose 파일 + `infra/ui-runtime.compose.yaml` + `--profile ui-runtime`, `UI_RUNTIME_HOST_DIR`·`UI_RUNTIME_FRAME_ANCESTORS=http://127.0.0.1:5178 http://localhost:5178`. 런타임 서버 5190.
+- 확인(실제 실행): API `ui_runtime`이 두 캐터링 스냅샷에 URL, StandardMES는 null. 5190 응답 CSP·CORS 헤더 확인. 실행 중인 런타임 서버로 '통합경비마감관리 엑셀 업로드' 화면 렌더(콘솔 오류 0).
+- 미확인: 로그인한 5178 화면에서의 썸네일·상세 표시(계정 로그인이 필요해 사용자 확인 대기).
+- `make up` 반영: PR #69 병합(dee203c). 번들 폴더(`~/.local/share/studio-ui-runtime`)가 있으면 overlay·프로필·ui-runtime 서비스를 자동 포함하고 frame-ancestors는 `STUDIO_WEB_PORT` 기준. 확인은 `make -n up`·`docker compose config`(서비스 재시작 없음).
