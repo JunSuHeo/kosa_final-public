@@ -128,7 +128,7 @@ def test_at_limit_is_accepted(tmp_path, repo):
 def test_studio_outline_mismatch_refused(tmp_path, repo):
     root, sha = repo
     post = fake_post(doc())
-    broken = STUDIO.replace("\n# 업무 정책\n", "\n")
+    broken = STUDIO.replace("\n# 와이어프레임\n", "\n")
     with pytest.raises(m.Refused):
         m.run(args(tmp_path, root, sha, confirm_live=True, studio_doc=studio_doc(tmp_path, broken, "broken.md")), post=post,
               env={"OPENAI_API_KEY": "k"})

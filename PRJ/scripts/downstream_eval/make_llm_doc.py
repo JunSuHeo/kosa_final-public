@@ -32,9 +32,9 @@ HANDOFF_HEADING = "# 코딩 도구 인계"
 EVIDENCE_HEADING = "## 코드 근거"
 # Studio export(main.py markdown + source_review.py source_markdown)의 고정 헤딩. 첫 "# {PRD 제목}" 과
 # 항목마다 바뀌는 "## ..." 헤딩은 내용이라 비교하지 않는다. 두 문서 모두 이 순서여야 한다.
+# start_mode=generate 프로젝트에는 snapshot.planning 이 없어 "# 업무 정책"·"# 확인 필요"·"# 검수 시나리오" 가 없다.
 OUTLINE = [
-    "# 요구사항", "# 기능명세", "# 유저플로우", "# 와이어프레임", "# 업무 정책", "# 확인 필요",
-    "# 검수 시나리오 (모의 검토용)", HANDOFF_HEADING, "## 현재 동작", "## 변경 후 동작", "## 확정 정책",
+    "# 요구사항", "# 기능명세", "# 유저플로우", "# 와이어프레임", HANDOFF_HEADING, "## 현재 동작", "## 변경 후 동작", "## 확정 정책",
     "## 유지 조건", "## 예외", "## 추정", "## 미결정", "## 적용 목록", "## 구현 순서", "## 수용 테스트",
     EVIDENCE_HEADING,
 ]
