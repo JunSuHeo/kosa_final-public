@@ -145,7 +145,9 @@ test("첫 초안의 질문 평가에서 여러 사유를 고르고 저장 실패
   await confirm(page);
   await expect(survey).toHaveCount(0);
   await page.getByRole("button", { name: "업무 대화", exact: true }).click();
-  await draft(page, { keepFeedbackOpen: true });
+  await page.locator(".composer textarea").fill("기획 제목을 현업 업무 개선으로 변경해 주세요.");
+  await page.getByRole("button", { name: "AI 수정 요청", exact: true }).click();
+  await expect.poll(async () => (await readBundle(page, id)).ai_revision.used, { timeout: 20000 }).toBe(true);
   await expect(page.getByRole("dialog", { name: "기획 질문 평가" })).toHaveCount(0);
 });
 

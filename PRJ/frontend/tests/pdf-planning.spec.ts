@@ -72,3 +72,36 @@ test("첨부 개수와 파일 형식 오류, 전송 전 제거", async ({ page }
   await expect(page.locator(".attachment-card")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "업무 대화 시작" })).toBeDisabled();
 });
+
+
+test("상세 초안 이후 PDF만으로 수정 1회, 이전 문서 보존과 추가 요청 차단", async ({ page }) => {
+  const source = await businessSource(page.request);
+  await page.goto("/");
+  await page.locator(`.business-card[data-source-id="${source.id}"]`).click();
+  await page.getByLabel("PDF 파일 선택").setInputFiles({ name: "initial.pdf", mimeType: "application/pdf", buffer: pdf("Notes are optional.") });
+  await page.getByRole("button", { name: "업무 대화 시작" }).click();
+  await expect(page).toHaveURL(/project=/);
+  const id = new URL(page.url()).searchParams.get("project")!;
+  await expect(page.locator(".message.assistant").last()).toContainText("Notes are optional", { timeout: 30000 });
+  await draft(page);
+  const original = await readBundle(page, id);
+  if (!await page.getByLabel("PDF 파일 선택").count())
+    await page.getByRole("button", { name: "업무 대화", exact: true }).click();
+  await page.getByLabel("PDF 파일 선택").setInputFiles({ name: "revision.pdf", mimeType: "application/pdf", buffer: pdf("Rename note label to special remarks.") });
+  await expect(page.locator(".attachment-picker .attachment-card")).toContainText("revision.pdf");
+  await page.getByRole("button", { name: "AI 수정 요청", exact: true }).click();
+  await expect.poll(async () => {
+    const result = await readBundle(page, id);
+    return result.proposal?.id !== original.proposal.id && result.job.status === "waiting_review";
+  }, { timeout: 30000 }).toBe(true);
+  const revised = await readBundle(page, id);
+  expect(revised.job.prompt_version).toBe("revision.v2");
+  expect(revised.job.usage.map((item: { stage: string }) => item.stage)).toEqual(["documents", "revise"]);
+  expect(revised.proposal.candidate.document_sources).toHaveLength(2);
+  expect(revised.ai_revision.used).toBe(true);
+  await page.reload();
+  if (!await page.getByLabel("PDF 파일 선택").count())
+    await page.getByRole("button", { name: "업무 대화", exact: true }).click();
+  await expect(page.getByRole("button", { name: "AI 수정 요청", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("PDF 파일 선택")).toBeDisabled();
+});

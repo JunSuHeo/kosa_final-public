@@ -218,3 +218,9 @@ Supabase 실계정 로그인은 미검증이다. JWT 검증 자체의 단위 테
 - 합친 코드의 격리 PostgreSQL 회귀 **82 passed (64.02초)**: PDF·UI runtime·역할 정책 호환·기획 생성/검토. TypeScript/Vite build, 생성 계약 4개·예시 4개도 통과했다.
 - 기존 Supabase 로컬 앱을 중지하고 명시적 migrate로 013을 적용한 뒤 API·worker·web을 같은 버전으로 재생성했다. 기존 데이터 건수와 모델(openai/gpt-6-luna, live)을 유지했다. 웹 localhost:5178과 API localhost:8014/health 정상이다.
 - 실제 배포 소스 해시, 웹 PDF/상세 생성 자산, 첨부 API 인증 401, RLS·불변 trigger·runtime 권한, API 쓰기/worker 읽기 전용 첨부 볼륨을 확인했다. 배포 후 실제 사용자 PDF 전송·승인·추가 모델 호출은 수행하지 않았다. 브라우저 전체 흐름과 모델 품질은 위 격리/합성 평가 결과다.
+
+### 최신 main 단일 수정 흐름과 PDF 통합
+
+- main 0f97fff의 초안 이후 AI 수정안 1회 제한을 보존하고 PDF 대응 revision.v2를 추가했다. 기존 revision.v1은 유지한다. 새 PDF 분석 결과와 이전 문서를 단일 수정 입력에 함께 전달하고 문서 근거를 보존한다.
+- 전체 격리 backend **608 passed, 4 skipped, 3 failed (745.30초)**. 경로 분석 시간제한 fastapi-mounts/functions/lookups의 실패 3건은 PDF 변경이 없는 origin/main의 별도 격리 실행에서도 동일하게 재현했다.
+- PDF 수정과 최신 단일 수정의 브라우저 경계 검사 **2 passed (41.6초)**. frontend 재현 설치·빌드, 생성 계약 4개·예시 4개 통과. 전체 E2E의 최종 결과는 PR 분리 작업 기록에 남긴다. 이번 통합에서는 실제 서비스 재시작·새 모델 호출을 하지 않았다.

@@ -29,7 +29,7 @@ AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수�
 
 각 생성 단계는 `questions → prd → features → flow → wireframes → validation`이다. 수정은 확정 snapshot에서 `revise → validation`으로 진행한다. 실패/취소는 확정본을 바꾸지 않는다.
 
-첫 AI 초안이 저장된 뒤에는 사용자가 작성한 `kind=revise` 요청만 받는다. 현재 미확정 초안 또는 현업 확인본을 바탕으로 `revision.v1` 모델 단계 한 번과 서버 구조 검사를 실행한다. 추가 질문·AI 의미 검토·자동 보정은 실행하지 않는다. 프로젝트당 AI 수정안은 한 번만 저장할 수 있다. 기존 AI 수정안도 포함하며, 승인·거절·직접 편집 이후에도 한도가 유지된다. 실패·취소는 한도를 사용하지 않는다. 초안 이후 `generate`, `discuss`, `repair`, 이전 질문 답변, 한도 초과 요청은 409다. 최초 초안을 거절해 수정할 기준이 없으면 같은 프로젝트에서 AI 작업을 다시 시작할 수 없다. 프로젝트 상세의 `ai_revision`은 `has_draft`(AI 초안 이력 또는 확인본 있음)과 `used`(AI 수정안 저장 이력 있음)를 반환한다.
+첫 AI 초안이 저장된 뒤에는 사용자가 작성한 `kind=revise` 요청만 받는다. 현재 미확정 초안 또는 현업 확인본을 바탕으로 `revision.v1`(PDF가 있으면 `revision.v2`) 모델 단계 한 번과 서버 구조 검사를 실행한다. 추가 질문·AI 의미 검토·자동 보정은 실행하지 않는다. 프로젝트당 AI 수정안은 한 번만 저장할 수 있다. 기존 AI 수정안도 포함하며, 승인·거절·직접 편집 이후에도 한도가 유지된다. 실패·취소는 한도를 사용하지 않는다. 초안 이후 `generate`, `discuss`, `repair`, 이전 질문 답변, 한도 초과 요청은 409다. 최초 초안을 거절해 수정할 기준이 없으면 같은 프로젝트에서 AI 작업을 다시 시작할 수 없다. 프로젝트 상세의 `ai_revision`은 `has_draft`(AI 초안 이력 또는 확인본 있음)과 `used`(AI 수정안 저장 이력 있음)를 반환한다.
 
 job에 AI 모드·공급자·모델을 고정한다. worker는 job별 세션 advisory lock을 유지한다. 완료 단계의 partial/usage를 저장하고 재시작 시 다음 단계부터 재개한다. 외부 호출의 정확히 한 번 실행은 보장하지 않는다. proposal.job_id UNIQUE로 DB 결과 중복은 방지한다. 이미 커밋된 proposal/결정을 worker 실패로 덮어쓰지 않는다.
 

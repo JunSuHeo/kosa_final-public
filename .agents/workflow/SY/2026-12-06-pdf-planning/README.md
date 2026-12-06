@@ -97,3 +97,12 @@ OpenAI file-inputs·gpt-6-luna, OpenRouter PDF Inputs 공식 문서를 확인했
 - 최신 main의 수정안 1회 제한과 단일 기획 호출을 보존했다. 문서 대응 revision.v2를 별도 추가하고 문서 근거를 수정 입력·검증·후보 보관에 연결했다. revision.v1은 변경하지 않았다.
 - 첫 통합 회귀 77 passed, 계약 4개·예시 4개 통과. 추가 PDF 수정 호출 1회·두 번째 수정 차단·첨부 원자성 검사를 추가하고 전체 backend·E2E를 실행 중이다.
 - PR 양식 파일은 저장소에 없었다. PR 본문에 변경 동작·실제 검증·migration 및 볼륨 적용 조건을 직접 기록한다.
+
+### 최신 main 통합 검증
+
+- frontend npm ci·npm run build와 계약 4개·예시 4개, diff 검사를 통과했다. TypeScript의 optional prompt_version 처리는 빈 문자열 기본값으로 보완했다.
+- 전체 backend make test: **608 passed, 4 skipped, 3 failed (745.30초)**. 실패는 test_route_limits.py fastapi-mounts/functions/lookups의 10초 하위 프로세스 timeout이다.
+- origin/main(0f97fff)만 별도 임시 체크아웃·Compose·DB에서 같은 3개 검사로 대조했고 **3개 모두 동일 timeout으로 실패(32.32초)**했다. 이 파일·경로 분석 소스는 PDF 변경에서 수정하지 않았다.
+- 새 PDF 수정 회귀는 전체 backend에 포함된다. revision.v2의 기획 호출 1회, 기존·신규 문서 전달·보존, 두 번째 수정 요청 409 및 미전송 첨부 연결 원자성을 확인했다.
+- 별도 브라우저 경계 검사 **2 passed (41.6초)**. PDF만으로 수정 1회와 질문 평가 후 단일 수정 흐름을 확인했다. 첫 시도는 대화 패널을 닫는 테스트 동작 때문에 실패했고 이를 보완했다. 기존 질문 평가 테스트의 재생성 요청은 최신 main 정책에 맞춰 명시적 AI 수정 요청으로 바꿨다. 별도 재실행 최초 시도는 작업 경로 오류/실행 sandbox EPERM으로 시작하지 못해 올바른 경로·승인된 실행 환경에서 재실행했다.
+- 전체 E2E는 계속 실행 중이며 중간의 구형 재생성 테스트 1건 실패는 위 경계 재검증으로 보완했다. 서비스 재시작이나 실제 DB·모델 호출을 추가하지 않았다.
