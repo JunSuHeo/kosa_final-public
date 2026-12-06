@@ -1,0 +1,128 @@
+/* Minimal structural stand-in for ZK's own widget CSS (shipped in the ZK jar, not in the
+   iDempiere repo). Loaded before theme.css so iDempiere's theme rules win. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-size: 12px; color: #333; background: #fff; }
+#root { height: 100%; }
+.z-label { font-size: inherit; }
+a { color: inherit; text-decoration: none; cursor: pointer; }
+
+/* borderlayout */
+.z-borderlayout { display: flex; flex-direction: column; height: 100%; width: 100%; overflow: hidden; position: relative; }
+.z-north, .z-south { flex: 0 0 auto; border: 1px solid #cfcfcf; }
+.z-center { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid #cfcfcf; background: #fff; }
+.z-center-body, .z-north-body, .z-south-body, .z-west-body { height: 100%; }
+.z-west { border: 1px solid #cfcfcf; background: #fff; overflow: auto; }
+.idem-desktop { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr; gap: 4px; padding: 0 4px 4px 4px; }
+.idem-desktop > .z-north { grid-column: 1 / 3; border: 0; margin: 0 -4px; }
+.idem-desktop > .z-west, .idem-desktop > .z-center { min-height: 0; }
+
+/* desktop header */
+.desktop-header { display: flex; align-items: center; justify-content: space-between; }
+.desktop-header-left { display: flex; align-items: center; height: 100%; }
+.idem-logo { max-height: 36px; margin-left: 4px; }
+
+/* window */
+.z-window { background: #fff; }
+.z-window-content { padding: 0; }
+
+/* tabbox */
+.z-tabbox { display: flex; flex-direction: column; height: 100%; }
+.z-tabs { flex: 0 0 auto; border-bottom: 1px solid #cfcfcf; background: #f4f4f4; }
+.z-tabs-content { list-style: none; margin: 0; padding: 0 0 0 2px; display: flex; gap: 2px; }
+.z-tab { border: 1px solid #cfcfcf; border-bottom: 0; background: #e9e9e9; margin-top: 3px; }
+.z-tab-content { display: flex; align-items: center; gap: 4px; padding: 4px 12px; }
+.z-tab-selected { background: #fff; margin-bottom: -1px; }
+.z-tab-selected .z-tab-text { font-weight: 600; }
+.idem-tab-img { width: 14px; height: 14px; }
+.z-tabpanels { flex: 1 1 auto; min-height: 0; }
+.z-tabpanel { height: 100%; }
+
+/* AD window */
+.adwindow-layout { border: 0; }
+.adwindow-layout > .z-north { border-width: 0 0 1px 0; background: #f8f8f8; }
+.adwindow-layout > .z-center { border: 0; }
+.adwindow-layout > .z-south { border-width: 1px 0 0 0; }
+.adwindow-breadcrumb { padding: 4px 8px; font-weight: 600; }
+.adwindow-status { display: flex; justify-content: space-between; padding: 2px 8px; }
+.adtab-content { padding: 6px 8px; display: flex; flex-direction: column; gap: 8px; }
+.idem-description { color: #555; }
+.idem-split { display: flex; flex-direction: column; height: 100%; }
+.idem-split > .adtab-content { flex: 1 1 auto; overflow: auto; }
+.idem-split-horizontal { flex-direction: row; }
+.idem-split-horizontal > .adwindow-detailpane { width: 40%; border-left: 1px solid #cfcfcf; border-top: 0; }
+.adwindow-detailpane { flex: 0 0 auto; border-top: 1px solid #cfcfcf; }
+.adwindow-detailpane .z-tabpanel { padding: 6px 8px; }
+
+/* toolbar */
+.z-toolbar { padding: 2px 4px; }
+.z-toolbar-content { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.z-toolbarbutton { display: inline-flex; align-items: center; border: 1px solid transparent; border-radius: 3px; padding: 2px; }
+.z-toolbarbutton:hover { border-color: #cfcfcf; background: #fff; }
+.z-toolbarbutton img { width: 24px; height: 24px; display: block; }
+.toolbarbutton-with-text .z-toolbarbutton-content { padding: 3px 8px; white-space: nowrap; }
+.idem-toolbar-sep { width: 1px; height: 22px; margin: 0 6px; background: #cfcfcf; }
+
+/* grid / listbox */
+.z-grid, .z-listbox { border: 1px solid #cfcfcf; background: #fff; overflow: hidden; }
+.z-grid table, .z-listbox table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.z-grid-header { background: #f4f4f4; border-bottom: 1px solid #cfcfcf; }
+.z-column { text-align: left; font-weight: 600; border-right: 1px solid #dfdfdf; padding: 0; }
+.z-column-content, .z-listcell-content { padding: 4px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adtab-grid .z-cell { padding: 4px 6px; border-bottom: 1px solid #eee; border-right: 1px solid #f0f0f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adtab-grid .row-indicator { background-repeat: no-repeat; background-position: center; }
+.z-grid-odd { background: #fafafa; }
+.z-grid-emptybody td { padding: 10px; color: #888; text-align: center; }
+.idem-grid-caption { padding: 2px 0 4px; font-weight: 600; }
+.adtab-grid-south { padding: 2px 4px; color: #666; }
+.idem-listbox { max-width: 420px; }
+
+/* form */
+.grid-layout { border: 0; }
+.grid-layout table { table-layout: auto; }
+.grid-layout .z-cell { padding: 3px 4px; vertical-align: middle; }
+.form-label { text-align: right; white-space: nowrap; width: 1%; padding-right: 6px !important; }
+.idem-text { white-space: pre-wrap; color: #555; }
+tr.z-group td { padding: 4px 6px; font-weight: 600; border-bottom: 1px solid #cfcfcf; }
+.z-group-content { display: flex; align-items: center; gap: 6px; }
+.z-group-icon-open::before { content: "\25BE"; }
+
+/* groupbox */
+.z-groupbox { border: 1px solid #cfcfcf; border-radius: 3px; }
+.z-groupbox-header { padding: 4px 8px; background: #f4f4f4; border-bottom: 1px solid #cfcfcf; font-weight: 600; }
+.z-groupbox-content { padding: 4px; }
+
+/* inputs */
+.z-textbox, .z-decimalbox, .z-combobox-input, .z-datebox-input {
+  height: 24px; padding: 2px 5px; border: 1px solid #cfcfcf; border-radius: 3px; background: #fff;
+  font: inherit; color: inherit; width: 100%; min-width: 120px; }
+textarea.z-textbox { height: auto; min-height: 52px; resize: vertical; }
+.z-textbox[readonly] { background: #f6f6f6; }
+.z-combobox, .z-datebox { display: inline-flex; align-items: stretch; width: 100%; }
+.z-combobox-input, .z-datebox-input { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.z-combobox-button, .z-datebox-button { display: inline-flex; align-items: center; justify-content: center; width: 24px;
+  border: 1px solid #cfcfcf; border-left: 0; border-radius: 0 3px 3px 0; background: #f4f4f4; }
+.z-combobox-button img { width: 10px; }
+.z-checkbox { display: inline-flex; align-items: center; gap: 4px; }
+.z-button { font: inherit; border: 1px solid #cfcfcf; border-radius: 3px; }
+
+/* tree */
+.z-tree table { width: 100%; border-collapse: collapse; }
+.z-treerow td { padding: 3px 6px; }
+.z-treerow-selected { background: #d6e8f7; }
+.z-treecell-content { display: flex; align-items: center; gap: 4px; }
+.idem-tree-leaf { padding-left: 20px; }
+.idem-tree-open::before { content: "\25BE"; color: #666; }
+.menu-href { display: inline-flex; align-items: center; gap: 4px; }
+
+/* login */
+.idem-login-page > .z-center { border: 0; background: transparent; }
+.idem-login-page > .z-center > .z-center-body { display: flex; align-items: center; justify-content: center; overflow: auto; }
+.idem-login-content { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.login-box { background: transparent; }
+.login-box-header { text-align: center; }
+.login-box-body { border-collapse: collapse; }
+.login-box-body td { padding: 4px 6px; }
+.login-field .z-textbox { width: 220px; }
+.login-field .z-label { display: block; max-width: 300px; }
+.confirm-panel-right { display: flex; justify-content: flex-end; gap: 6px; }
