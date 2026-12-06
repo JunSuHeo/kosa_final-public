@@ -123,6 +123,52 @@ def test_semantic_blocker_repair_once_and_approval_cannot_bypass(client, repos, 
     assert bundle(client, pid)["project"]["current_version"] == 0
 
 
+def test_repair_policy_check_sees_flagged_issues(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    def broken(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "features":
+            result["features"][0]["requirement_id"] = "missing"
+        return result, usage
+    monkeypatch.setattr(worker, "generate", broken)
+    proposal = job(client, pid, "generate")["proposal"]
+    flagged = proposal["issues"]
+    assert any(i["severity"] == "blocking" for i in flagged)
+    seen = {}
+    def recording(stage, context, job):
+        seen.setdefault(stage, context.get("issues"))
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", recording)
+    result = job(client, pid, "repair", "지적된 연결 오류만 정리해 주세요.", proposal["id"])
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert seen["policy_check"] == flagged
+    assert seen["repair"] == flagged
+
+def test_repair_job_keeps_parts_the_model_dropped(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    def broken(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "features":
+            result["features"][0]["requirement_id"] = "missing"
+        return result, usage
+    monkeypatch.setattr(worker, "generate", broken)
+    base = job(client, pid, "generate")["proposal"]["candidate"]
+    def dropping(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "repair":
+            result = {**result, "requirements": [], "features": [], "screens": []}
+        return result, usage
+    monkeypatch.setattr(worker, "generate", dropping)
+    result = job(client, pid, "repair", "지적된 연결 오류만 정리해 주세요.", bundle(client, pid)["proposal"]["id"])
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    candidate = result["proposal"]["candidate"]
+    for key in ("requirements", "features", "screens"):
+        assert [x["id"] for x in candidate[key]] == [x["id"] for x in base[key]]
+    assert not any(i["target"] == "snapshot" for i in result["proposal"]["issues"])
+
+
 def test_provenance_rejects_assistant_claim_and_removed_policy():
     policy = {"id": "p", "statement": "승인", "status": "confirmed", "origin": "user", "evidence": [{"kind": "message", "id": "1", "quote": "승인"}], "replaces": []}
     assert validate_evidence([copy.deepcopy(policy)], [{"id": 1, "role": "user", "content": "승인"}], None) == []
