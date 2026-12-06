@@ -86,6 +86,32 @@ def test_ready_immutable_and_rls(client,mes):
         assert c.execute("SELECT relrowsecurity FROM pg_class WHERE relname='studio_ui_preparations'").fetchone()['relrowsecurity']
 
 
+def test_new_analysis_does_not_report_old_ui_as_active(client,mes,monkeypatch):
+    source,_,_=mes
+    fixed=ready(mes)
+    snapshot=uuid4()
+    with connect() as c:
+        c.execute("INSERT INTO studio_code_snapshots(id,source_id,commit_sha,analysis_version,status,analysis) VALUES (%s,%s,%s,'new-fixture','ready',%s)",
+                  (snapshot,source,'a'*40,Jsonb({'manifest':[], 'files':{}, 'excluded':{}, 'bytes_read':0})))
+        c.execute('UPDATE studio_sources SET current_snapshot_id=%s WHERE id=%s',(snapshot,source))
+    listed=client.get('/api/sources').json()[0]
+    assert listed['current_snapshot_id']==str(snapshot)
+    assert listed['ui_preparation']['status']=='queued'
+    assert listed['ui_preparation']['verified_screens']==0
+    assert client.post(f'/api/sources/{source}/snapshots/{snapshot}/publication-preview',json={}).status_code==409
+    with connect() as c:
+        current=c.execute('SELECT * FROM studio_sources WHERE id=%s',(source,)).fetchone()
+        queued=native_ui.enqueue(c,current)
+    monkeypatch.setattr(ui_build_worker,'build',lambda *a:pytest.fail('same commit must reuse verified bundle'))
+    ui_build_worker.process(queued)
+    assert client.get('/api/sources').json()[0]['ui_preparation']['status']=='ready'
+    monkeypatch.setattr('app.source_api.planning_context',lambda *a,**kw:{'snapshot_id':str(snapshot)})
+    preview=client.post(f'/api/sources/{source}/snapshots/{snapshot}/publication-preview',json={})
+    assert preview.status_code==200,preview.text
+    assert preview.json()['ui_basis']['snapshot_id']==str(snapshot)
+    assert preview.json()['ui_basis']['bundle_hash']==fixed['bundle_hash']
+
+
 def test_validate_declared_changes_and_preserve_basis(client,mes):
     row=ready(mes)
     before=empty_snapshot('MES');before['native_ui']=native_ui.basis(row)

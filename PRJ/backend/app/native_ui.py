@@ -48,7 +48,8 @@ def summary(c, source, snapshot_id=None):
     if not applies(source):
         return None
     row = latest(c, source["id"], snapshot_id)
-    if row and (row["adapter_version"] != ADAPTER_VERSION or row["validation_version"] != VALIDATION_VERSION):
+    if row and (row["adapter_version"] != ADAPTER_VERSION or row["validation_version"] != VALIDATION_VERSION
+                or (snapshot_id is None and row["status"] == "ready" and row["snapshot_id"] != source.get("current_snapshot_id"))):
         return {"id": row["id"], "status": "queued", "stage": "queued", "error": None, "retryable": False, "total_screens": 0, "verified_screens": 0}
     if row and row["status"] == "ready" and not artifact_exists(row):
         return {"id": row["id"], "status": "failed", "stage": "artifact_unavailable", "error": "고정된 원본 UI 번들이 없습니다. 볼륨을 복원하거나 준비를 재시도해 주세요.", "retryable": True, "total_screens": row["total_screens"], "verified_screens": row["verified_screens"]}
@@ -73,6 +74,8 @@ def require_ready(c, source, snapshot_id, publication=None):
         raise HTTPException(409, "MES 원본 UI 준비가 완료되지 않았습니다. 업무 연결 설정에서 진행 상태를 확인해 주세요.")
     if publication and current and current["id"] != publication.get("ui_preparation_id"):
         raise HTTPException(409, "MES 원본 UI의 새 준비 기준을 확인하고 업무를 다시 게시해 주세요.")
+    if not publication and current["snapshot_id"] != snapshot_id:
+        raise HTTPException(409, "코드 분석 기준이 변경되었습니다. 업무 연결 설정을 새로고침하고 원본 UI 준비를 기다려 주세요.")
     row = (c.execute("SELECT * FROM studio_ui_preparations WHERE id=%s AND source_id=%s AND snapshot_id=%s",
                      (publication["ui_preparation_id"], source["id"], snapshot_id)).fetchone()
            if publication and publication.get("ui_preparation_id") else latest(c, source["id"], snapshot_id))

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, LoaderCircle, Settings2 } from "lucide-react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { SourcePicker, Evidence, scopeSentence } from "./Sources";
 import { Brand } from "./BusinessHome";
 import SourceUiFrame from "./SourceUiFrame";
@@ -82,11 +82,17 @@ export default function SourceSettings({
             setProfile(result.design_profile);
           }
         })
-        .catch(onError);
+        .catch((error) => {
+          if (!active) return;
+          // An analysis can finish between listing sources and loading its preview.
+          if (selected?.ui_preparation && error instanceof ApiError && error.status === 409) {
+            void refresh().catch(onError);
+          } else onError(error);
+        });
     return () => {
       active = false;
     };
-  }, [sourceId, snapshotId, ready, onError]);
+  }, [sourceId, snapshotId, ready, selected?.ui_preparation?.id, refresh, onError]);
   const change = <K extends keyof DesignProfile>(
     key: K,
     value: DesignProfile[K],
