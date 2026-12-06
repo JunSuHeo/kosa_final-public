@@ -1,0 +1,46 @@
+# 연결 오류 정리 작업의 같은 질문 반복 수정
+
+- 날짜: 2026-12-06 (Asia/Seoul)
+- 상태: 두 문제 수정·mock 검증 완료, 서비스 반영. 산출물 보존의 실제 모델 확인은 초안 복구 승인 대기
+- 담당 팀원: JS
+- 참여 AI 에이전트·담당 범위: Claude Code(조사·수정·테스트)
+- 공동 작업의 대표 기록·관련 팀원 기록: 해당 없음
+- 요청·목표: PRD 탭에서 "기획 시작"을 눌러도 같은 질문이 반복되는 문제를 고치고 다시 테스트한다.
+- 완료 조건: repair 작업의 정책 확인 단계가 지적된 오류 목록을 받는다. 회귀 테스트가 수정 전 실패·수정 후 통과한다. 백엔드 전체 테스트가 통과한다.
+- 변경 범위: `PRJ/backend/app/worker.py`, `PRJ/backend/tests/test_planning_pipeline.py`, `PRJ/prompts/business.v3.md`(policy_check·repair 각 한 문장)
+
+## 읽은 근거
+
+- AGENTS.md, PRJ/AGENTS.md, PRJ/rules/backend.md
+- `worker.py`(`_process`), `planning_pipeline.py`(`prepare`, `wait`), `main.py`(`answer`), `prompts/business.v3.md`(policy_check), `frontend/src/Chat.tsx`(`Questions`)
+
+## 판단·진행 요약
+
+- 확인한 사실: 문제 작업은 `kind=repair`, 요청 "지적된 연결 오류만 정리해 주세요.", `pipeline_version=planning.v1`, `status=awaiting_answers`, `stage=policy_check`. 같은 질문("수정할 연결 오류 대상")에 답한 기록(`decisions`)이 2회 쌓이고 3회차 질문이 다시 열려 있었다.
+- 원인: `worker._process`가 repair의 `context["issues"]`(`review(revision, revision)[0]`)를 `pipeline.prepare` 이후에 넣었다. 그래서 `policy_check`는 고칠 오류 목록 없이 실행되어 대상을 묻는 중요 충돌을 만들고, 선택지는 실제 정보를 담지 못해 답변 후에도 같은 충돌이 반복됐다. 중요 질문은 "AI가 가정하고 바로 진행"도 숨겨 화면에서 빠져나올 수 없었다.
+- 선택 1: repair의 issues를 `pipeline.prepare` 앞에서 넣는다. 값은 `review(revision, revision)` 재계산 대신 초안에 저장된 `proposal["issues"]`(화면에 보인 의미 검토 지적 포함)를 쓴다. 재계산은 의미 검토 blocking(예: scenario-2)을 빠뜨렸다.
+- 선택 2: 1만 반영한 실제 재시도에서도 모델이 "오류 목록이 없다"며 같은 질문을 냈다. business.v3 policy_check에 "issues가 주어지면 수정 대상은 그 issues이므로 대상을 묻지 않는다"를 추가했다.
+
+## 검증
+
+- 실행 위치 `PRJ/`, 격리 Compose 프로젝트 `studio-repairfix-test`(mock, `studio_test` DB, 실행 후 down -v).
+- 회귀 테스트 `test_repair_policy_check_sees_flagged_issues`: 수정 전 실패(`policy_check`의 issues가 None), 수정 후 통과.
+- 백엔드 전체: `574 passed, 4 skipped`.
+- 서비스(5178) api/worker 재빌드 2회(사용자 요청). Chrome 확장 도구가 연결되지 않아 API 컨테이너에서 화면과 같은 처리 함수(`main.answer`, `main.cancel`, `main.create_job`)를 호출했다. 실제 모델 호출(live).
+  - 기존 작업 `1ef60a81`: 수정 후에도 같은 질문. 이전 회차 답변이 "대상 미확인" 추정 정책(policy-7)으로 누적되어 오염. 취소.
+  - 새 repair 작업 `247cbec0`: 정책 확인 충돌 0건. 의미 검토가 실제 지적(scenario-2) 선택 질문 1건을 냈고, 답변 1회 뒤 `waiting_review`로 완료. 반복 없음.
+- 별도 발견(이후 수정): 새 초안 `386cc0d6`은 repair 모델 출력이 requirements·features·screens를 빈 목록으로 반환해 산출물이 비었다(blocking 다수). job 단위 repair 결과에는 `artifact_parts` 보존 검사가 없어 그대로 채택된다. 이전 초안 `7ac48bf6`은 superseded 상태가 됐다.
+
+## 인계
+
+- 반영: `PRJ/`에서 기존 서비스와 같은 파일 조합으로 `api worker`만 재빌드한다(`-f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml`, env `.env`·`.env.supabase`).
+- 이미 멈춘 작업도 반영 후 한 번 더 답하면 새 회차 키(`policy_check_3`)로 issues를 받은 정책 확인이 실행된다(이전 회차 체크포인트는 키가 달라 재사용하지 않음). 깨끗하게 확인하려면 취소 후 연결 오류 정리를 다시 시작한다.
+
+## 후속: repair 결과의 산출물 비움
+
+- 사용자 요청으로 함께 수정.
+- 선택: job 단위 repair 결과에서 원래 초안에 있던 PRD 본문·요구사항·기능·흐름·화면·구현이 비면 원래 값으로 유지한다(`worker.restore_dropped`). repair 지침에 "수정하지 않은 항목도 비우지 않고 전체 snapshot을 반환"을 추가했다.
+- 대안: 비면 job 실패 처리. 같은 출력이 반복되면 사용자가 빠져나올 수 없어 보류했다.
+- 검증: 회귀 테스트 `test_repair_job_keeps_parts_the_model_dropped` 수정 전 실패(`[] == ['req-1','req-2','req-3']`), 수정 후 통과. 백엔드 전체 `575 passed, 4 skipped`(mock, 격리 DB). 서비스 api/worker 반영 확인.
+- 미확인: 실제 모델 확인. 현재 pending 초안 `386cc0d6`은 이미 비어 있어 보존 동작을 확인할 수 없다. 원래 초안 `7ac48bf6`을 pending으로 되돌리는 서비스 DB 변경은 권한 확인에서 거부되어 사용자 승인 대기.
+- 범위 밖: revise 작업도 같은 구조지만 산출물 비움이 관찰되지 않아 바꾸지 않았다.

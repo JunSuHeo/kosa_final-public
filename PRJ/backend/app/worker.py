@@ -31,6 +31,16 @@ def artifact_parts(snapshot):
     )
 
 
+def restore_dropped(original, candidate):
+    """A repair returns the whole snapshot; a part the model left empty keeps the original instead of being wiped."""
+    for key, part in (("prd", lambda s: s["prd"]["sections"]), ("requirements", lambda s: s["requirements"]),
+                      ("features", lambda s: s["features"]), ("flow", lambda s: s["flow"]["nodes"]),
+                      ("screens", lambda s: s["screens"]), ("implementation", lambda s: s.get("implementation"))):
+        if part(original) and not part(candidate):
+            candidate[key] = copy.deepcopy(original[key])
+    return candidate
+
+
 def persist(job_id, **values):
     allowed = {"status", "stage", "questions", "partial", "usage", "error"}
     assert values.keys() <= allowed
@@ -148,6 +158,10 @@ def _process(job_id):
             if not persist(job_id, partial=partial):
                 return
         context["repository_ui"] = partial["repository_ui"]
+    if job["kind"] == "repair":
+        # The issues the user saw on the draft (semantic ones included). Policy check must see them, or it asks
+        # which errors to fix on every answer round.
+        context["issues"] = proposal["issues"]
     enhanced = partial.get("pipeline_version") == "planning.v1"
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
@@ -196,14 +210,14 @@ def _process(job_id):
                 )
         return
     if job["kind"] in {"revise", "repair"}:
-        if job["kind"] == "repair":
-            context["issues"] = review(revision, revision)[0]
         if enhanced:
             candidate = pipeline.call(job["kind"], context, job, partial, usage, persist, generate)
             candidate = copy.deepcopy(candidate)
         else:
             candidate, tokens = generate(job["kind"], context, job)
             usage += [tokens]
+        if job["kind"] == "repair":
+            candidate = restore_dropped(revision, candidate)
     else:
         for stage in (STAGES if enhanced else STAGES[STAGES.index(job["stage"]) :]):
             if stage == "validation" or (stage == "implementation" and not basis):
