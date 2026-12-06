@@ -122,3 +122,20 @@
 
 - 커밋: 79e8141(결정 반영·Studio 생성기), b158f79(목차 정정 2), 26f74b4(템플릿 분할 수정), 이 기록 커밋. `feat/downstream-coding-eval`에 force-with-lease push. PR 없음.
 - 남은 작업: B군 추론 강도 결정(JS), SY 합격 테스트 커밋, 본 평가 4과제 문서 생성, SW 실행 스크립트.
+
+## 진행 (3단계, 2026-12-06): JS 결정 반영과 파일럿 B군 재생성
+
+- JS 결정: (1) B군 추론 강도를 A군과 같은 low로 고정, (2) A군 생성 경로에 planning 구간이 없으므로 B군 목차에서 뺀 상태를 확정(사전 등록 정정 2 확정, 정정 3 추가), (3) `make_studio_doc.py`가 같은 저장소 소스가 있으면 등록 대신 재사용(두 번째 과제의 409 방지).
+- 변경: `make_llm_doc.py`(`reasoning.effort=low` 전송, 호출 기록 `reasoning_effort`), `make_studio_doc.py`(`find_source`), 사전 등록 문서, 테스트 2건 추가. 커밋 dfba4ae.
+- 파일럿 B군 재생성(유료 호출 1회, 고정 커밋 20055b5b, A군 상한 10,839자 그대로): 이전 결과는 `llm.v1-default-effort.{md,call.json}`로 보존, 새 결과는 `llm.{md,call.json}`(Git 제외 경로).
+
+| 항목 | B군 v1 (기본 강도) | B군 v2 (low) |
+| --- | --- | --- |
+| 측정 길이(문자) | 6,144 | 5,310 |
+| 입력 / 출력 토큰 | 2,368 / 4,077 (추론 1,278) | 2,368 / 2,806 (추론 343) |
+| 소요 시간 | 24.9초 | 19.8초 |
+| reasoning_effort | 미지정 | low |
+| outline_match | true | true |
+
+- 검증(PRJ/): `pytest -q scripts/tests/test_downstream_eval.py` 12 passed(mock), `git diff --check` 통과, 실제 호출(live) 1회 ok.
+- 남은 작업: SY 합격 테스트 커밋, 본 평가 4과제 문서 생성, SW 실행 스크립트.
