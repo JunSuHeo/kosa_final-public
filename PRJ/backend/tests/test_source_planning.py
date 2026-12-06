@@ -300,3 +300,31 @@ def test_generation_repair_keeps_parts_it_left_empty(client, repos, monkeypatch)
         assert candidate[key] == before[key], key
     assert candidate["implementation"]["tasks"][0]["requirement_ids"] == [before["requirements"][0]["id"]]
     assert approve(client, pid, proposal).status_code == 200
+
+
+def test_generation_repair_that_drops_items_is_not_used(client, repos, monkeypatch):
+    # A repair must not delete planning items: an empty part is restored, but a part with missing IDs discards the repair.
+    a = register(client, "alpha")
+    snap = queue(client, a)
+    process_analysis(snap["id"])
+    pid = start(client, source_body(a, snap))
+    original = worker.generate
+    seen = {}
+
+    def truncating_repair(stage, context, job):
+        result, usage = original(stage, context, job)
+        if stage == "implementation":
+            result["tasks"][0]["requirement_ids"] = ["req-missing"]
+        if stage == "repair":
+            seen["before"] = copy.deepcopy(context["snapshot"])
+            result["implementation"]["tasks"][0]["requirement_ids"] = [result["requirements"][0]["id"]]
+            result["prd"]["sections"] = result["prd"]["sections"][:1]
+            result["screens"] = []
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", truncating_repair)
+    proposal = generate(client, pid)["proposal"]
+    before, candidate = seen["before"], proposal["candidate"]
+    assert len(before["prd"]["sections"]) > 1
+    assert candidate["prd"] == before["prd"] and candidate["screens"] == before["screens"]
+    assert [i for i in proposal["issues"] if i["severity"] == "blocking"]
