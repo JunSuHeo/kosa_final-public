@@ -10,6 +10,7 @@ from .auth import current_user
 from .accounts import router as accounts_router
 from .shared_api import router as shared_router
 from .config import settings
+from .ui_runtime import ui_runtime
 from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
@@ -401,6 +402,7 @@ def get_project(project_id: UUID, owner: User):
             "messages": messages,
             "revisions": revisions,
             "screen_previews": settings().local_screen_previews.get(str(project_id), {}) if p["code_snapshot_id"] else {},
+            "ui_runtime": ui_runtime(p["code_snapshot_id"]),
             "changed_block_ids": changed_block_ids,
             "question_feedback": feedback,
         }
