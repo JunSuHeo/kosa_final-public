@@ -1,0 +1,107 @@
+"""Mock-only tests for downstream_eval/make_llm_doc.py. 네트워크·DB 없음."""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+import make_llm_doc as m  # noqa: E402
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "A.java").write_text("class A {}\n")
+    (root / "img.bin").write_bytes(b"\x00\x01\x02")
+    run = lambda *a: subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True)
+    run("init", "-q")
+    run("add", ".")
+    run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    sha = run("rev-parse", "HEAD").stdout.decode().strip()
+    return root, sha
+
+
+def golden(tmp_path, sha):
+    path = tmp_path / "golden.json"
+    path.write_text(
+        '{"repos":[{"id":"jpetstore","commit":"%s"}],"cases":[{"id":"t-1","repo":"jpetstore","request":"요청 문장"}]}' % sha,
+        encoding="utf-8",
+    )
+    return str(path)
+
+
+def args(tmp_path, repo_root, sha, **kw):
+    base = dict(task_id="t-1", repo=str(repo_root), out=str(tmp_path / "out" / "t-1.llm.md"), model="m",
+                max_chars=100, golden=golden(tmp_path, sha), dry_run=False, confirm_live=False)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def fake_post(content, finish="stop"):
+    calls = []
+
+    def post(body, key, timeout):
+        calls.append(body)
+        return 200, {"id": "resp-1", "usage": {"prompt_tokens": 5, "completion_tokens": 7, "cost": 0.01},
+                     "choices": [{"message": {"content": content}, "finish_reason": finish}]}
+
+    post.calls = calls
+    return post
+
+
+def test_dry_run_prints_prompt_without_calling(tmp_path, repo, capsys):
+    root, sha = repo
+    post = fake_post("x")
+    assert m.run(args(tmp_path, root, sha, dry_run=True), post=post, env={}) == 0
+    out = capsys.readouterr().out
+    assert "요청 문장" in out and "A.java" in out and "img.bin" not in out and "100자 이하" in out
+    assert not post.calls and not (tmp_path / "out").exists()
+
+
+def test_refuses_without_confirm_live_or_key(tmp_path, repo):
+    root, sha = repo
+    post = fake_post("x")
+    with pytest.raises(m.Refused):
+        m.run(args(tmp_path, root, sha), post=post, env={"OPENROUTER_API_KEY": "k"})
+    with pytest.raises(m.Refused):
+        m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={})
+    assert not post.calls
+
+
+def test_wrong_head_refused(tmp_path, repo):
+    root, _ = repo
+    with pytest.raises(m.Refused):
+        m.run(args(tmp_path, root, "0" * 40, dry_run=True), env={})
+
+
+def test_success_saves_doc_and_record(tmp_path, repo):
+    root, sha = repo
+    post = fake_post("# 문서")
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENROUTER_API_KEY": "k"}) == 0
+    assert (tmp_path / "out" / "t-1.llm.md").read_text(encoding="utf-8") == "# 문서"
+    record = __import__("json").loads((tmp_path / "out" / "t-1.llm.call.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["response_id"], record["usage"]["completion_tokens"], record["model"]) == ("ok", "resp-1", 7, "m")
+    assert len(post.calls) == 1
+    with pytest.raises(m.Refused):  # 재호출 거부
+        m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENROUTER_API_KEY": "k"})
+
+
+def test_over_limit_is_failure_not_truncated(tmp_path, repo):
+    root, sha = repo
+    post = fake_post("가" * 101)
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENROUTER_API_KEY": "k"}) == 1
+    out = tmp_path / "out"
+    assert not (out / "t-1.llm.md").exists()
+    assert len((out / "t-1.llm.rejected.md").read_text(encoding="utf-8")) == 101
+    record = __import__("json").loads((out / "t-1.llm.call.json").read_text(encoding="utf-8"))
+    assert record["status"] == "failed" and record["error"].startswith("over_limit") and record["length"] == 101
+
+
+def test_incomplete_response_is_failure(tmp_path, repo):
+    root, sha = repo
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=fake_post("짧음", "length"),
+                 env={"OPENROUTER_API_KEY": "k"}) == 1
+    assert not (tmp_path / "out" / "t-1.llm.md").exists()
