@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [화면 시안을 원본 저장소 UI로 렌더링](2026-12-06-source-ui-runtime/README.md)
 - [하위 코딩 평가 사전 등록과 단독 LLM 문서 생성기](2026-12-06-downstream-coding-eval/README.md)
 - [연결 오류 정리 작업의 같은 질문 반복 수정](2026-12-06-repair-question-loop/README.md)
 - [자동 보정이 비운 산출물을 원래 값으로 유지](2026-12-06-repair-keeps-parts/README.md)
