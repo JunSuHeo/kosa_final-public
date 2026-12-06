@@ -206,6 +206,7 @@ FastAPI의 `mount`는 앱별로 판단한다.
 - 지표 테스트는 DB 없이 `PRJ/backend`에서 `uv run pytest ../scripts/tests -q`.
 - `scripts/downstream_eval/make_llm_doc.py`: 하위 코딩 평가의 단독 LLM 문서(B군)를 `llm_doc_template.md`로 만들어 OpenAI(`compare_baseline.post_openai`)를 한 번 호출한다. 과제 id·고정 커밋 저장소·같은 과제의 A군 문서(`--studio-doc`)·출력 경로를 받는다. 길이 상한은 A군 문서 길이(코드 근거 인용 줄 제외)이고 고정 헤딩이 A군과 다르면 호출하지 않는다. `--dry-run`은 프롬프트만 출력하며 `--confirm-live`와 `OPENAI_API_KEY`가 없으면 호출하지 않는다. 길이 상한을 넘으면 잘라내지 않고 실패로 기록한다.
 - `scripts/downstream_eval/make_studio_doc.py`: A군 문서를 격리 Studio API(`AUTH_MODE=mock`, `AI_MODE=live`)로 만든다. 소스 등록·분석·preview·프로젝트 생성·질문 자동 처리(일반 질문은 빈 답, 중요 질문은 첫 선택지)·승인·Markdown export 순서이며 `--confirm-live`가 없으면 health만 확인한다. 설계·판정은 [사전 등록](../docs/downstream-coding-eval-preregistration.md), 테스트는 `scripts/tests/test_downstream_eval.py`(mock).
+- `scripts/downstream_eval/run_agent.py`: 코딩 에이전트 실행·채점 하네스. `prepare`(고정 커밋 캐시, Docker 볼륨 `dse-m2-runner`에 Maven 의존성, `--network none`·`mvn -o`로 원본 기존 테스트 결과 `.research/downstream-eval/baseline-tests.json`), `run --task --arm --repeat --doc --out-root`(무작위 이름의 새 체크아웃, 격리 `CODEX_HOME`의 `codex exec` `gpt-6.2-sol`·medium·workspace-write 30분, 바뀐 파일·범위 밖 수정, 빌드·회귀, `acceptance/<task>/files` 복사 뒤 합격 테스트, 실행 기록 JSON. 기록이 있으면 건너뛰고 하네스 결함 재실행은 `--rerun-harness-fault` 1회, `--agent noop`은 채점 경로만 확인), `summarize`(군별 통과 합·판정 문구, 기록 없는 실행은 실패). 이미지 `maven:3.9-eclipse-temurin-21`(mybatis-parent enforcer가 JDK 21 이상 요구), 오프라인 실행에서 `rewrite:run`은 끈다. 테스트는 `scripts/tests/test_downstream_runner.py`(Docker·Codex 없음).
 
 ## 정책 기반 생성
 
