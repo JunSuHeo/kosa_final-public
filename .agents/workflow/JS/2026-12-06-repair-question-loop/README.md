@@ -1,7 +1,7 @@
 # 연결 오류 정리 작업의 같은 질문 반복 수정
 
 - 날짜: 2026-12-06 (Asia/Seoul)
-- 상태: 두 문제 수정·mock 검증 완료, 서비스 반영. 산출물 보존의 실제 모델 확인은 초안 복구 승인 대기
+- 상태: 완료(PR #63 병합). 남은 blocking 2건은 별도 문제로 인계
 - 담당 팀원: JS
 - 참여 AI 에이전트·담당 범위: Claude Code(조사·수정·테스트)
 - 공동 작업의 대표 기록·관련 팀원 기록: 해당 없음
@@ -42,5 +42,12 @@
 - 선택: job 단위 repair 결과에서 원래 초안에 있던 PRD 본문·요구사항·기능·흐름·화면·구현이 비면 원래 값으로 유지한다(`worker.restore_dropped`). repair 지침에 "수정하지 않은 항목도 비우지 않고 전체 snapshot을 반환"을 추가했다.
 - 대안: 비면 job 실패 처리. 같은 출력이 반복되면 사용자가 빠져나올 수 없어 보류했다.
 - 검증: 회귀 테스트 `test_repair_job_keeps_parts_the_model_dropped` 수정 전 실패(`[] == ['req-1','req-2','req-3']`), 수정 후 통과. 백엔드 전체 `575 passed, 4 skipped`(mock, 격리 DB). 서비스 api/worker 반영 확인.
-- 미확인: 실제 모델 확인. 현재 pending 초안 `386cc0d6`은 이미 비어 있어 보존 동작을 확인할 수 없다. 원래 초안 `7ac48bf6`을 pending으로 되돌리는 서비스 DB 변경은 권한 확인에서 거부되어 사용자 승인 대기.
 - 범위 밖: revise 작업도 같은 구조지만 산출물 비움이 관찰되지 않아 바꾸지 않았다.
+
+## 후속: 초안 복구와 실제 모델 재확인 (병합 후)
+
+- 사용자 승인으로 서비스 DB에서 초안 상태만 맞바꿨다: `7ac48bf6` pending, `386cc0d6` superseded.
+- 새 repair 작업 `6b9641d6`(실제 모델): 질문 0회로 `waiting_review` 완료. 모델 repair 출력과 새 초안 `0bf321e6`의 요구사항 3·기능 6·화면 2·PRD 본문 4·흐름 노드 10이 원래 초안과 같다. 산출물 비움 없음. 이번 출력은 비지 않아 `restore_dropped`는 동작하지 않았다(지침 문장 효과로 추정, 1회 관찰).
+- 남은 문제(미수정): 새 초안에도 blocking 2건이 남았다.
+  - `policy-4`: 정책 추출 결과에서 superseded인 policy-4가 `replaces=["policy-5"]`, confirmed인 policy-5가 `replaces=["policy-4"]`로 서로를 대체한다(`planning.py` 대체 검사). repair는 planning_policies를 바꾸지 않으므로 연결 오류 정리로는 고칠 수 없다.
+  - `scenario-2`: 비홈 화면 검수 사례가 실행 불가인데 시작 화면 연결이 남아 있다. repair·보정 후에도 해소되지 않았다.
