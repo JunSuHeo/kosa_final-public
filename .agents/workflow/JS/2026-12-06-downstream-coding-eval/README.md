@@ -1,7 +1,7 @@
 # 하위 코딩 평가 사전 등록과 단독 LLM 문서 생성기
 
 - 날짜: 2026-12-06 (Asia/Seoul)
-- 상태: 완료 (사전 등록과 도구까지. 문서 생성·실행은 다음 단계)
+- 상태: 진행 중 (2단계: JS 결정 반영, 파일럿 petstore-06 문서 생성)
 - 담당 팀원: JS
 - 참여 AI 에이전트·담당 범위: Claude Code(서브에이전트) — 문서·스크립트·테스트 작성
 - 공동 작업의 대표 기록·관련 팀원 기록: [최종 발표 준비 계획](../2026-12-06-final-presentation-plan/README.md)(`feat/llm-doc-comparison-and-final-plan` 브랜치)이 대표 기록이다. SW 실행 스크립트와 SY 합격 테스트 기록은 만들어지면 연결한다.
@@ -61,3 +61,17 @@
   - SY 합격 테스트 커밋 전에는 생성 문서를 공유하지 않는다.
   - SW 실행 스크립트(Codex 실행, Docker Maven 테스트)는 별도 작업이다.
 - 다른 에이전트 기록·정제한 로그 링크: 해당 없음
+
+## 2단계: JS 결정 반영과 파일럿 문서 생성 (2026-12-06)
+
+- 목표: JS 결정 3가지를 사전 등록·스크립트에 반영하고, 파일럿 petstore-06의 A군(Studio)·B군(단독 LLM) 문서를 실제 호출로 만든다.
+- 완료 조건: mock 테스트 통과, 사전 등록 갱신 커밋이 문서 생성보다 먼저, A·B 문서와 호출 기록이 `PRJ/.research/downstream-eval/pilot/petstore-06/`(Git 제외)에 있음, 격리 스택 정리. 비용 상한 US$30.
+- 브랜치: `feat/downstream-coding-eval`을 `feat/llm-doc-comparison-and-final-plan`(PR #60) 위로 rebase. `post_openai`를 쓰기 위해서다.
+
+### 반영한 결정
+
+1. 범위·길이: B군은 A군 export 전체와 같은 고정 헤딩(`make_llm_doc.py` `OUTLINE`)을 쓴다. 상한은 과제별 A군 문서 길이(코드 근거 인용 줄 제외, `measured_length`). 고정 12,000자 상한은 없앴다. A군 헤딩이 `OUTLINE`과 다르면 호출하지 않는다.
+2. 호출 경로: B군은 `compare_baseline.post_openai`로 OpenAI 직접 호출, 모델 `gpt-6-luna`, 키 `OPENAI_API_KEY`. OpenRouter 경로를 없앴다.
+3. "혼재" 판정 유지(확정 표시).
+- A군 생성 절차를 `make_studio_doc.py`로 고정했다. 질문 규칙: 일반 질문은 빈 답(화면 "AI가 가정하고 바로 진행"과 같음), 중요 정책 질문은 각 질문의 첫 선택지(화면이 건너뛰기를 막음), 3회 초과 시 실패. 승인은 `acknowledge_warnings=true`. 승인 직전에 worker를 멈춰 승인 후 API 명세 job이 돌지 않게 한다(API 명세는 이 평가에서 붙이지 않음).
+- 결정하지 않은 것: B군 추론 강도는 지정하지 않았다(모델 기본값). Studio는 단계마다 `reasoning.effort=low`다. JS 확인 필요.

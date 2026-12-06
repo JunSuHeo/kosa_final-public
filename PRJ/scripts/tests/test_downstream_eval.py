@@ -33,9 +33,23 @@ def golden(tmp_path, sha):
     return str(path)
 
 
+QUOTE = "\n    String quoted = code();\n    return quoted;\n"
+STUDIO = "기획 확정본 v1\n\n# 제품 제목\n" + "\n".join(m.OUTLINE) + "\n\n### E-1\nA.java:1–2 · SHA-256 x\n" + QUOTE
+
+
+def studio_doc(tmp_path, text=STUDIO, name="studio.md"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def doc(extra=""):
+    return "# B 제목\n" + "\n".join(m.OUTLINE) + "\n" + extra
+
+
 def args(tmp_path, repo_root, sha, **kw):
     base = dict(task_id="t-1", repo=str(repo_root), out=str(tmp_path / "out" / "t-1.llm.md"), model="m",
-                max_chars=100, golden=golden(tmp_path, sha), dry_run=False, confirm_live=False)
+                studio_doc=studio_doc(tmp_path), golden=golden(tmp_path, sha), dry_run=False, confirm_live=False)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -57,7 +71,9 @@ def test_dry_run_prints_prompt_without_calling(tmp_path, repo, capsys):
     post = fake_post("x")
     assert m.run(args(tmp_path, root, sha, dry_run=True), post=post, env={}) == 0
     out = capsys.readouterr().out
-    assert "요청 문장" in out and "A.java" in out and "img.bin" not in out and "100자 이하" in out
+    cap = len(STUDIO) - len(QUOTE) + 1  # 인용 줄 두 개와 그 줄바꿈만 빠진다
+    assert m.measured_length(STUDIO) == cap
+    assert "요청 문장" in out and "A.java" in out and "img.bin" not in out and f"{cap}자 이하" in out
     assert not post.calls and not (tmp_path / "out").exists()
 
 
@@ -65,7 +81,7 @@ def test_refuses_without_confirm_live_or_key(tmp_path, repo):
     root, sha = repo
     post = fake_post("x")
     with pytest.raises(m.Refused):
-        m.run(args(tmp_path, root, sha), post=post, env={"OPENROUTER_API_KEY": "k"})
+        m.run(args(tmp_path, root, sha), post=post, env={"OPENAI_API_KEY": "k"})
     with pytest.raises(m.Refused):
         m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={})
     assert not post.calls
@@ -79,29 +95,66 @@ def test_wrong_head_refused(tmp_path, repo):
 
 def test_success_saves_doc_and_record(tmp_path, repo):
     root, sha = repo
-    post = fake_post("# 문서")
-    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENROUTER_API_KEY": "k"}) == 0
-    assert (tmp_path / "out" / "t-1.llm.md").read_text(encoding="utf-8") == "# 문서"
+    post = fake_post(doc())
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENAI_API_KEY": "k"}) == 0
+    assert (tmp_path / "out" / "t-1.llm.md").read_text(encoding="utf-8") == doc()
     record = __import__("json").loads((tmp_path / "out" / "t-1.llm.call.json").read_text(encoding="utf-8"))
     assert (record["status"], record["response_id"], record["usage"]["completion_tokens"], record["model"]) == ("ok", "resp-1", 7, "m")
-    assert len(post.calls) == 1
+    assert record["outline_match"] is True and record["max_chars"] == m.measured_length(STUDIO)
+    assert len(post.calls) == 1 and "usage" not in post.calls[0]
     with pytest.raises(m.Refused):  # 재호출 거부
-        m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENROUTER_API_KEY": "k"})
+        m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENAI_API_KEY": "k"})
 
 
 def test_over_limit_is_failure_not_truncated(tmp_path, repo):
     root, sha = repo
-    post = fake_post("가" * 101)
-    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENROUTER_API_KEY": "k"}) == 1
+    cap = m.measured_length(STUDIO)
+    text = doc("가" * (cap - len(doc()) + 1))
+    post = fake_post(text)
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=post, env={"OPENAI_API_KEY": "k"}) == 1
     out = tmp_path / "out"
     assert not (out / "t-1.llm.md").exists()
-    assert len((out / "t-1.llm.rejected.md").read_text(encoding="utf-8")) == 101
+    assert (out / "t-1.llm.rejected.md").read_text(encoding="utf-8") == text
     record = __import__("json").loads((out / "t-1.llm.call.json").read_text(encoding="utf-8"))
-    assert record["status"] == "failed" and record["error"].startswith("over_limit") and record["length"] == 101
+    assert record["status"] == "failed" and record["error"].startswith("over_limit") and record["length"] == cap + 1
+
+
+def test_at_limit_is_accepted(tmp_path, repo):
+    root, sha = repo
+    text = doc("가" * (m.measured_length(STUDIO) - len(doc())))
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=fake_post(text), env={"OPENAI_API_KEY": "k"}) == 0
+
+
+def test_studio_outline_mismatch_refused(tmp_path, repo):
+    root, sha = repo
+    post = fake_post(doc())
+    broken = STUDIO.replace("\n# 업무 정책\n", "\n")
+    with pytest.raises(m.Refused):
+        m.run(args(tmp_path, root, sha, confirm_live=True, studio_doc=studio_doc(tmp_path, broken, "broken.md")), post=post,
+              env={"OPENAI_API_KEY": "k"})
+    assert not post.calls
+
+
+def test_outline_mismatch_in_output_is_recorded(tmp_path, repo):
+    root, sha = repo
+    text = doc().replace("## 미결정\n", "")
+    assert m.run(args(tmp_path, root, sha, confirm_live=True), post=fake_post(text), env={"OPENAI_API_KEY": "k"}) == 0
+    record = __import__("json").loads((tmp_path / "out" / "t-1.llm.call.json").read_text(encoding="utf-8"))
+    assert record["outline_match"] is False
 
 
 def test_incomplete_response_is_failure(tmp_path, repo):
     root, sha = repo
     assert m.run(args(tmp_path, root, sha, confirm_live=True), post=fake_post("짧음", "length"),
-                 env={"OPENROUTER_API_KEY": "k"}) == 1
+                 env={"OPENAI_API_KEY": "k"}) == 1
     assert not (tmp_path / "out" / "t-1.llm.md").exists()
+
+
+def test_studio_question_rule():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    import make_studio_doc as s
+
+    questions = [{"key": "a", "title": "A", "options": ["첫째", "둘째"]}, {"key": "b", "title": "B", "options": ["x"]}]
+    assert s.answers_for({"questions": questions, "partial": {}}) == ({"a": "", "b": ""}, None)
+    assert s.answers_for({"questions": questions, "partial": {"critical_questions": True, "question_round": "r1"}}) == (
+        {"a": "첫째", "b": "x"}, "r1")
