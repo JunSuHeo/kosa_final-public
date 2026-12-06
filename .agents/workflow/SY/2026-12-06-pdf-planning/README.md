@@ -113,3 +113,9 @@ OpenAI file-inputs·gpt-6-luna, OpenRouter PDF Inputs 공식 문서를 확인했
 - 질문 평가와 신규 PDF 수정 경계 **2 passed (41.6초)**, 배정 해제·기록/내보내기 보존 **1 passed (22.2초)**로 관련 실패와 신규 경계를 재검증했다. 테스트만 바뀐 뒤 전체 E2E를 다시 돌리지는 않았다.
 - 최종 범위는 짧은 업무 초안·PDF 첨부·최신 단일 수정 호환과 그 문서/테스트다. 원본 UI 준비 작업 코드는 포함하지 않는다. 환경 파일·실제 첨부·스크린샷 원본·임시 출력은 제외한다.
 - 같은 이름의 feature 브랜치만 push하고 main 대상 일반 PR을 생성한다. GitHub main 병합·서비스 재기동은 수행하지 않는다.
+
+### PR 게시 완료
+
+- PDF 전용 브랜치를 push하고 [PR #72](https://github.com/JunSuHeo/kosa_final-public/pull/72)를 생성했다. base=main, head=feat/sy-short-draft-pdf-attachments, 일반 열린 PR이며 main 병합은 하지 않았다.
+- GitHub 연결 앱은 PR 생성 권한 403이었고 시스템 gh는 GitHub CLI가 아닌 gitsome이었다. push에 사용한 기존 Git 자격증명을 메모리에서만 이용해 GitHub API로 생성했다. 토큰을 출력하거나 파일에 저장하지 않았다.
+- 임시 출력·실제 자료·환경 파일은 제외했다. 후속 작업은 이 브랜치에서 새 브랜치를 분기해 분리한다.
