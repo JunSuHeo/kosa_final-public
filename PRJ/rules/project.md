@@ -44,7 +44,7 @@ kosa_final-public/
 
 | 사용 예시 | UI 진입점 | 서버 처리·조건 |
 | --- | --- | --- |
-| 홈에서 “작은 팀의 일정 관리 서비스” 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`: 프로젝트·revision 0·discuss job(`start_mode=conversation`, 대화만 저장)을 같은 트랜잭션으로 생성. generate job은 `start_mode`가 conversation이 아닐 때만 만든다 |
+| 홈에서 “작은 팀의 일정 관리 서비스” 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`: 프로젝트·revision 0·discuss job(`start_mode=conversation`, 대화만 저장)을 같은 트랜잭션으로 생성. 새 discuss는 `business.v4`로 짧은 업무 초안을 반환하고 상세 생성은 ‘상세 기획 만들기’로 요청한다. generate job은 `start_mode`가 conversation이 아닐 때만 자동 생성한다 |
 | 질문에 답하거나 AI 가정으로 진행 | `Chat.tsx`, `App.tsx:submitAnswers` | `main.py:answer`: 전체 질문 key·기준 버전 검증, `worker.py`: 단계별 생성 |
 | PRD·기능명세·흐름·화면 확인 | `Documents.tsx`, `Wireframes.tsx` | `schema.py`로 구조·연결을 검증한 JSON 표시 |
 | 첫 AI 초안에서 추가 질문 평가 | `QuestionFeedback.tsx` | 작성자가 제출하면 `question_feedback.py`가 서버 전용 Markdown에 사례 저장 |
@@ -97,3 +97,7 @@ kosa_final-public/
 [원본 UI 런타임](../docs/source-ui-runtime.md)은 업무 저장소의 실제 UI를 별도 빌드 번들로 만들어 화면 시안 목록·상세에서 sandbox iframe으로 표시한다. 번들이 없거나 실패하면 기존 렌더러를 쓴다. 현재 어댑터는 캐터링 하나다.
 
 저장소 UI v2는 고정 분석본의 TSX·공통 컴포넌트·스타일을 분석하고 검증된 표시 설정을 새 시안에 저장한다. 원본 스타일을 우선하며 과거 시안은 수정안으로 반영한다. [지원 범위·호환·검증](../docs/repository-ui-wireframes.md#원본-구성스타일-반영-v2).
+
+## PDF 업무 자료
+
+최초·후속 대화에서 PDF를 첨부하고 분석 결과를 대화·상세 기획에 재사용한다. [PDF 흐름·API·운영 안내](../docs/pdf-planning.md). 첨부 원본·분석은 소유자 전용이고 승인 절차는 동일하다.

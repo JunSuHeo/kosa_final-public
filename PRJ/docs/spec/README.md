@@ -115,8 +115,14 @@ Snapshot의 선택적 design_profile은 검증된 hex 색상 4개, 열거형 글
 Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/content/actions region을 추가한다. table block은 columns와 열 수가 일치하는 rows를 사용한다. 구형 데이터는 기본 배치로 표시한다. 디자인 기준은 AI 결과에서 변경할 수 없으며 서버가 보존한다.
 
 
-### 현업 대화 질문 카드 (2026-11-17)
-새 업무 대화는 `business.v2`를 고정한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.
+### 짧은 업무 초안 우선 (2026-12-06)
+
+새 `discuss`는 `business.v4`와 같은 이름의 프롬프트를 고정한다. 대상·변경 내용이 명확하면 `reply`에 짧은 업무 초안을 작성하고 `questions=[]`를 반환한다. 업무명·화면명만으로 대상이 파악돼도 작성할 수 있으며, 코드에서 현재 구성을 찾지 못했다는 이유로 초안을 막지 않는다. 필요한 화면·업무 규칙·확인사항·추천안을요청 범위 안에서 정리한다. 미정은 누적 brief.open_questions에 보존하고 추천안은 reply에서 미확정으로 표시하며 사용자 확정으로 취급하지 않는다. 미정이라고 답한 내용은 새로운 요구나 모순 없이 재질문하지 않는다. 질문은 대상이나 요청 자체를 파악할 수 없을 때만 최대 2개를 제공한다.
+
+업무 초안은 기존 대화 메시지와 `project.conversation_brief`에 저장한다. 상세 생성이나 proposal·revision을 만들지 않는다. ‘상세 기획 만들기’는 기존 generate 요청이며 추천안을 승인하는 행동이 아니다. 상세 생성의 `business.v3`, 중요한 정책 충돌의 질문 대기·승인 차단은 유지한다. 상세 생성 중 답변한 전체 회차와 질문·message_id는 후속 생성·보정·의미 검토에도 전달한다. API·schema·DB 테이블은 추가하지 않는다.
+
+### 이전 현업 대화 질문 카드 (2026-11-17)
+`business.v2`에 고정된 이전 대화는 기존 지침을 사용한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.
 
 ### 첫 AI 초안의 질문 평가
 
@@ -124,7 +130,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 `POST /api/projects/{project_id}/proposals/{proposal_id}/question-feedback`은 작성자가 선택한 `{result, reasons?, other?}`를 받는다. `result`는 `appropriate` 또는 `inappropriate`다. 부적합이면 질문 카드 유무에 맞는 `reasons`를 하나 이상 고른다. `other` 사유를 선택한 경우 텍스트 입력이 필수다. 첫 정상 응답과 같은 초안에 대한 추가 요청은 `{status: "saved"}`를 반환하며, 파일에는 처음 제출한 사례 한 건을 유지한다. 사용자 입력, 질문 카드, 사유는 서버 전용 Markdown에 보관한다.
 
-`business.v2`의 실제 모델 `discuss`는 같은 작성자·업무·공급자·모델·AI 모드의 최근 사례를 적합성과 부적합성별로 최대 2개씩 참고한다. 사례는 사용자 입력 데이터로 전달하며, 다른 기획 단계에서는 읽지 않는다. 사용할 수 있는 사례가 없으면 기본 판단 지침으로 대화를 진행한다.
+`business.v2`·`business.v4`의 실제 모델 `discuss`는 같은 작성자·업무·공급자·모델·AI 모드의 최근 사례를 적합성과 부적합성별로 최대 2개씩 참고한다. 사례는 사용자 입력 데이터로 전달하며, 다른 기획 단계에서는 읽지 않는다. 사용할 수 있는 사례가 없으면 기본 판단 지침으로 대화를 진행한다.
 
 
 ### 문서를 보며 내용 확인 (2026-11-17)
@@ -210,3 +216,7 @@ Screen.layout의 workspace/master_detail, Block.region의 detail, 선택적 colu
 ### 원본 UI 표시 설정
 
 Screen의 source_screen_id/presentation, Block의 source_element_id/presentation은 선택적 nullable 필드다. presentation은 서버가 고정 분석본에서 검증한 표시값으로 채운다. 화면은 셸·탭·가로/세로 배치·조회조건 열 수와 SourceStyle을, 요소는 text/number/date/select/checkbox/textarea·40~800px 폭·primary/secondary/danger 강조·정적 옵션을 지원한다. 색상은 #RRGGBB, 글꼴은 기존 계열 열거값, 크기는 snapshot.schema.json의 제한을 따른다. 직접 편집은 해당 참조·표시값을 변경하지 못한다(422). 공유 snapshot은 원본 참조를 제거하고 표시 설정을 제공한다. JSON export는 표시값을 포함한다. 기존 JSON·revision은 변환하지 않는다. [추출·우선순위·호환성](../repository-ui-wireframes.md#원본-구성스타일-반영-v2).
+
+## PDF 첨부
+
+업로드·메시지 첨부·페이지 분석·planning.v2 문서 근거·보관 계약은 [PDF 업무 기획](../pdf-planning.md)을 따른다. 기존 API 입력은 attachment_ids=[]로 호환되며 기존 고정 프롬프트와 planning.v1은 유지한다.

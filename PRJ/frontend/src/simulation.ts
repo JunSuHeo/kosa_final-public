@@ -71,12 +71,12 @@ export type Policy = {
   id: string;
   statement: string;
   status: "confirmed" | "unresolved" | "excluded" | "superseded";
-  origin: "user" | "existing_code" | "inference";
-  evidence: { kind: "message" | "code"; id: string; quote: string }[];
+  origin: "user" | "user_document" | "existing_code" | "inference";
+  evidence: { kind: "message" | "code" | "document"; id: string; quote: string }[];
   replaces: string[];
 };
 export type Planning = {
-  version: "planning.v1";
+  version: "planning.v1" | "planning.v2";
   policies: Policy[];
   gaps: string[];
   traces: {

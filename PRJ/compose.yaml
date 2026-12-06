@@ -10,6 +10,7 @@ x-backend: &backend
     AUTH_MODE: ${AUTH_MODE:-mock}
     AI_MODE: ${AI_MODE:-mock}
     QUESTION_FEEDBACK_DIR: /var/lib/hplanit/feedback
+    ATTACHMENTS_DIR: /var/lib/hplanit/attachments
   depends_on:
     db: {condition: service_healthy}
   restart: unless-stopped
@@ -27,7 +28,7 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "app.proxy"]
-    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback"]
+    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback", "studio-attachments:/var/lib/hplanit/attachments"]
     networks:
       default: {}
       studio-proxy:
@@ -41,7 +42,7 @@ services:
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
-    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback:ro"]
+    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback:ro", "studio-attachments:/var/lib/hplanit/attachments:ro"]
   web:
     build: {context: ., dockerfile: infra/frontend.Dockerfile}
     networks: [studio-proxy]
@@ -71,6 +72,7 @@ services:
 volumes:
   studio-data:
   studio-question-feedback:
+  studio-attachments:
 networks:
   default: {}
   studio-proxy: {}

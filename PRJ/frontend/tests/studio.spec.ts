@@ -236,10 +236,10 @@ test("밝은 홈은 긴 업무명과 기획명에서도 가로로 넘치지 않�
 test("질문 카드의 선택지와 직접 입력으로 대화하고 초안은 별도로 만든다", async ({
   page,
 }) => {
-  const id = await begin(page);
+  const id = await begin(page, "업무를 개선하고 싶어요.");
   const card = page.getByLabel("업무 확인 질문", { exact: true });
   await expect(card).toBeVisible();
-  await expect(card).toContainText("이 업무의 확인과 승인은 누가 하나요?");
+  await expect(card).toContainText("어떤 업무를 바꾸고 싶으신가요?");
   await expect(
     card.getByRole("button", { name: "답변 보내기", exact: true }),
   ).toBeDisabled();
@@ -247,23 +247,23 @@ test("질문 카드의 선택지와 직접 입력으로 대화하고 초안은 �
   await expect(card).toBeVisible();
   await card
     .getByRole("button", {
-      name: "담당자가 요청하고 팀장이 승인해요",
+      name: "입력하는 업무",
       exact: true,
     })
     .click();
   await card.getByRole("button", { name: "답변 보내기", exact: true }).click();
-  await expect(card).toContainText("예외가 발생하면 어떻게 처리할까요?");
+  await expect(card).toHaveCount(0);
+  await expect(page.locator(".message.assistant").last()).toContainText("업무 초안");
   let bundle = await readBundle(page, id);
   expect(bundle.proposal).toBeNull();
   expect(
     bundle.messages.filter((m: { role: string }) => m.role === "user").at(-1)
       .content,
-  ).toContain("답변: 담당자가 요청하고 팀장이 승인해요");
-  await card.getByRole("button", { name: "직접 입력", exact: true }).click();
-  await card
-    .getByLabel("질문 직접 답변")
+  ).toContain("답변: 입력하는 업무");
+  await page
+    .getByLabel("업무 대화 입력", { exact: true })
     .fill("반려 사유를 입력하고 발주 담당자가 보완 후 다시 요청해요.");
-  await card.getByRole("button", { name: "답변 보내기", exact: true }).click();
+  await page.getByRole("button", { name: "업무 대화 보내기", exact: true }).click();
   await expect(page.locator(".draft-action")).toBeEnabled();
   bundle = await readBundle(page, id);
   expect(bundle.proposal).toBeNull();
@@ -271,7 +271,7 @@ test("질문 카드의 선택지와 직접 입력으로 대화하고 초안은 �
     "발주 담당자가 보완",
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(card).toBeVisible();
+  await expect(page.locator(".message.assistant").last()).toContainText("업무 초안");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );

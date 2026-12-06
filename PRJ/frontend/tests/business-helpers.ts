@@ -81,15 +81,14 @@ export async function businessSource(request: APIRequestContext) {
   }
   return source;
 }
-export async function begin(page: Page) {
+export async function begin(page: Page, idea = "발주 담당자가 주문을 확인한 뒤 승인하도록 개선하고 싶어요.") {
   const source = await businessSource(page.request);
   await page.goto("/");
   await page.locator(`.business-card[data-source-id="${source.id}"]`).click();
   await page
     .getByLabel("업무 설명", { exact: true })
     .fill(
-      "발주 담당자가 주문을 확인한 뒤 승인하도록 개선하고 싶어요. " +
-        Date.now(),
+      idea + " " + Date.now(),
     );
   await page.getByRole("button", { name: "업무 대화 시작" }).click();
   await expect(page).toHaveURL(/project=/);

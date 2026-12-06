@@ -68,10 +68,10 @@ def wait(job, partial, usage, conflicts):
         c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (job["project_id"], text))
 
 
-def checked(partial, key, messages, source, previous):
+def checked(partial, key, messages, source, previous, documents=None):
     """Check for call: clean policy evidence and keep the removals with the checkpoint."""
     def check(result):
-        removed = validate_evidence(result["policies"], messages, source, previous)
+        removed = validate_evidence(result["policies"], messages, source, previous, documents)
         if removed:
             partial.setdefault("policy_evidence_removed", {})[key] = removed
     return check
@@ -81,6 +81,7 @@ def prepare(job, context, persist, generate):
     partial, usage = job["partial"], job["usage"]
     messages = messages_for(job)
     source = context.get("source_context")
+    documents = context.get("documents", [])
     policies = (context["snapshot"].get("planning") or {}).get("policies", [])
     # Split large messages as well as long histories; preserve original message IDs.
     chunks, current, size = [], [], 0
@@ -96,17 +97,20 @@ def prepare(job, context, persist, generate):
         chunks.append(current)
     for index, chunk in enumerate(chunks):
         key = f"policy_chunk_{index}"
-        result = call("policy_extract", {"policies": policies, "messages": chunk, "source_context": source}, job,
-                      partial, usage, persist, generate, key, checked(partial, key, messages, source, policies))
+        result = call("policy_extract", {"policies": policies, "messages": chunk, "source_context": source, **({"documents": documents} if documents else {})}, job,
+                      partial, usage, persist, generate, key, checked(partial, key, messages, source, policies, documents))
         if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
             raise RuntimeError("이전 업무 정책이 누락되었습니다.")
         policies = result["policies"]
     decisions = partial.get("decisions", [])
     answer_messages = [{"id": x["message_id"], "content": x["content"]} for x in decisions]
+    # history is pinned before these answers. Every later stage needs all rounds and their evidence, not only
+    # job.answers (the last round), or it can ask again for a policy the user already settled.
+    context["decisions"] = decisions
     # Each answer round has a separate checkpoint so restart never repeats completed work.
     key = f"policy_check_{len(decisions)}"
     result = call("policy_check", {**context, "policies": policies, "decisions": decisions}, job, partial, usage,
-                  persist, generate, key, checked(partial, key, messages + answer_messages, source, policies))
+                  persist, generate, key, checked(partial, key, messages + answer_messages, source, policies, documents))
     if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
         raise RuntimeError("이전 업무 정책이 누락되었습니다.")
     ids = {p["id"] for p in result["policies"]}
@@ -131,8 +135,10 @@ def enrich(candidate, context, job, persist, generate, key="experience"):
     partial, usage = job["partial"], job["usage"]
     experience = call("experience", {**context, "candidate": model_candidate(candidate)}, job, partial, usage, persist,
                       generate, key)
-    candidate["planning"] = {"version": "planning.v1", "policies": copy.deepcopy(context["planning_policies"]),
+    candidate["planning"] = {"version": job["partial"].get("pipeline_version", "planning.v1"), "policies": copy.deepcopy(context["planning_policies"]),
                              "gaps": partial["policy_basis"]["gaps"], **experience}
+    if context.get("documents"):
+        candidate["document_sources"] = copy.deepcopy(context["documents"])
     return candidate
 
 

@@ -652,6 +652,233 @@
       "title": "DesignProfile",
       "type": "object"
     },
+    "DocumentAnalysis": {
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "maxLength": 3000,
+          "minLength": 1,
+          "title": "Summary",
+          "type": "string"
+        },
+        "pages": {
+          "items": {
+            "$ref": "#/$defs/DocumentPage"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "title": "Pages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "summary",
+        "pages"
+      ],
+      "title": "DocumentAnalysis",
+      "type": "object"
+    },
+    "DocumentEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "document",
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "quote"
+      ],
+      "title": "DocumentEvidence",
+      "type": "object"
+    },
+    "DocumentPage": {
+      "additionalProperties": false,
+      "properties": {
+        "page": {
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "text": {
+          "maxLength": 6000,
+          "title": "Text",
+          "type": "string"
+        },
+        "requirements": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Requirements",
+          "type": "array"
+        },
+        "visuals": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Visuals",
+          "type": "array"
+        },
+        "uncertainties": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Uncertainties",
+          "type": "array"
+        }
+      },
+      "required": [
+        "page",
+        "text",
+        "requirements",
+        "visuals",
+        "uncertainties"
+      ],
+      "title": "DocumentPage",
+      "type": "object"
+    },
+    "DocumentPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 3000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "confirmed",
+            "unresolved",
+            "excluded",
+            "superseded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "user",
+            "user_document",
+            "existing_code",
+            "inference"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Evidence"
+              },
+              {
+                "$ref": "#/$defs/DocumentEvidence"
+              }
+            ]
+          },
+          "maxItems": 20,
+          "title": "Evidence",
+          "type": "array"
+        },
+        "replaces": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Replaces",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "statement",
+        "status",
+        "origin",
+        "evidence",
+        "replaces"
+      ],
+      "title": "DocumentPolicy",
+      "type": "object"
+    },
+    "DocumentSource": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "filename": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "ai_mode": {
+          "enum": [
+            "live",
+            "mock"
+          ],
+          "title": "Ai Mode",
+          "type": "string"
+        },
+        "prompt_version": {
+          "const": "document.v1",
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "analysis": {
+          "$ref": "#/$defs/DocumentAnalysis"
+        }
+      },
+      "required": [
+        "id",
+        "filename",
+        "sha256",
+        "provider",
+        "model",
+        "ai_mode",
+        "prompt_version",
+        "analysis"
+      ],
+      "title": "DocumentSource",
+      "type": "object"
+    },
     "Edge": {
       "additionalProperties": false,
       "properties": {
@@ -1112,6 +1339,61 @@
         "gaps"
       ],
       "title": "Planning",
+      "type": "object"
+    },
+    "PlanningV2": {
+      "additionalProperties": false,
+      "properties": {
+        "traces": {
+          "items": {
+            "$ref": "#/$defs/Trace"
+          },
+          "maxItems": 300,
+          "title": "Traces",
+          "type": "array"
+        },
+        "scenarios": {
+          "items": {
+            "$ref": "#/$defs/Scenario"
+          },
+          "maxItems": 100,
+          "title": "Scenarios",
+          "type": "array"
+        },
+        "simulation": {
+          "$ref": "#/$defs/Simulation"
+        },
+        "version": {
+          "const": "planning.v2",
+          "title": "Version",
+          "type": "string"
+        },
+        "policies": {
+          "items": {
+            "$ref": "#/$defs/DocumentPolicy"
+          },
+          "maxItems": 300,
+          "title": "Policies",
+          "type": "array"
+        },
+        "gaps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Gaps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "traces",
+        "scenarios",
+        "simulation",
+        "version",
+        "policies",
+        "gaps"
+      ],
+      "title": "PlanningV2",
       "type": "object"
     },
     "Policy": {
@@ -2448,10 +2730,29 @@
           "$ref": "#/$defs/Planning"
         },
         {
+          "$ref": "#/$defs/PlanningV2"
+        },
+        {
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "title": "Planning"
+    },
+    "document_sources": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/DocumentSource"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Document Sources"
     },
     "source_context": {
       "anyOf": [

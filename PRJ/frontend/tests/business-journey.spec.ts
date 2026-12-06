@@ -3,6 +3,36 @@ import { begin, businessSource, confirm, draft, login, readBundle } from "./busi
 
 test.beforeEach(async ({ page }) => { await login(page); });
 
+test("명확한 비고 변경 요청은 질문 없이 업무 초안을 먼저 제공하고 상세 기획은 별도로 만든다", async ({ page }) => {
+  const request = "생산계획 등록 화면의 비고를 목록에서 선택하고 항목을 등록·수정·삭제하고 싶어요.";
+  const id = await begin(page, request);
+  const current = await readBundle(page, id);
+  expect(current.job.kind).toBe("discuss");
+  expect(current.job.prompt_version).toBe("business.v4");
+  expect(current.job.usage.map((item: { stage: string }) => item.stage)).toEqual(["discuss"]);
+  expect(current.proposal).toBeNull();
+  expect(current.project.current_version).toBe(0);
+  expect(current.project.conversation_brief.rules).toEqual([]);
+  await expect(page.getByLabel("업무 확인 질문")).toHaveCount(0);
+  await expect(page.locator(".message.assistant").last()).toContainText(request);
+  await expect(page.locator(".message.assistant").last()).toContainText("추천안(미확정)");
+  await expect(page.locator(".brief-summary")).toContainText("확인사항 · 미정");
+  await expect(page.locator(".draft-action")).toHaveText("상세 기획 만들기");
+  await page.screenshot({ path: test.info().outputPath("short-business-draft.png"), fullPage: true });
+  const message = "비고 선택 필수 여부는 아직 미정이에요.";
+  await page.getByLabel("업무 대화 입력", { exact: true }).fill(message);
+  await page.getByRole("button", { name: "업무 대화 보내기", exact: true }).click();
+  await expect(page.locator(".draft-action")).toBeEnabled();
+  await expect(page.locator(".message.assistant").last()).toContainText(message);
+  const revised = await readBundle(page, id);
+  await page.reload();
+  await expect(page.locator(".message.assistant").last()).toContainText(message);
+  await expect(page.getByLabel("업무 확인 질문")).toHaveCount(0);
+  expect((await readBundle(page, id)).messages).toEqual(revised.messages);
+  await draft(page);
+  expect((await readBundle(page, id)).job.kind).toBe("generate");
+});
+
 test("업무 한 번 선택으로 대화를 열고 첫 설명과 선택 유형을 새로고침 후 복원한다", async ({ page }) => {
   const source = await businessSource(page.request);
   await page.goto("/");
@@ -38,7 +68,7 @@ test("보내지 않은 대화를 보존하고 초안 생성을 막으며 한글 
 });
 
 test("현재 확인 질문을 한 번 표시하고 직접 답변 초안을 보존하며 미정 답변도 보낸다", async ({ page }) => {
-  const id = await begin(page);
+  const id = await begin(page, "업무를 개선하고 싶어요.");
   const bundle = await readBundle(page, id);
   const question = bundle.job.partial.discussion.questions[0];
   const card = page.locator(".dialogue-question").first();
@@ -54,7 +84,7 @@ test("현재 확인 질문을 한 번 표시하고 직접 답변 초안을 보�
 });
 
 test("확인 질문이 두 개면 답변을 하나의 업무 대화로 보낸다", async ({ page }) => {
-  const id = await begin(page);
+  const id = await begin(page, "업무를 개선하고 싶어요.");
   const current = await readBundle(page, id);
   const question = { key: "approval_deadline", title: "승인 기한은 어떻게 정하나요?", options: ["당일", "다음 영업일"] };
   const first = current.job.partial.discussion.questions[0];
@@ -79,7 +109,7 @@ test("확인 질문이 두 개면 답변을 하나의 업무 대화로 보낸다
 });
 
 test("첫 초안의 질문 평가에서 여러 사유를 고르고 저장 실패 후 다시 보낼 수 있다", async ({ page }) => {
-  const id = await begin(page);
+  const id = await begin(page, "업무를 개선하고 싶어요.");
   const survey = page.getByRole("form", { name: "추가 질문의 개수와 내용이 적절했나요?" });
   await expect(survey).toHaveCount(0);
   await draft(page, { keepFeedbackOpen: true });
@@ -297,13 +327,14 @@ test("모바일에서 입력·초안 생성이 화면 안에 있고 수정안은
 
 test("모바일에서 초안 검토와 확인본 재열기가 올바른 화면으로 이어진다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await begin(page);
+  await begin(page, "업무를 개선하고 싶어요.");
   const question = page.getByLabel("업무 확인 질문").first();
-  await question.getByRole("button", { name: "담당자가 요청하고 팀장이 승인해요" }).click();
+  await question.getByRole("button", { name: "입력하는 업무" }).click();
   await question.getByRole("button", { name: "답변 보내기" }).click();
-  await expect(page.getByRole("heading", { name: "예외가 발생하면 어떻게 처리할까요?" })).toBeVisible();
+  await expect(page.getByLabel("업무 확인 질문")).toHaveCount(0);
+  await expect(page.locator(".message.assistant").last()).toContainText("업무 초안");
   await draft(page);
-  await expect(page.locator(".message.user").filter({ hasText: "답변: 담당자가 요청하고 팀장이 승인해요" })).toHaveCount(1);
+  await expect(page.locator(".message.user").filter({ hasText: "답변: 입력하는 업무" })).toHaveCount(1);
   await page.locator(".review-chat-card").click();
   await expect(page.locator(".decision-footer")).toContainText(/확인 사항 [1-9]\d*개/);
   await page.getByRole("button", { name: "내용 보기" }).nth(2).click();

@@ -1,13 +1,14 @@
+import base64
 import copy
 import json
 import time
 from pathlib import Path
 import httpx
 from .config import settings
-from .schema import Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
+from .schema import Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
 from .draft_revision import PROMPT_VERSION as REVISION_PROMPT_VERSION
 
-from .planning_schema import PolicyAnalysis, Experience, SemanticReview
+from .planning_schema import PolicyAnalysis, PolicyAnalysisV2, Experience, SemanticReview
 
 class ModelError(RuntimeError):
     """Sanitized message safe to show in the UI."""
@@ -18,6 +19,8 @@ class ModelError(RuntimeError):
 
 
 PROMPT_VERSION = "studio.v1"
+DISCUSSION_VERSION = "business.v4"
+QUESTION_DISCUSSION_VERSIONS = {"business.v2", DISCUSSION_VERSION, "business.v5"}
 STAGE_MODELS = {
     "policy_extract": PolicyAnalysis,
     "policy_check": PolicyAnalysis,
@@ -60,14 +63,18 @@ def generate(stage: str, context: dict, job: dict):
     version = job.get("prompt_version", PROMPT_VERSION)
     if stage == "revise" and version == REVISION_PROMPT_VERSION:
         result_model = SourceRevisionDraft if source else RevisionDraft
-    if stage == "discuss" and version != "business.v2":
+    if stage == "revise" and version == "revision.v2":
+        result_model = SourceDocumentRevisionDraft if source else DocumentRevisionDraft
+    if stage in {"policy_extract", "policy_check"} and job.get("partial", {}).get("pipeline_version") == "planning.v2":
+        result_model = PolicyAnalysisV2
+    if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
         result_model = DiscussionV1
     if job["ai_mode"] == "mock":
-        result = mock_result(stage, context)
-        if stage == "discuss" and version != "business.v2":
+        result = mock_result(stage, context, version)
+        if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
-    if version not in {"studio.v1", "business.v1", "business.v2", "business.v3", REVISION_PROMPT_VERSION}:
+    if version not in {"studio.v1", "business.v1", "business.v2", "business.v3", "business.v5", "business.v6", DISCUSSION_VERSION, REVISION_PROMPT_VERSION, "revision.v2"}:
         raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
     prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{version}.md"
     prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name
@@ -87,7 +94,7 @@ def generate(stage: str, context: dict, job: dict):
     return structured_completion(stage, context, job, system, result_model, version)
 
 
-def structured_completion(stage, context, job, system, result_model, prompt_version, max_tokens=16000):
+def structured_completion(stage, context, job, system, result_model, prompt_version, max_tokens=16000, file=None):
     s = settings()
     if (job["provider"], job["model"], job["ai_mode"]) != (
         s.llm_provider,
@@ -96,6 +103,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
     ):
         raise ModelError("모델 설정이 바뀌었습니다. 새 실행을 시작해 주세요.")
     payload = json.dumps(context, ensure_ascii=False)
+    file_data = "data:application/pdf;base64," + base64.b64encode(file[1]).decode() if file else None
     schema = strict_schema(result_model)
     headers = {
         "Authorization": "Bearer " + s.api_key,
@@ -111,7 +119,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                     "model": job["model"],
                     "messages": [
                         {"role": "system", "content": system},
-                        {"role": "user", "content": payload},
+                        {"role": "user", "content": ([{"type": "text", "text": payload}, {"type": "file", "file": {"filename": file[0], "file_data": file_data}}] if file else payload)},
                     ],
                     "response_format": {
                         "type": "json_schema",
@@ -121,6 +129,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                             "schema": schema,
                         },
                     },
+                    **({"plugins": [{"id": "file-parser", "pdf": {"engine": "native"}}]} if file else {}),
                     "max_tokens": max_tokens,
                     "reasoning": {"effort": "low"},
                     "provider": {"require_parameters": True},
@@ -133,7 +142,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                 json={
                     "model": job["model"],
                     "instructions": system,
-                    "input": payload,
+                    "input": ([{"role": "user", "content": [{"type": "input_text", "text": payload}, {"type": "input_file", "filename": file[0], "file_data": file_data, "detail": "high"}]}] if file else payload),
                     "store": False,
                     "text": {
                         "format": {
@@ -179,7 +188,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
         raise ModelError("모델 결과가 지정된 응답 형식과 일치하지 않습니다.", usage=usage) from None
 
 
-def mock_result(stage, ctx):
+def mock_result(stage, ctx, prompt_version=None):
     """Explicit local UI fixture. Never used as a fallback for live generation."""
     if stage in {"policy_extract", "policy_check", "experience", "semantic_review"}:
         from .planning_mock import result
@@ -191,8 +200,28 @@ def mock_result(stage, ctx):
     device = "mobile" if "모바일" in answers.get("platform", "") else "desktop"
     source = ctx.get("source_context")
     if stage == "discuss":
+        if ctx.get("documents"):
+            ctx = {**ctx, "request": ctx["request"] + "\n" + "\n".join(f"{doc['filename']} {page['page']}쪽: {page['text']}" for doc in ctx["documents"] for page in doc["analysis"]["pages"])}
         previous = ctx.get("conversation_brief") or {}
         statements = previous.get("user_statements", []) + [ctx["request"]]
+        if prompt_version in {DISCUSSION_VERSION, "business.v5"}:
+            # Synthetic ambiguity fixture; this is not a production intent classifier.
+            unclear = ctx["request"].startswith("업무를 개선하고 싶어요.")
+            open_questions = previous.get("open_questions", []) or ["필수 입력 여부와 기존 기록 처리 방식은 미정입니다."]
+            return {"reply": "변경할 업무를 알려주시면 짧은 초안을 작성할게요." if unclear else
+                            "업무 초안\n변경 내용: " + ctx["request"] +
+                            "\n필요한 화면: 요청한 업무 화면(세부 구성 확인 필요)" +
+                            "\n확인사항: " + " / ".join(open_questions) +
+                            "\n추천안(미확정): 미정 규칙은 초안을 보며 구체화합니다." +
+                            "\n내용을 다듬은 뒤 ‘상세 기획 만들기’를 눌러 주세요.",
+                    "brief": {"current_work": previous.get("current_work") or (source or {}).get("name", "현재 업무"),
+                              "problem": previous.get("problem") or ctx["request"], "desired_change": ctx["request"],
+                              "actors": previous.get("actors", []), "rules": previous.get("rules", []),
+                              "exceptions": previous.get("exceptions", []), "confirmed_facts": previous.get("confirmed_facts", []),
+                              "user_statements": statements[-20:], "open_questions": open_questions},
+                    "suggestions": [],
+                    "questions": [{"key": "business_target", "title": "어떤 업무를 바꾸고 싶으신가요?",
+                                   "options": ["입력하는 업무", "조회하는 업무", "승인하는 업무"]}] if unclear else []}
         return {"reply": "말씀하신 업무 내용을 정리했어요. " + ctx["request"][:250] + "\n아래 질문에 답하거나 자유롭게 대화를 이어가 주세요. 준비되면 ‘기획 초안 만들기’를 눌러 주세요.",
                 "brief": {"current_work": previous.get("current_work") or (source or {}).get("name", "현재 업무"),
                           "problem": previous.get("problem") or ctx["request"], "desired_change": ctx["request"],
@@ -562,6 +591,7 @@ def mock_result(stage, ctx):
         result = copy.deepcopy(ctx["snapshot"])
         result.pop("design_profile", None)
         result.pop("planning", None)
+        result.pop("document_sources", None)
         if stage == "revise":
             request = ctx.get("request", "수정")
             target = ctx.get("target_id")

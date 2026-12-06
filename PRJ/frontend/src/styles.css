@@ -3453,3 +3453,14 @@ a {
 .simulation-feedback { display: grid; gap: 10px; margin-top: 20px; }
 .simulation-feedback textarea { min-height: 80px; width: 100%; }
 @media (max-width: 700px) { .simulation-view { padding: 12px; } .simulation-page { padding: 12px; } .simulation-controls label { width: 100%; } }
+
+/* PDF inputs and retained source cards. */
+.attachment-picker { padding: 8px 12px; }
+.attachment-picker > small { margin-left: 8px; color: var(--muted, #64748b); }
+.attachment-list { display: grid; gap: 8px; margin: 6px 0; }
+.attachment-card { border: 1px solid var(--border, #cbd5e1); border-radius: 8px; padding: 10px; font-size: 12px; min-width: 0; }
+.attachment-card > div:first-child { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.attachment-card strong { overflow-wrap: anywhere; }
+.attachment-card p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.attachment-card summary { cursor: pointer; margin-top: 8px; }
+.attachment-picker [role="alert"], .attachment-card [role="alert"] { color: #b42318; }

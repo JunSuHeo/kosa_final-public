@@ -1,3 +1,5 @@
+import { AttachmentPicker } from "./Attachments";
+import type { Attachment } from "./types";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -330,7 +332,7 @@ export function Intake({
   onHome: () => void;
   accountMenu: ReactNode;
   navigation: ReactNode;
-  onCreate: (text: string, source: Source, intent: PlanningIntent) => Promise<boolean>;
+  onCreate: (text: string, source: Source, intent: PlanningIntent, attachmentIds: string[]) => Promise<boolean>;
   onError: (e: unknown) => void;
   working: boolean;
 }) {
@@ -348,6 +350,8 @@ export function Intake({
     { text: "", intent: initialIntent },
   );
   const { text, intent } = draft;
+  const [files, setFiles, clearFiles, fileSaveFailed] = useTabDraft<Attachment[]>(tabDraftKey(draftOwner, "intake-files", sourceId || "none"), []);
+  const [uploading, setUploading] = useState(false);
   useEffect(() => {
     api<Source[]>("/api/sources")
       .then((data) => setSource(data.find((s) => s.id === sourceId) || null))
@@ -396,8 +400,9 @@ export function Intake({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!working && source && text.trim().length >= 3 && await onCreate(text.trim(), source, intent))
-                clearDraft();
+              if (!working && !uploading && source && (text.trim().length >= 3 || files.length) && await onCreate(text.trim(), source, intent, files.map((file) => file.id))) {
+                clearDraft(); clearFiles();
+              }
             }}
           >
             <label htmlFor="planning-intent">기획 유형 (선택)</label>
@@ -413,13 +418,14 @@ export function Intake({
               placeholder="현재 업무와 바꾸고 싶은 점을 편하게 적어 주세요."
               disabled={working}
             />
+            <AttachmentPicker files={files} onChange={setFiles} onBusy={setUploading} disabled={working} />
             <div className="intake-actions">
-              {saveFailed
+              {saveFailed || fileSaveFailed
                 ? <span role="alert">{DRAFT_SAVE_FAILED}</span>
                 : <span>입력한 내용은 이 탭에서 임시 저장됩니다.</span>}
               <button
                 className="primary"
-                disabled={working || !source || text.trim().length < 3}
+                disabled={working || uploading || !source || (text.trim().length < 3 && !files.length)}
               >
                 {working ? (
                   <LoaderCircle size={16} className="spin" />

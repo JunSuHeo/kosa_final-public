@@ -9,8 +9,8 @@ from psycopg.types.json import Jsonb, set_json_loads
 
 TABLES = ('studio_sources', 'studio_code_snapshots', 'studio_source_publications',
           'studio_projects', 'studio_revisions', 'studio_api_specs', 'studio_jobs', 'studio_proposals',
-          'studio_messages', 'studio_reviews', 'studio_review_agents', 'studio_source_assignments')
-OWNED = ('studio_sources', 'studio_projects')
+          'studio_messages', 'studio_attachments', 'studio_reviews', 'studio_review_agents', 'studio_source_assignments')
+OWNED = ('studio_sources', 'studio_projects', 'studio_attachments')
 
 
 def rows(c, table):

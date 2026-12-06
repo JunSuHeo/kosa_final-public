@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 import json
@@ -15,7 +16,7 @@ from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
 from .review import review
-from . import draft_revision, question_feedback, stage_evidence
+from . import draft_revision, question_feedback, stage_evidence, attachments
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
@@ -32,7 +33,13 @@ User = Annotated[str, Depends(current_user)]
 async def lifespan(app):
     if settings().should_migrate:
         initialize()
-    yield
+    maintenance = asyncio.create_task(attachments.maintenance())
+    try:
+        yield
+    finally:
+        maintenance.cancel()
+        with suppress(asyncio.CancelledError):
+            await maintenance
 
 
 app = FastAPI(title="H-PlanIT API", version="2.1.0", lifespan=lifespan)
@@ -42,6 +49,8 @@ app.include_router(github_router)
 app.include_router(source_router)
 app.include_router(accounts_router)
 app.include_router(shared_router)
+app.include_router(attachments.router)
+app.add_middleware(attachments.UploadLimit)
 
 
 class Input(BaseModel):
@@ -50,7 +59,8 @@ class Input(BaseModel):
 
 class ProjectInput(Input):
     id: UUID = Field(default_factory=uuid4)
-    idea: str = Field(min_length=3, max_length=8000)
+    idea: str = Field(default="", max_length=8000)
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=3)
     title: str = Field(default="", max_length=200)
     source_id: UUID | None = None
     code_snapshot_id: UUID | None = None
@@ -63,6 +73,10 @@ class ProjectInput(Input):
 
     @model_validator(mode="after")
     def check_source_pair(self):
+        if len(set(self.attachment_ids)) != len(self.attachment_ids):
+            raise ValueError("첨부 파일이 중복되었습니다.")
+        if len(self.idea.strip()) < 3 and not self.attachment_ids:
+            raise ValueError("업무 설명을 세 글자 이상 입력하거나 PDF를 첨부해 주세요.")
         if (self.source_id is None) != (self.code_snapshot_id is None):
             raise ValueError("기준 프로젝트와 코드 스냅샷을 함께 지정해 주세요.")
         if not self.source_id and (self.forked_from or self.code_consent):
@@ -82,9 +96,18 @@ class JobInput(Input):
     id: UUID = Field(default_factory=uuid4)
     base_version: int = Field(ge=0)
     kind: Literal["generate", "revise", "discuss", "repair"] = "revise"
-    request: str = Field(min_length=1, max_length=8000)
+    request: str = Field(default="", max_length=8000)
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=3)
     target_id: str | None = None
     base_proposal_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def check_message(self):
+        if len(set(self.attachment_ids)) != len(self.attachment_ids):
+            raise ValueError("첨부 파일이 중복되었습니다.")
+        if not self.request.strip() and not self.attachment_ids:
+            raise ValueError("업무 설명 또는 PDF를 전달해 주세요.")
+        return self
 
 
 class AnswerInput(Input):
@@ -124,6 +147,9 @@ def check_version(p, version):
 
 
 def add_job(c, p, inp):
+    if not inp.request.strip():
+        inp = inp.model_copy(update={"request": "첨부 PDF의 업무를 기획해 주세요."})
+    input_ids = [str(x) for x in inp.attachment_ids]
     old = c.execute("SELECT * FROM studio_jobs WHERE id=%s", (inp.id,)).fetchone()
     if old:
         if (
@@ -135,6 +161,8 @@ def add_job(c, p, inp):
             old["base_proposal_id"],
         ) != (p["id"], inp.base_version, inp.request, inp.kind, inp.target_id, inp.base_proposal_id):
             raise HTTPException(409, "같은 실행 ID가 다른 요청에 사용되었습니다.")
+        if old["partial"].get("input_attachment_ids", []) != input_ids:
+            raise HTTPException(409, "같은 실행 ID가 다른 첨부에 사용되었습니다.")
         return old
     check_version(p, inp.base_version)
     revision_state = draft_revision.state(c, p)
@@ -182,6 +210,9 @@ def add_job(c, p, inp):
         history_size += len(content)
     partial = {"target_id": inp.target_id, "conversation_brief": p["conversation_brief"],
                "history": list(reversed(bounded_history)), "planning_intent": p["planning_intent"]}
+    if input_ids:
+        partial["input_attachment_ids"] = input_ids
+    has_documents = bool(input_ids or attachments.pinned(c, p["id"]))
     if inp.target_id:
         snapshot = pending["candidate"] if pending else c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         ids = {item["id"] for items in [snapshot["prd"]["sections"], snapshot["requirements"], snapshot["features"], snapshot["flow"]["nodes"], snapshot["screens"], [block for screen in snapshot["screens"] for block in screen["blocks"]]] for item in items}
@@ -204,13 +235,14 @@ def add_job(c, p, inp):
             Jsonb(partial),
             p["code_snapshot_id"],
             inp.base_proposal_id,
-            draft_revision.PROMPT_VERSION if after_draft else "business.v3" if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation" else "business.v2" if p["start_mode"] == "conversation" or inp.kind in {"discuss", "repair"} else "studio.v1",
+            ("revision.v2" if has_documents else draft_revision.PROMPT_VERSION) if after_draft else "business.v5" if has_documents and inp.kind == "discuss" else "business.v6" if has_documents else "business.v4" if inp.kind == "discuss" else "business.v3" if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation" else "business.v2" if p["start_mode"] == "conversation" or inp.kind == "repair" else "studio.v1",
         ),
     ).fetchone()
     latest_user_message = next((message["content"] for message in history if message["role"] == "user"), None)
     reuses_message = (
         p["start_mode"] == "conversation"
         and inp.kind in {"generate", "revise"}
+        and not input_ids
         and inp.request == latest_user_message
     )
     if after_draft or not reuses_message:
@@ -218,12 +250,19 @@ def add_job(c, p, inp):
             "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s) RETURNING id",
             (p["id"], inp.request),
         ).fetchone()
+        attachments.bind(c, inp.attachment_ids, p, message["id"])
+    if has_documents:
+        partial["document_ids"] = attachments.pinned(c, p["id"])
+        partial["document_prompt_version"] = "document.v1"
+        partial["document_initial_stage"] = stage
     if after_draft:
         partial["history_cutoff"] = message["id"]
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
-    elif inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation":
+    elif inp.kind in {"generate", "revise", "repair"} and (p["start_mode"] == "conversation" or has_documents):
         cutoff = c.execute("SELECT COALESCE(max(id),0) AS id FROM studio_messages WHERE project_id=%s", (p["id"],)).fetchone()["id"]
-        partial.update({"pipeline_version": "planning.v1", "history_cutoff": cutoff})
+        partial.update({"pipeline_version": "planning.v2" if has_documents else "planning.v1", "history_cutoff": cutoff})
+        job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
+    if has_documents:
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
     return job
 
@@ -273,10 +312,10 @@ def projects(owner: User, source_id: UUID | None = None):
 @app.post("/api/projects", status_code=201)
 def create_project(inp: ProjectInput, owner: User):
     idea, title = (
-        inp.idea.strip(),
-        inp.title.strip() or inp.idea.strip().split("\n")[0][:55],
+        inp.idea.strip() or "첨부 PDF의 업무를 기획해 주세요.",
+        inp.title.strip() or (inp.idea.strip() or "PDF 업무 기획").split("\n")[0][:55],
     )
-    if len(idea) < 3:
+    if len(idea) < 3 and not inp.attachment_ids:
         raise HTTPException(422, "아이디어를 세 글자 이상 입력해 주세요.")
     vector = None
     if inp.source_id:
@@ -314,6 +353,9 @@ def create_project(inp: ProjectInput, owner: User):
                 raise HTTPException(
                     409, "같은 프로젝트 ID가 다른 요청에 사용되었습니다."
                 )
+            first = c.execute("SELECT partial FROM studio_jobs WHERE project_id=%s ORDER BY created_at,id LIMIT 1", (old["id"],)).fetchone()
+            if first["partial"].get("input_attachment_ids", []) != [str(x) for x in inp.attachment_ids]:
+                raise HTTPException(409, "같은 프로젝트 ID가 다른 첨부에 사용되었습니다.")
             return old
         initial = empty_snapshot(title)
         consent, scope = None, None
@@ -351,7 +393,7 @@ def create_project(inp: ProjectInput, owner: User):
             "INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,0,%s,'프로젝트 시작')",
             (p["id"], Jsonb(initial)),
         )
-        add_job(c, p, JobInput(base_version=0, kind="discuss" if inp.start_mode == "conversation" else "generate", request=idea))
+        add_job(c, p, JobInput(base_version=0, kind="discuss" if inp.start_mode == "conversation" else "generate", request=idea, attachment_ids=inp.attachment_ids))
         return p
 
 
@@ -390,6 +432,9 @@ def get_project(project_id: UUID, owner: User):
             "SELECT * FROM studio_messages WHERE project_id=%s ORDER BY id",
             (project_id,),
         ).fetchall()
+        files = c.execute("SELECT * FROM studio_attachments WHERE project_id=%s ORDER BY message_id,id", (project_id,)).fetchall()
+        for message in messages:
+            message["attachments"] = [attachments.public(row) for row in files if row["message_id"] == message["id"]]
         revisions = c.execute(
             "SELECT version,summary,created_at FROM studio_revisions WHERE project_id=%s ORDER BY version DESC",
             (project_id,),
@@ -714,6 +759,7 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
         if not valid_presentation_edit(candidate, basis):
             raise HTTPException(422, "원본 화면 참조와 표시 설정은 시안 재생성으로 변경해 주세요.")
         issues, diff = review(before, candidate)
+        issues += attachments.snapshot_issues(c, project_id, candidate)
         if candidate.get("planning") and not basis.get("planning"):
             raise HTTPException(422, "정책·모의 실행 정의는 초안 생성으로 준비해 주세요.")
         if basis.get("planning"):
@@ -831,6 +877,7 @@ def decide(
                 # Written without the pack (an older API or worker during a rollback): the plan keeps its pack.
                 candidate = {**candidate, "implementation_evidence": before["implementation_evidence"]}
             issues, _ = review(before, candidate)
+            issues += attachments.snapshot_issues(c, project_id, candidate)
             from .planning_pipeline import saved_semantic_issues
             issues += saved_semantic_issues(c, proposal)
             if not proposal.get("job_id"):
@@ -937,8 +984,13 @@ def markdown(s):
                 lines += ["| " + " | ".join(map(cell, row)) + " |" for row in b["rows"]]
     if s.get("planning"):
         lines += ["", "# 업무 정책"]
+        documents = {d["id"]: d["filename"] for d in s.get("document_sources") or []}
         for policy in s["planning"]["policies"]:
             lines += [f"- [{policy['status']}] {policy['id']}: {policy['statement']}"]
+            for evidence in policy["evidence"]:
+                if evidence["kind"] == "document":
+                    file_id, _, page = evidence["id"].rpartition(":")
+                    lines += [f"  - 문서 근거: {documents.get(file_id, file_id)} {page}쪽 — {evidence['quote']}"]
         lines += ["", "# 확인 필요"] + ["- " + gap for gap in s["planning"]["gaps"]]
         lines += ["", "# 검수 시나리오 (모의 검토용)"]
         for case in s["planning"]["scenarios"]:

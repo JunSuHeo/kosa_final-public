@@ -12,6 +12,8 @@ dependencies = [
   "tree-sitter==0.27.0",
   "tree-sitter-java==0.23.5",
   "tree-sitter-typescript==0.23.2",
+  "python-multipart>=0.0.20,<1",
+  "pypdf>=6,<7",
 ]
 
 [dependency-groups]

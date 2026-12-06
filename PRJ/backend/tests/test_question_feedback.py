@@ -27,6 +27,8 @@ def test_first_draft_feedback_records_prompts_cards_and_reasons(client, repos, t
     generate = worker.generate
     def with_description(stage, context, job):
         result, usage = generate(stage, context, job)
+        if stage == "discuss":
+            result["questions"] = [{"key": "target", "title": "변경할 업무는 무엇인가요?", "options": ["입력", "조회"]}]
         for question in result.get("questions", []):
             question["description"] = "업무 처리 순서를 확인하기 위한 설명입니다."
         return result, usage
@@ -130,7 +132,7 @@ def test_first_draft_feedback_includes_each_answered_policy_round_once(client, r
     monkeypatch.setattr(settings(), "question_feedback_dir", tmp_path)
     project_id, _, _, _ = setup_business(client, repos)
     current = first_draft(client, project_id)
-    assert current["question_feedback"]["question_count"] == 1
+    assert current["question_feedback"]["question_count"] == 0
     rounds = [
         [{"key": "first", "title": "승인 주체를 정해 주세요.", "options": ["팀장", "본부장"]}],
         [{"key": "second", "title": "반려 사유가 필요한가요?", "options": ["필수", "선택"]}],
@@ -140,7 +142,7 @@ def test_first_draft_feedback_includes_each_answered_policy_round_once(client, r
             "UPDATE studio_jobs SET questions=%s,partial=partial || %s WHERE id=%s",
             (Jsonb(rounds[-1]), Jsonb({"decisions": [{"questions": questions} for questions in rounds]}), current["job"]["id"]),
         )
-    assert bundle(client, project_id)["question_feedback"]["question_count"] == 3
+    assert bundle(client, project_id)["question_feedback"]["question_count"] == 2
     assert client.post(feedback_url(project_id, current["proposal"]["id"]), json={"result": "appropriate"}).status_code == 200
     document = (tmp_path / FILENAME).read_text(encoding="utf-8")
     assert all(document.count(questions[0]["title"]) == 1 for questions in rounds)
@@ -176,7 +178,8 @@ def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generatio
     discussion = bundle(client, next_project)["job"]["partial"]["discussion"]
     assert len(discussion["questions"]) == 2
     context, system = calls["discuss"]
-    assert "요구사항 충분성 판단 및 추가 질문 생성 가이드" in system
+    assert "짧은 업무 초안을 먼저 작성하는 대화 지침" in system
+    assert "미정 이후에는 확보된 정보로 쓸 수 있는 초안" in system
     assert "generate 관련 단계는" not in system
     assert project_input["idea"] in context["question_feedback_examples"]["appropriate"][0]
 

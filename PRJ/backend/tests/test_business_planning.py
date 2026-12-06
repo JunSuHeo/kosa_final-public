@@ -77,13 +77,14 @@ def test_discussion_explicit_generation_and_draft_targeted_revision(client, repo
     original = worker.generate
     def generate_with_description(stage, context, job):
         result, usage = original(stage, context, job)
-        if stage == "discuss" and result.get("questions") and description:
-            result["questions"][0]["description"] = description
+        if stage == "discuss":
+            result["questions"] = [{"key": "target", "title": "어떤 업무를 바꾸나요?", "description": description,
+                                    "options": ["입력 업무", "조회 업무"]}]
         return result, usage
     monkeypatch.setattr(worker, "generate", generate_with_description)
     pid, _, _, _ = setup_business(client, repos)
     initial = bundle(client, pid)
-    assert initial["job"]["kind"] == "discuss" and initial["job"]["prompt_version"] == "business.v2"
+    assert initial["job"]["kind"] == "discuss" and initial["job"]["prompt_version"] == "business.v4"
     process(initial["job"]["id"])
     result = bundle(client, pid)
     assert result["proposal"] is None and result["project"]["current_version"] == 0
@@ -225,7 +226,7 @@ def test_legacy_project_can_resume_with_business_discussion(client):
     assert initial["prompt_version"] == "studio.v1"
     client.post(f"/api/projects/{pid}/jobs/{initial['id']}/cancel", json={})
     result = job(client, pid, "discuss", "기존 기획의 예외 처리부터 설명할게요")
-    assert result["job"]["prompt_version"] == "business.v2"
+    assert result["job"]["prompt_version"] == "business.v4"
     assert result["job"]["status"] == "completed"
     assert result["proposal"] is None and result["project"]["current_version"] == 0
 
@@ -237,6 +238,51 @@ def test_pinned_v1_discussion_keeps_previous_contract():
     new, _ = generate("discuss", context, {"ai_mode": "mock", "prompt_version": "business.v2"})
     assert "questions" not in old
     assert new["questions"][0]["options"]
+
+
+def test_clear_request_returns_one_short_draft_without_generating_artifacts(client, repos, monkeypatch):
+    pid, _, _, body = setup_business(client, repos)
+    request = "생산계획 등록 화면의 비고를 목록에서 선택하고, 항목을 등록·수정·삭제하고 싶어요."
+    response = client.post("/api/projects", json={**body, "id": str(uuid4()), "idea": request})
+    assert response.status_code == 201
+    pid = response.json()["id"]
+    original = worker.generate
+    calls = []
+    def capture(stage, context, job):
+        calls.append(stage)
+        return original(stage, context, job)
+    monkeypatch.setattr(worker, "generate", capture)
+    process(bundle(client, pid)["job"]["id"])
+    current = bundle(client, pid)
+    discussion = current["job"]["partial"]["discussion"]
+    assert calls == ["discuss"]
+    assert discussion["questions"] == []
+    assert "업무 초안" in discussion["reply"] and request in discussion["reply"]
+    assert "추천안(미확정)" in discussion["reply"]
+    assert not discussion["brief"]["rules"]
+    assert current["proposal"] is None and current["project"]["current_version"] == 0
+    assert current["messages"][-1]["content"] == discussion["reply"]
+    revised = job(client, pid, "discuss", "비고 선택은 아직 미정이에요.")
+    assert revised["job"]["partial"]["discussion"]["questions"] == []
+    restored = bundle(client, pid)
+    assert restored["messages"] == revised["messages"]
+    assert restored["project"]["conversation_brief"] == revised["project"]["conversation_brief"]
+    assert request in restored["project"]["conversation_brief"]["user_statements"]
+    assert "비고 선택은 아직 미정이에요." in restored["project"]["conversation_brief"]["user_statements"]
+
+
+def test_pinned_v2_job_keeps_question_dialogue_after_new_discussion_version(client, repos):
+    pid, _, _, _ = setup_business(client, repos)
+    initial = bundle(client, pid)["job"]
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET prompt_version='business.v2' WHERE id=%s", (initial["id"],))
+    process(initial["id"])
+    old = bundle(client, pid)["job"]
+    assert old["prompt_version"] == "business.v2"
+    assert old["partial"]["discussion"]["questions"]
+    new = job(client, pid, "discuss", "비고 항목을 수정할 수 있게 해 주세요.")["job"]
+    assert new["prompt_version"] == "business.v4"
+    assert new["partial"]["discussion"]["questions"] == []
 
 
 def test_bundle_is_consistent_when_worker_finishes_between_reads(client, repos, monkeypatch):

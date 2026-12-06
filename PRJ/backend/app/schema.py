@@ -1,6 +1,7 @@
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from .planning_schema import Planning
+from .planning_schema import Planning, PlanningV2
+from .document_schema import DocumentSource
 
 
 class StrictModel(BaseModel):
@@ -264,8 +265,17 @@ class SourceRevisionDraft(RevisionDraft):
     implementation: ImplementationPlan
 
 
+class DocumentRevisionDraft(RevisionDraft):
+    planning: Planning | PlanningV2 | None = None
+
+
+class SourceDocumentRevisionDraft(DocumentRevisionDraft):
+    implementation: ImplementationPlan
+
+
 class Snapshot(DraftSnapshot):
-    planning: Planning | None = None
+    planning: Planning | PlanningV2 | None = None
+    document_sources: list[DocumentSource] | None = None
     source_context: SourceContext | None = None
     implementation: ImplementationPlan | None = None
     implementation_evidence: EvidencePack | None = None

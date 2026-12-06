@@ -87,7 +87,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
   새 export는 DB 큐/저장 파일 없이 즉시 다운로드 응답하므로 과거 파일 만료/공유 볼륨 계약을 적용하지 않는다.
 - 실제 관찰·REA 정적 분석·추론을 docs/reverse-engineering.md에서 구분한다. 원본 대상 코드를 Studio 앱 번들에 넣지 않는다.
   대상 코드는 별도로 빌드한 번들로만, 다른 origin의 sandbox iframe(allow-scripts만)에서 네트워크를 막고 실행한다(docs/source-ui-runtime.md).
-- 결제·공동편집·파일 업로드·외부 공유·제품 MCP는 이번 범위에 없다.
+- 결제·공동편집·외부 공유·제품 MCP는 이번 범위에 없다. 파일 업로드는 업무 기획용 PDF(최초/후속 대화, 3개/각 10MB·30쪽)에 한해 허용한다. 원본·분석은 소유자 전용이며 승인된 문서 근거는 불변이다.
 - 의존성 변경 후 uv.lock/package-lock.json을 갱신한다. 재현 설치는 uv sync --frozen / npm ci다.
 - 실행과 backend/격리 E2E 검증 명령은 README.md에 유지한다. PostgreSQL 테스트를 SQLite로 대체하지 않는다.
 - 완료 보고에서 실제 모델 호출, mock 테스트, 미확인 외부 인증을 구분한다.

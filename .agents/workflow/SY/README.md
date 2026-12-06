@@ -8,6 +8,8 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [2026-12-06 짧은 업무 초안을 먼저 보여주는 기획 흐름](2026-12-06-short-business-draft/README.md)
+
 - [2026-12-04 대화 영역 간소화와 질문 제목·설명 분리](2026-12-04-chat-question-layout/README.md)
 
 - [2026-12-04 초안 생성 후 질문 평가 팝업](2026-12-04-question-feedback-modal/README.md)
@@ -44,3 +46,5 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [2026-12-04 초안 생성 실패 복구](2026-12-04-draft-generation-recovery/README.md)
 
 - [2026-12-04 연결 소스 UI와 작업 화면 개선 PR](2026-12-04-studio-ui-pr/README.md)
+
+- [PDF 첨부 업무 기획](2026-12-06-pdf-planning/README.md)

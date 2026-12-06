@@ -34,10 +34,10 @@ export async function api<T>(
   const res = await fetch(path, {
     method: method || (body === undefined ? "GET" : "POST"),
     headers: {
-      "Content-Type": "application/json",
+      ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
     signal,
   });
   if (!res.ok) {
@@ -74,11 +74,12 @@ export async function download(path: string) {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok)
-    throw new Error("내보내기에 실패했습니다. 확정된 버전을 선택해 주세요.");
+    throw new Error("파일을 다운로드하지 못했습니다. 권한과 파일 상태를 확인해 주세요.");
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url;
   a.download =
+    decodeURIComponent(res.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || "") ||
     res.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ||
     "planning.md";
   a.click();

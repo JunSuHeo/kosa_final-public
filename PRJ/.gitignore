@@ -1,4 +1,5 @@
 # Internal source analysis and local verification artifacts
+/.local/attachments/
 /docs/live-*.json
 /docs/luna-*.json
 /docs/luna-evaluation/
