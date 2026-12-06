@@ -59,7 +59,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 1. `POST /api/projects`는 프로젝트·초기 revision 0·generate job을 한 트랜잭션으로 만든다.
 2. worker는 `questions` 결과를 저장하고 `awaiting_answers`로 반환한다. 답변 대기 중 worker를 점유하지 않는다.
-3. 답변 뒤 `prd → features → flow → wireframes → implementation → validation`으로 진행한다. 저장소 기준이 없으면 implementation은 건너뛴다. 결과에 blocking이 있으면 repair를 한 번 호출한다. repair 결과에서 비어 있는 산출물 단위(PRD 전체, 요구사항, 기능, 흐름 전체, 화면, 구현 계획)는 원래 후보의 값을 쓰고(`worker.restore_dropped`, 로그 `repair_restored job=… parts=…`) 병합본 전체를 다시 검증한다. 수정 요청 경로의 repair job도 같은 함수를 쓴다.
+3. 답변 뒤 `prd → features → flow → wireframes → implementation → validation`으로 진행한다. 저장소 기준이 없으면 implementation은 건너뛴다. 결과에 blocking이 있으면 repair를 한 번 호출한다. repair 결과에서 비어 있는 산출물 단위(PRD 전체, 요구사항, 기능, 흐름 전체, 화면, 구현 계획)는 원래 후보의 값을 쓰고(`worker.restore_dropped`, 로그 `repair_restored job=… parts=…`) 병합본 전체를 다시 검증한다. 병합 뒤에도 원래 후보의 기획 항목 ID(PRD 섹션·요구사항·기능·흐름 노드·화면·구현 작업·수용 기준)가 빠지면 repair 결과를 쓰지 않는다(`worker.dropped_ids`, 로그 `repair_discarded job=… dropped=…`). 흐름 연결선은 끊긴 연결을 지우는 수정이 있을 수 있어 검사하지 않는다. 수정 요청 경로의 repair job도 `restore_dropped`를 쓴다.
 4. 단계별 결과·usage를 저장하고 proposal 생성 후 job은 `waiting_review`가 된다.
 5. approve는 기준 버전·blocking·경고 확인을 재검증한다. 프로젝트 row lock 아래 새 revision과 관련 상태를 원자 처리한다.
 

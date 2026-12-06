@@ -44,3 +44,10 @@
 
 - 완료 내용: 생성 경로 자동 repair가 비운 산출물 단위를 원래 후보 값으로 채운 뒤 전체 재검증한다. 테스트로 blocking 0·다른 산출물 동일·ID 수정·승인 200을 확인(mock).
 - 미확인·남은 작업: live에서 축약 repair 출력이 이 병합으로 승인 가능해지는지(메인 세션). repair가 단위 안의 일부 항목만 내는 축약(예: 요구사항 4개 중 1개)은 병합하지 않으므로 다른 blocking이나 내용 손실로 남을 수 있다. revise 축약은 범위 밖.
+
+## 2차: 항목 삭제 repair 거부 (메인 세션, Codex 리뷰 반영)
+
+- Codex 리뷰(gpt-6.1-terra) P1: 한 산출물은 비우고 다른 산출물은 일부 항목만 남긴 repair를, 빈 쪽만 복원한 뒤 그대로 채택한다. 첫 생성은 빈 revision과 비교해 삭제 경고가 없으므로 항목이 조용히 사라진 채 승인될 수 있다. 이전 코드는 이 경우 repair 전체를 버렸다. 타당하다고 판단했다.
+- 결정: 자동 repair는 연결을 고치는 단계이며 기획 항목을 지울 수 없다. `worker.dropped_ids`가 병합 뒤에도 사라진 ID(PRD 섹션·요구사항·기능·흐름 노드·화면·구현 작업·수용 기준)를 찾으면 repair 결과를 쓰지 않고 `repair_discarded` 로그를 남긴다. 흐름 연결선은 끊긴 연결을 지우는 정당한 수정이 있을 수 있어 뺐다.
+- 대안(채택 안 함): ID 단위 합집합 병합. 더 많은 repair를 살리지만 구현 계획 안의 여러 목록까지 다뤄야 해 동결 전 변경으로 크다.
+- 검증(격리 Compose test, mock): 새 테스트 `test_generation_repair_that_drops_items_is_not_used` 수정 전 실패(PRD 섹션 1개만 남은 후보 채택) → 수정 후 `-k repair` 2 passed. 전체 `578 passed, 4 skipped`.

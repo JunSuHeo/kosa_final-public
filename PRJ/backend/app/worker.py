@@ -20,6 +20,18 @@ log = logging.getLogger(__name__)
 STAGES = ["prd", "features", "flow", "wireframes", "implementation", "validation"]
 
 
+def dropped_ids(original, candidate):
+    """Planning item IDs of original that candidate no longer has. Flow edges are left out: a repair may drop a broken edge."""
+    def ids(snapshot):
+        plan = snapshot.get("implementation") or {}
+        return {f"{kind}:{item['id']}" for kind, items in (
+            ("prd", snapshot["prd"]["sections"]), ("requirement", snapshot["requirements"]),
+            ("feature", snapshot["features"]), ("node", snapshot["flow"]["nodes"]), ("screen", snapshot["screens"]),
+            ("task", plan.get("tasks", [])), ("acceptance", plan.get("acceptance", [])),
+        ) for item in items}
+    return sorted(ids(original) - ids(candidate))
+
+
 def restore_dropped(original, candidate, job_id):
     """A repair returns the whole snapshot; a part the model left empty keeps the original instead of being wiped."""
     restored = []
@@ -278,6 +290,7 @@ def _process(job_id):
             pipeline.wait(job, partial, usage, semantic["conflicts"])
             return
         issues += semantic["issues"]
+    dropped = []
     if any(i["severity"] == "blocking" for i in issues):
         repair_context = {**context, "snapshot": stage_evidence.without_pack({k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, pack), "issues": issues}
         if enhanced:
@@ -287,6 +300,10 @@ def _process(job_id):
             repaired, tokens = generate("repair", repair_context, job)
             usage += [tokens]
         repaired = restore_dropped(candidate, repaired, job_id)
+        dropped = dropped_ids(candidate, repaired)
+    if dropped:  # an automatic repair fixes links; it may not delete planning items
+        log.info("repair_discarded job=%s dropped=%s", job_id, ",".join(dropped[:20]))
+    elif any(i["severity"] == "blocking" for i in issues):
         if basis:
             repaired["source_context"] = basis
             if pack:
