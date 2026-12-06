@@ -158,3 +158,9 @@ def test_studio_question_rule():
     assert s.answers_for({"questions": questions, "partial": {}}) == ({"a": "", "b": ""}, None)
     assert s.answers_for({"questions": questions, "partial": {"critical_questions": True, "question_round": "r1"}}) == (
         {"a": "첫째", "b": "x"}, "r1")
+
+
+def test_real_template_splits_on_marker_lines():
+    system, user = m.build_prompt("요청 문장", "c" * 40, ["A.java"], 123)
+    assert system.startswith("당신은") and "<!--" not in system and "<!--" not in user
+    assert user.startswith("## 변경 요청") and "123자 이하" in user and "{{" not in system + user

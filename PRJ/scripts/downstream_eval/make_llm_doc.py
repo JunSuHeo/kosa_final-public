@@ -96,8 +96,8 @@ def list_files(repo, commit):
 def build_prompt(request, commit, files, max_chars, template=TEMPLATE):
     """(system, user) 문자열. 템플릿의 SYSTEM/USER 구분선 아래만 쓴다."""
     body = Path(template).read_text(encoding="utf-8")
-    _, _, rest = body.partition("<!-- SYSTEM -->")
-    system, _, user = rest.partition("<!-- USER -->")
+    _, _, rest = body.partition("\n<!-- SYSTEM -->\n")  # 줄 단독 구분선만. 설명 문단의 인용은 무시한다
+    system, _, user = rest.partition("\n<!-- USER -->\n")
     values = {
         "{{REQUEST}}": request,
         "{{COMMIT}}": commit,
