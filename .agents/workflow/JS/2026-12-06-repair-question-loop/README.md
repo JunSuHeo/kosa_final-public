@@ -51,3 +51,12 @@
 - 남은 문제(미수정): 새 초안에도 blocking 2건이 남았다.
   - `policy-4`: 정책 추출 결과에서 superseded인 policy-4가 `replaces=["policy-5"]`, confirmed인 policy-5가 `replaces=["policy-4"]`로 서로를 대체한다(`planning.py` 대체 검사). repair는 planning_policies를 바꾸지 않으므로 연결 오류 정리로는 고칠 수 없다.
   - `scenario-2`: 비홈 화면 검수 사례가 실행 불가인데 시작 화면 연결이 남아 있다. repair·보정 후에도 해소되지 않았다.
+
+## 후속: 남은 blocking 2건 수정
+
+- `policy-4`: 정책 추출 결과가 policy-4(superseded)↔policy-5(confirmed)를 서로 대체로 기록했다. `planning.validate_evidence`에서 superseded 정책이 적용 중 정책을 대체하는 연결만 취소하고 제거 기록(`cancelled_replaces`)에 남긴다. 새 정책 쪽 연결은 유지한다.
+- `scenario-2`: 실행하지 않는 사례(needs_confirmation/unsupported)는 시작 화면이 없을 수 있다(계획에 없는 비홈 화면). `planning_issues`가 ready 사례나 값이 있을 때만 시작 화면을 검사한다. 프런트 모의 실행은 이미 빈 값이면 현재 화면을 쓴다.
+- 검증(mock, 격리 DB): 새 테스트 2개 수정 전 실패·수정 후 통과. 백엔드 전체 `576 passed, 4 skipped`.
+- 실제 모델(5178 반영 후): 현재 초안 `0bf321e6`에서 repair 작업 `8454db26` 실행. 질문 0회, 새 초안 `ceb6bb50` blocking 0건. policy-4 역방향 연결 취소 기록 확인, scenario-2는 needs_confirmation·시작 화면 없음, 요구사항 3·기능 6·화면 2 유지.
+- 참고: 이 프로젝트 대화에는 테스트 중 제출한 답변이 정책 policy-6·policy-7로 남아 있다. 사용자 업무 결정이 아니므로 승인 전 확인이 필요하다.
+- 상태: 브랜치 `fix/repair-remaining-blockers`, 미커밋.
