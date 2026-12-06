@@ -167,7 +167,7 @@ class NativeScreen(Screen):
 class NativeBasis(StrictModel):
     preparation_id: str
     snapshot_id: str
-    app: Literal["mes_fe"]
+    app: str = Field(min_length=1, max_length=300)
     adapter_version: str
     validation_version: str
     bundle_hash: str

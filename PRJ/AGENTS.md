@@ -81,7 +81,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
   유효한 JSON의 연결 오류는 보정 1회 뒤 검토 대상으로 남기며 blocking을 승인하지 않는다.
 - review.py의 서버 검증/diff를 AI·수동 proposal과 승인 재검증에 공유한다. 경고는 확인이 필요하다.
   승인/거절은 프로젝트 row lock 후 revision·project·proposal·job·message를 원자 처리한다.
-- 와이어프레임은 제한된 JSON block 타입을 React 컴포넌트로 표시한다. AI HTML/JS/CSS를 실행하지 않는다.
+- 와이어프레임은 제한된 JSON block 타입을 React 컴포넌트로 표시한다. 기획 산출물의 AI HTML/JS/CSS를 실행하지 않는다.
+  사용자가 승인한 원본 UI 어댑터 작성은 별도 경로다. 모델이 만든 어댑터는 키·DB·네트워크 없는 작업별 격리 실행기로 검증하고, admin(IT) 소유자의 코드·원본 비교 검토/승인 뒤 별도 origin에서만 사용한다(docs/spec/repository-native-ui.md). Studio 앱에서 어댑터 코드를 실행하지 않는다.
   흐름도 역시 검증된 JSON 노드/간선만 React Flow로 렌더한다. 연결 ID와 시작/종료/도달성을 검증한다.
 - export는 지정된 불변 revision의 Markdown/JSON만 즉시 생성한다. pending proposal과 LLM을 읽지 않는다.
   새 export는 DB 큐/저장 파일 없이 즉시 다운로드 응답하므로 과거 파일 만료/공유 볼륨 계약을 적용하지 않는다.

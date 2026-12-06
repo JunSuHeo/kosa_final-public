@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     github_token_encryption_key: str = ""
     local_screen_previews: dict[str, dict[str, str]] = {}
     native_ui_work_dir: str = "/var/lib/studio/ui-work"
+    ui_adapter_work_dir: str = "/var/lib/studio/ui-adapters"
     native_ui_url: str = ""
     native_ui_dir: str = ""
     ui_runtime_url: str = ""
@@ -83,7 +84,7 @@ class Settings(BaseSettings):
             native = urlsplit(self.native_ui_url)
             if (not self.native_ui_dir or not Path(self.native_ui_dir).is_absolute() or native.scheme not in {"http", "https"}
                     or not native.hostname or native.username is not None or native.password is not None or native.query or native.fragment):
-                raise ValueError("MES UI 런타임 주소와 번들 절대 경로를 함께 설정해 주세요.")
+                raise ValueError("원본 UI 런타임 주소와 번들 절대 경로를 함께 설정해 주세요.")
         if self.ui_runtime_url or self.ui_runtime_dir:
             runtime = urlsplit(self.ui_runtime_url)
             if (not self.ui_runtime_dir or not Path(self.ui_runtime_dir).is_absolute()

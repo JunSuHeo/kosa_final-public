@@ -1235,7 +1235,8 @@
           "type": "string"
         },
         "app": {
-          "const": "mes_fe",
+          "maxLength": 300,
+          "minLength": 1,
           "title": "App",
           "type": "string"
         },

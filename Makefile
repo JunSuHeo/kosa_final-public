@@ -18,7 +18,7 @@ help:
 
 up:
 	cd PRJ && $(DEV) run --build --rm --no-deps -T worker python -m app.prepare_embedding
-	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web ui-builder ui-executor native-ui $(if $(UI_RUNTIME),ui-runtime)
+	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web ui-builder ui-executor ui-dependencies ui-adapter-executor native-ui $(if $(UI_RUNTIME),ui-runtime)
 	@cd PRJ && web=$$($(DEV) port web 80) && api=$$($(DEV) port api 8000) && \
 		printf 'Web: http://%s/\nAPI: http://%s/docs\n' "$$web" "$$api"
 	@$(if $(UI_RUNTIME),cd PRJ && printf 'UI runtime: http://%s/ (bundles: %s)\n' "$$($(DEV) port ui-runtime 80)" "$(UI_RUNTIME_HOST_DIR)")

@@ -1,6 +1,8 @@
 # 원본 UI 런타임 (화면 시안)
 
-업무 연결된 저장소의 실제 프런트엔드 UI로 화면 시안을 표시한다. Studio가 만든 화면 JSON을 원본 저장소의 공통 셸·컴포넌트·테마로 렌더한다. 목록 썸네일과 상세 화면(직접 편집이 아닐 때)에 사용하고 공유 읽기 전용 화면도 같다. 번들이 없거나 실패하면 기존 JSON 렌더러(`WirePage`)를 표시한다.
+이 문서의 프로토콜 v1은 기존 연결/작업 호환 경로다. 새 서비스 연결은 [저장소 공통 원본 UI 활성화](spec/repository-native-ui.md)의 원본 준비·IT 검토·프로토콜 v2를 사용하며, 실패 시 기본 시안으로 대체하지 않는다.
+
+기존 v1은 업무 연결된 저장소의 프런트엔드 자산으로 화면 시안을 표시한다. Studio가 만든 화면 JSON을 원본 저장소의 공통 셸·컴포넌트·테마로 렌더한다. 목록 썸네일과 상세 화면(직접 편집이 아닐 때)에 사용하고 공유 읽기 전용 화면도 같다. 번들이 없거나 실패하면 기존 JSON 렌더러(`WirePage`)를 표시한다.
 
 ## 구성
 
@@ -12,7 +14,7 @@
 | API | `backend/app/ui_runtime.py` | 프로젝트의 `code_snapshot_id` 번들이 있으면 `ui_runtime.url`을 응답한다 |
 | 화면 | `frontend/src/SourceUiFrame.tsx`, `Wireframes.tsx` | sandbox iframe 표시, 메시지 송수신, 대체 표시 |
 
-어댑터는 `catering`(React 18 + Mantine 7, 원본 컴포넌트 빌드), `nexacro`(`.xadl`·`.xfdl`·`.xcss` 기반 재현), `idempiere`(ZK breeze 테마 CSS 기반 재현) 세 가지다. 저장소별 어댑터 자동 생성은 범위 밖이다.
+어댑터는 `catering`(React 18 + Mantine 7, 원본 컴포넌트 빌드), `nexacro`(`.xadl`·`.xfdl`·`.xcss` 기반 재현), `idempiere`(ZK breeze 테마 CSS 기반 재현) 세 가지다. v1의 저장소별 어댑터 자동 생성은 범위 밖이다. 공통 v2에서는 서비스에서 어댑터 초안을 작성하고 격리 검증·IT 검토를 거친다.
 
 ## 실행 규칙
 

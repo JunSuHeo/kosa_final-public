@@ -40,6 +40,12 @@ test("업무 연결 설정에서 소스 디자인·사용 범위를 확인해 �
 }) => {
   const repository = process.env.E2E_FIXTURE_REPO;
   test.skip(!repository, "Run scripts/e2e.sh to mount the isolated fixture.");
+  // Keep the mock v1 fixture here; live connections always enforce native onboarding.
+  await page.route("**/api/sources", async route => {
+    if(route.request().method()!=="POST")return route.continue();
+    const response=await route.fetch({postData:{...route.request().postDataJSON(),prepare_ui:false}});
+    return route.fulfill({response});
+  });
   // A stale tab: the first preview was computed under an older model and consent scope.
   let first = true;
   await page.route("**/publication-preview", async (route) => {

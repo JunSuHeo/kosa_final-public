@@ -18,6 +18,10 @@ ACTIVE = ("queued", "resolving", "analyzing", "building", "validating")
 
 
 def applies(source):
+    return bool(source.get("prepare_ui")) or is_mes(source)
+
+
+def is_mes(source):
     return source.get("kind") == "github" and source.get("repository", "").lower().removesuffix("/").removesuffix(".git") == MES_REPOSITORY
 
 
@@ -31,6 +35,9 @@ def latest(c, source_id, snapshot_id=None):
 
 
 def enqueue(c, source, *, retry=False, resolve_new=False):
+    if source.get("prepare_ui"):
+        from .ui_activation import enqueue as setup
+        return setup(c, source, retry=retry, resolve_new=resolve_new)
     if not applies(source):
         return None
     old = latest(c, source["id"])
@@ -45,6 +52,9 @@ def enqueue(c, source, *, retry=False, resolve_new=False):
 
 
 def summary(c, source, snapshot_id=None):
+    if source.get("prepare_ui"):
+        from .ui_activation import summary as setup_summary
+        return setup_summary(c, source, snapshot_id)
     if not applies(source):
         return None
     row = latest(c, source["id"], snapshot_id)
@@ -66,6 +76,9 @@ def artifact_exists(row):
 
 
 def require_ready(c, source, snapshot_id, publication=None):
+    if source.get("prepare_ui"):
+        from .ui_activation import require_ready as setup_ready
+        return setup_ready(c, source, snapshot_id, publication)
     if not applies(source):
         return None
     current = latest(c, source["id"])
@@ -96,7 +109,7 @@ def basis(row):
 def catalog_for(c, fixed):
     row = c.execute("SELECT * FROM studio_ui_preparations WHERE id=%s AND status='ready'", (fixed["preparation_id"],)).fetchone()
     if not row or basis(row) != fixed:
-        raise ValueError("고정된 MES 원본 UI 기준을 확인할 수 없습니다.")
+        raise ValueError("고정된 원본 UI 기준을 확인할 수 없습니다.")
     return row["catalog"]
 
 
@@ -120,7 +133,7 @@ def issues(before, candidate):
         return []
     messages = []
     if candidate.get("native_ui") != fixed:
-        messages.append("고정된 MES 원본 UI 기준은 변경하거나 삭제할 수 없습니다.")
+        messages.append("고정된 원본 UI 기준은 변경하거나 삭제할 수 없습니다.")
     from .db import connect
     with connect() as c:
         catalog = catalog_for(c, fixed)
@@ -128,7 +141,7 @@ def issues(before, candidate):
     for screen in candidate["screens"]:
         source = screens.get(screen.get("source_screen_id"))
         if not source:
-            messages.append("검증된 MES 원본 화면에 연결되지 않은 시안이 있습니다.")
+            messages.append("검증된 원본 화면에 연결되지 않은 시안이 있습니다.")
             continue
         elements = {e["id"]: e for e in source["elements"]}
         seen = set()

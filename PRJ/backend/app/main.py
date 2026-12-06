@@ -13,6 +13,7 @@ from .accounts import router as accounts_router
 from .shared_api import router as shared_router
 from .config import settings
 from .ui_runtime import project_runtime
+from .ui_activation import router as ui_activation_router
 from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
@@ -48,6 +49,7 @@ app = FastAPI(title="H-PlanIT API", version="2.1.0", lifespan=lifespan)
 
 app.include_router(github_router)
 app.include_router(source_router)
+app.include_router(ui_activation_router)
 app.include_router(accounts_router)
 app.include_router(shared_router)
 app.include_router(attachments.router)
@@ -213,7 +215,7 @@ def add_job(c, p, inp):
                "history": list(reversed(bounded_history)), "planning_intent": p["planning_intent"]}
     native_fixed = c.execute("SELECT snapshot->'native_ui' AS basis FROM studio_revisions WHERE project_id=%s AND version=0", (p["id"],)).fetchone()
     if native_fixed and native_fixed["basis"]:
-        partial["native_ui_protocol"] = "mes.native.v1"
+        partial["native_ui_protocol"] = "mes.native.v1" if native_fixed["basis"]["adapter_version"].startswith("mes.admin.v1+") else "native.source.v1"
     if input_ids:
         partial["input_attachment_ids"] = input_ids
     has_documents = bool(input_ids or attachments.pinned(c, p["id"]))
@@ -336,7 +338,7 @@ def create_project(inp: ProjectInput, owner: User):
                 else:
                     source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
                     if native_ui.applies(source):
-                        raise HTTPException(409, "MES는 원본 UI 근거 전송 범위를 확인한 게시 업무에서 대화를 시작해 주세요.")
+                        raise HTTPException(409, "연결된 업무는 원본 UI 근거 전송 범위를 확인한 게시 업무에서 대화를 시작해 주세요.")
                 if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
                     raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
         # Embed with no transaction open; a failure falls back to keyword_graph evidence.
@@ -377,7 +379,7 @@ def create_project(inp: ProjectInput, owner: User):
             else:
                 source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
                 if native_ui.applies(source):
-                    raise HTTPException(409, "MES는 게시 업무에서 새 대화를 시작해 주세요.")
+                    raise HTTPException(409, "연결된 업무는 게시 업무에서 새 대화를 시작해 주세요.")
                 context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector)
                 consent = model_consent()
                 if consent:  # the model is bound by the fingerprint; the scope must also be echoed explicitly

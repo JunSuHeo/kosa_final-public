@@ -47,3 +47,8 @@
 ### MES 원본 UI (migration 014)
 
 이전 목록에 `studio_ui_preparations`와 publication의 UI 준비 참조를 포함한다. DB 이전 전에 일반 작업뿐 아니라 원본 UI 준비도 종료하고 ui-builder/ui-executor를 중지한다. 불변 번들은 `studio-native-ui`, 미완료 실행 재개 자료는 `studio-ui-work`에 있으므로 DB와 같은 시점으로 별도 백업·복원한다. [실행·백업 안내](../README.md#mes-원본-화면-준비)와 [계약](spec/native-ui.md)을 따른다. 운영 자료·원본 번들·DB dump는 Git과 작업 기록에 넣지 않는다.
+
+
+### 원본 UI 공통 활성화 (015)
+
+015를 명시 적용하고 새 API·worker·web·UI coordinator/의존성 수집기/offline 실행기를 배포한다. RLS 서버 정책과 최소 런타임 권한, 준비/어댑터/검토의 불변 기준을 포함한다. source prepare_ui와 studio_ui_setups가 이전 목록에 추가된다. 실행 중 준비는 transfer를 거부한다. executor UID sequence와 작업 볼륨을 함께 확인한다. 런타임 서명 키는 이전 대상 데이터가 아닌 대상 DB의 서버 전용 인프라 키이며 전체 DB 백업/복원에는 포함한다. 기존 non-MES 연결은 원본 준비/IT 승인·재게시가 필요하고 기존 MES/기획 revision은 보존한다. [공통 계약](spec/repository-native-ui.md).

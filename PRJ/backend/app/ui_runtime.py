@@ -20,10 +20,15 @@ def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
                 catalog = catalog_for(c, native)
         except ValueError:
             return {"url": "", "protocol": 2, "required": True, "error": "고정된 원본 UI 검증 기준을 읽을 수 없습니다."}
-        return {"url": f"{config.native_ui_url.rstrip('/')}/{native['preparation_id']}/index.html" if available else "",
+        prefix = ""
+        if not native["adapter_version"].startswith("mes.admin.v1+"):
+            from .ui_activation import runtime_cap
+            with connect() as c:
+                prefix = runtime_cap(c, native["preparation_id"]) + "/"
+        return {"url": f"{config.native_ui_url.rstrip('/')}/{prefix}{native['preparation_id']}/index.html" if available else "",
                 "protocol": 2, "required": True,
                 "catalog": [{"id": screen["id"], "title": screen["title"], "elements": screen["elements"]} for screen in catalog["screens"]],
-                "error": None if available else "고정된 MES 원본 UI 번들을 읽을 수 없습니다. 연결 설정과 볼륨을 확인해 주세요."}
+                "error": None if available else "고정된 원본 UI 번들을 읽을 수 없습니다. 연결 설정과 볼륨을 확인해 주세요."}
     if not (snapshot_id and config.ui_runtime_url and config.ui_runtime_dir):
         return None
     if not (Path(config.ui_runtime_dir) / str(snapshot_id) / "index.html").is_file():
@@ -34,8 +39,11 @@ def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
 def project_runtime(c, project, snapshot):
     native = snapshot.get("native_ui")
     if not native and project.get("source_id"):
-        from .native_ui import applies
-        source = c.execute("SELECT kind,repository FROM studio_sources WHERE id=%s", (project["source_id"],)).fetchone()
+        from .native_ui import applies, is_mes
+        source = c.execute("SELECT kind,repository,prepare_ui FROM studio_sources WHERE id=%s", (project["source_id"],)).fetchone()
+        # Historic non-MES revisions keep their pinned renderer; new projects always pin native_ui.
+        if source and source.get("prepare_ui") and not is_mes(source):
+            return ui_runtime(project.get("code_snapshot_id"))
         if source and applies(source):
             return {"url": "", "protocol": 2, "required": True,
                     "error": "이전 시안에는 원본 UI 연결 정보가 없습니다. 원본 준비 후 재게시한 업무에서 새 기획을 시작해 주세요. 이전 확정본과 내보내기는 유지됩니다."}

@@ -1,4 +1,4 @@
-# Persistent MES native UI preparation; independent of optional legacy host bundles.
+# Persistent original UI preparation, including the pinned MES adapter.
 services:
   ui-builder:
     build: {context: ., dockerfile: backend/Dockerfile}
@@ -11,8 +11,9 @@ services:
       AI_MODE: ${AI_MODE:-mock}
       AUTO_MIGRATE: "false"
       NATIVE_UI_DIR: /var/lib/studio/native-ui
+      UI_ADAPTER_WORK_DIR: /var/lib/studio/ui-adapters
       NATIVE_UI_URL: ${NATIVE_UI_URL:-http://localhost:5191}
-    volumes: ["studio-native-ui:/var/lib/studio/native-ui", "studio-ui-work:/var/lib/studio/ui-work"]
+    volumes: ["studio-native-ui:/var/lib/studio/native-ui", "studio-ui-work:/var/lib/studio/ui-work", "studio-adapter-work:/var/lib/studio/ui-adapters"]
     init: true
     mem_limit: 4g
     cpus: 2
@@ -33,12 +34,35 @@ services:
     shm_size: 512mb
     restart: unless-stopped
     depends_on: [ui-builder]
+  ui-dependencies:
+    build: {context: ., dockerfile: infra/ui-builder.Dockerfile}
+    command: ["python", "/opt/studio-adapters/generic/dependencies.py"]
+    volumes: ["studio-adapter-work:/var/lib/studio/ui-adapters"]
+    # Source archives and adapter files remain root-only until dependency fetching ends.
+    init: true
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 256
+    restart: unless-stopped
+  ui-adapter-executor:
+    build: {context: ., dockerfile: infra/ui-builder.Dockerfile}
+    command: ["python", "/opt/studio-adapters/generic/executor.py"]
+    network_mode: none
+    volumes: ["studio-adapter-work:/var/lib/studio/ui-adapters"]
+    # Root coordinator drops each child to its unique UID with no_new_privs.
+    init: true
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 512
+    shm_size: 512mb
+    restart: unless-stopped
   native-ui:
+    depends_on: {api: {condition: service_healthy}}
     image: nginx:stable-alpine
     environment:
       UI_RUNTIME_FRAME_ANCESTORS: ${UI_RUNTIME_FRAME_ANCESTORS:-http://127.0.0.1:${STUDIO_WEB_PORT:-5174} http://localhost:${STUDIO_WEB_PORT:-5174}}
     volumes:
-      - ./infra/ui-runtime.nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./infra/native-ui.nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - studio-native-ui:/usr/share/nginx/html:ro
     ports: ["127.0.0.1:${NATIVE_UI_PORT:-5191}:80"]
     restart: unless-stopped
@@ -46,7 +70,8 @@ services:
     environment:
       NATIVE_UI_URL: ${NATIVE_UI_URL:-http://localhost:5191}
       NATIVE_UI_DIR: /var/lib/studio/native-ui
-    volumes: ["studio-native-ui:/var/lib/studio/native-ui:ro"]
+    volumes: ["studio-native-ui:/var/lib/studio/native-ui:ro", "studio-adapter-work:/var/lib/studio/ui-adapters:ro"]
 volumes:
   studio-native-ui:
   studio-ui-work:
+  studio-adapter-work:

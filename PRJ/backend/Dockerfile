@@ -11,5 +11,6 @@ RUN uv venv /opt/graphify \
 COPY backend/ ./
 COPY prompts/ /prompts/
 COPY ui-runtime/adapters/ /app/ui-runtime/adapters/
+COPY ui-runtime/generic/ /opt/studio-adapters/generic/
 ENV PATH="/app/.venv/bin:$PATH"
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

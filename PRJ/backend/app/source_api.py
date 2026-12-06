@@ -23,6 +23,7 @@ User = Annotated[str, Depends(current_user)]
 
 
 class SourceInput(StrictModel):
+    prepare_ui: bool = Field(default=False, description="live에서는 항상 원본 준비를 적용합니다. mock의 v1 검증 호출만 false를 사용할 수 있습니다.")
     name: str = Field(min_length=1, max_length=150)
     description: str = Field(default="", max_length=1000)
     kind: Literal["local", "github"]
@@ -229,8 +230,10 @@ def list_sources(owner: User):
                 "id", "name", "description", "publication_id", "published_snapshot_id", "published_model", "published_at"
             )}
             preparation = native_ui.summary(c, row)
+            if preparation and not manages:
+                preparation = {key: preparation.get(key) for key in ("id", "status", "stage", "error", "retryable", "total_screens", "verified_screens")}
             if preparation and not manages and preparation.get("error"):
-                preparation["error"] = "MES 원본 UI 준비에 실패했습니다. 업무 담당자에게 연결 준비 확인을 요청해 주세요."
+                preparation["error"] = "원본 UI 준비에 실패했습니다. 업무 담당자에게 연결 준비 확인을 요청해 주세요."
             result.append({**view, "can_manage": manages, "ui_preparation": preparation,
                            "ui_republish_required": bool(preparation and row["published_ui_id"] != preparation["id"])})
         return result
@@ -283,6 +286,7 @@ def unassign_source(source_id: UUID, account_id: str, owner: User):
 
 @router.post("", status_code=201)
 def register_source(inp: SourceInput, owner: User):
+    prepare_ui = inp.prepare_ui or settings().ai_mode == "live"
     try:
         repository = (github_url(inp.repository.strip()) if inp.kind == "github"
                       else local_path(inp.repository.strip()).relative_to(
@@ -303,12 +307,14 @@ def register_source(inp: SourceInput, owner: User):
         raise HTTPException(422, "이름과 브랜치를 입력해 주세요.")
     with connect() as c:
         result = c.execute(
-            "INSERT INTO studio_sources(id,owner_id,name,description,kind,repository,ref,analysis_paths) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id,kind,repository,ref) DO NOTHING RETURNING *",
-            (uuid4(), owner, name, inp.description.strip(), inp.kind, repository, ref, paths),
+            "INSERT INTO studio_sources(id,owner_id,name,description,kind,repository,ref,analysis_paths,prepare_ui) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (owner_id,kind,repository,ref) DO NOTHING RETURNING *",
+            (uuid4(), owner, name, inp.description.strip(), inp.kind, repository, ref, paths, prepare_ui),
         ).fetchone()
         if not result:
             raise HTTPException(409, "이미 같은 저장소와 브랜치가 등록되었습니다.")
+        if prepare_ui and settings().auth_mode == "supabase" and not is_administrator(c, owner):
+            raise HTTPException(403, "원본 UI 업무 연결은 admin(IT)만 수행할 수 있습니다.")
         native_ui.enqueue(c, result)
         return {**source_view(result), "ui_preparation": native_ui.summary(c, result)}
 

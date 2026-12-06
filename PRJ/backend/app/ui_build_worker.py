@@ -106,6 +106,18 @@ def build(source, snapshot, row):
     if not report.get("passed") or not report["total"] or report["total"] != report["verified"]:
         raise ValueError("Incomplete native UI coverage")
     output = work / "dist"
+    checksum = bundle_digest(output)
+    if target.exists():
+        # Only a previous interrupted, uncommitted attempt may exist at this UUID.
+        shutil.rmtree(target)
+    shutil.copytree(output, target)
+    with connect() as c:
+        c.execute("UPDATE studio_ui_preparations SET status='ready',catalog=%s,bundle_hash=%s,total_screens=%s,"
+                  "verified_screens=%s,error=NULL,updated_at=now() WHERE id=%s",
+                  (Jsonb(catalog), checksum, report["total"], report["verified"], row["id"]))
+
+
+def bundle_digest(output):
     digest = hashlib.sha256()
     for path in sorted(output.rglob("*")):
         if path.is_symlink():
@@ -114,14 +126,7 @@ def build(source, snapshot, row):
             if path.suffix == ".map":
                 raise ValueError("Invalid bundle file")
             digest.update(path.relative_to(output).as_posix().encode() + b"\0" + path.read_bytes())
-    if target.exists():
-        # Only a previous interrupted, uncommitted attempt may exist at this UUID.
-        shutil.rmtree(target)
-    shutil.copytree(output, target)
-    with connect() as c:
-        c.execute("UPDATE studio_ui_preparations SET status='ready',catalog=%s,bundle_hash=%s,total_screens=%s,"
-                  "verified_screens=%s,error=NULL,updated_at=now() WHERE id=%s",
-                  (Jsonb(catalog), digest.hexdigest(), report["total"], report["verified"], row["id"]))
+    return digest.hexdigest()
 
 
 def process(row):
@@ -169,8 +174,10 @@ def tick():
         if not lane.execute("SELECT pg_try_advisory_lock(247319) AS acquired").fetchone()["acquired"]:
             return
         try:
+            from .ui_setup_worker import tick as setup_tick
+            setup_tick()
             with connect() as c:
-                sources = c.execute("SELECT * FROM studio_sources WHERE kind='github' AND repository=%s ORDER BY id FOR UPDATE",
+                sources = c.execute("SELECT * FROM studio_sources WHERE kind='github' AND repository=%s AND NOT prepare_ui ORDER BY id FOR UPDATE",
                                     (native_ui.MES_REPOSITORY,)).fetchall()
                 for source in sources:
                     native_ui.enqueue(c, source)

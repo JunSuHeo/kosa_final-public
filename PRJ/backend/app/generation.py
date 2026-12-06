@@ -70,16 +70,16 @@ def generate(stage: str, context: dict, job: dict):
     if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
         result_model = DiscussionV1
     native_protocol = job.get("partial", {}).get("native_ui_protocol")
-    if native_protocol not in (None, "mes.native.v1"):
+    if native_protocol not in (None, "mes.native.v1", "native.source.v1"):
         raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
-    if native_protocol == "mes.native.v1" and context.get("native_ui"):
+    if native_protocol in {"mes.native.v1", "native.source.v1"} and context.get("native_ui"):
         if stage == "wireframes":
             result_model = NativeWireframes
         elif stage in {"revise", "repair"}:
             result_model = NativeDraft
     if job["ai_mode"] == "mock":
         result = mock_result(stage, context, version)
-        if native_protocol == "mes.native.v1" and stage in {"wireframes", "revise", "repair"}:
+        if native_protocol in {"mes.native.v1", "native.source.v1"} and stage in {"wireframes", "revise", "repair"}:
             from .native_ui import mock_screens
             result = mock_screens(result, context)
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
@@ -103,7 +103,7 @@ def generate(stage: str, context: dict, job: dict):
         source_prompt = prompt_file.with_name("source.v1.md")
         system += "\n" + source_prompt.read_text(encoding="utf-8")
     if native_protocol:
-        if native_protocol != "mes.native.v1":
+        if native_protocol not in {"mes.native.v1", "native.source.v1"}:
             raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
         native_prompt = prompt_file.with_name(native_protocol + ".md")
         system += "\n" + native_prompt.read_text(encoding="utf-8")

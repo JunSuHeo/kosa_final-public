@@ -2876,3 +2876,7 @@ textarea::placeholder {
 .native-design-preview { grid-template-columns: minmax(0, 1fr); }
 .native-design-preview .source-ui-frame { width: 100%; min-width: 960px; max-width: 1440px; }
 .native-edit label { display: grid; gap: 6px; margin: 12px 0; }
+
+.preparation-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;gap:8px}.preparation-steps li{padding:12px;background:var(--surface-alt,#f3f5fa);border-radius:8px}.preparation-steps [aria-current=step]{background:#e5ecff;font-weight:700}.native-preparation form,.native-review{display:grid;gap:12px;margin-block:18px}.native-preparation label{display:grid;gap:6px}.native-preparation .native-confirm{display:flex;align-items:flex-start;gap:8px}.native-preparation pre{overflow:auto;max-height:420px;padding:12px;background:#f5f6fa;white-space:pre}.native-comparison{display:grid;grid-template-columns:1fr 1fr;gap:16px}.native-comparison figure{margin:0;overflow:auto}.native-comparison img{display:block;width:100%;height:auto;border:1px solid #d9dfeb}.native-preparation textarea{min-height:90px}@media(max-width:760px){.preparation-steps,.native-comparison{grid-template-columns:1fr}}
+
+.native-preparation .native-confirm input[type=checkbox]{width:18px;min-width:18px;height:18px}

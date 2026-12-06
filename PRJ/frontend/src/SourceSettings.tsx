@@ -6,6 +6,7 @@ import { Brand } from "./BusinessHome";
 import SourceUiFrame from "./SourceUiFrame";
 import { WirePage } from "./Wireframes";
 import SourceAssignments from "./SourceAssignments";
+import UiPreparationPanel from "./UiPreparationPanel";
 import type { DesignProfile, PublicationPreview, Source } from "./types";
 
 /** Consent text from one preview response: the one that will be submitted when it exists. */
@@ -56,7 +57,7 @@ export default function SourceSettings({
   }, [refresh, onError]);
   const analyzing = sources.some((s) =>
     ["queued", "running"].includes(s.status || "") ||
-    !!s.ui_preparation && ["queued", "resolving", "analyzing", "building", "validating"].includes(s.ui_preparation.status),
+    !!s.ui_preparation && ["queued", "resolving", "analyzing", "drafting", "building", "validating"].includes(s.ui_preparation.status),
   );
   useEffect(() => {
     if (!analyzing) return;
@@ -154,7 +155,8 @@ export default function SourceSettings({
             onError={onError}
           />
         </fieldset>
-        {selected?.ui_preparation && (
+        {selected?.ui_preparation?.workflow_id && <UiPreparationPanel source={selected} refresh={refresh} onError={onError}/>}
+        {selected?.ui_preparation && !selected.ui_preparation.workflow_id && (
           <section className="settings-section" aria-label="MES 원본 UI 준비">
             <h2>MES 원본 UI 준비</h2>
             <p role="status">단계: {({queued:"준비 예약",resolving:"코드 기준 확정",analyzing:"코드 분석",adapter_waiting:"개발자 구현 대기",building:"원본 화면 빌드",validating:"화면 검증",ready:"활성화 완료",failed:"준비 실패"} as Record<string,string>)[selected.ui_preparation.status]}</p>
@@ -326,7 +328,7 @@ export default function SourceSettings({
               <h2>코드 사용 범위 확인</h2>
               <p>
                 이 업무의 대화·기획·검토는 아래 분석 파일 중 요청과 관련된
-                발췌를 사용합니다. MES는 검증된 원본 화면 목록·요소 라벨·허용된 변경 정의도 모델에 전달합니다. 게시 후 시작하는 기획은 이 코드 기준과 디자인
+                발췌를 사용합니다. 원본 UI를 사용하는 업무는 검증된 원본 화면 목록·요소 라벨·허용된 변경 정의도 모델에 전달합니다. 게시 후 시작하는 기획은 이 코드 기준과 디자인
                 설정을 고정합니다.
               </p>
               <p>

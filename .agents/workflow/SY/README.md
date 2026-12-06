@@ -50,3 +50,5 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [PDF 첨부 업무 기획](2026-12-06-pdf-planning/README.md)
 
 - [2026-12-06 MES 원본 UI 준비·활성화](2026-12-06-mes-native-ui/README.md)
+
+- [2026-12-06 저장소 공통 원본 UI 활성화](2026-12-06-repository-native-ui/README.md)

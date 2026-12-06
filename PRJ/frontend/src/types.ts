@@ -81,7 +81,13 @@ export type Block = {
   presentation?: BlockPresentation | null;
 };
 export type NativeChange = { element_id: string; operation: "label" | "control" | "options" | "required" | "add" | "remove"; label?: string | null; control?: "text" | "select" | null; options?: string[]; required?: boolean | null };
-export type UiPreparation = { id: string | null; status: string; stage: string; error: string | null; retryable: boolean; total_screens: number; verified_screens: number };
+export type UiApp = { path: string; name: string; framework: string; files: number; lockfile: string | null };
+export type UiPreparation = { id: string | null; workflow_id?: string | null; status: string; stage: string; error: string | null; retryable: boolean; total_screens: number; verified_screens: number; app_path?: string | null; apps?: UiApp[]; requires_review?: boolean; adapter_hash?: string | null; validation_hash?: string | null };
+export type UiActivation = UiPreparation & {
+  adapter?: { build_commands?: string[][]; install?: string; kind?: string; summary: string; files: {path: string; content: string}[]; original_entrypoints: string[]; fixture_summary: string; limitations: string[]; screens: {id: string; title: string; path: string}[] } | null;
+  validation?: {passed: boolean; total: number; verified: number; comparisons: {id:string; source_path:string; original_image:string; native_image:string}[]; failures: {id:string; path?:string; errors:string[]}[]} | null;
+  model?: {provider:string; model:string; ai_mode:string}; snapshot_id?: string; files?: string[]; prompt_version?: string;
+};
 export type Screen = {
   native_changes?: NativeChange[];
   id: string;
@@ -117,7 +123,7 @@ export type ConversationBrief = {
 };
 export type PlanningIntent = "new_feature" | "improve" | "process";
 export type Snapshot = {
-  native_ui?: { preparation_id: string; snapshot_id: string; app: "mes_fe"; adapter_version: string; validation_version: string; bundle_hash: string; catalog_version: string } | null;
+  native_ui?: { preparation_id: string; snapshot_id: string; app: string; adapter_version: string; validation_version: string; bundle_hash: string; catalog_version: string } | null;
   planning?: Planning | null;
   prd: {
     title: string;
@@ -365,6 +371,7 @@ export type SourceContext = {
 };
 export type SourceModule = { name: string; path: string; paths: string[]; files: number };
 export type Source = {
+  prepare_ui?: boolean;
   ui_preparation?: UiPreparation | null;
   ui_republish_required?: boolean;
   knowledge_status?: "ready" | "failed" | null;
