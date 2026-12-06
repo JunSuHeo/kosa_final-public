@@ -12,7 +12,7 @@
 
 | 명령 | 동작 |
 | --- | --- |
-| `make up` | Ollama 연결 확인과 임베딩 모델 준비, Supabase 앱 기동, 접속 주소 출력. 기본 프로젝트·포트는 체크아웃별로 격리하며 `.env.supabase`에서 지정 가능 |
+| `make up` | Ollama 연결 확인과 임베딩 모델 준비, Supabase 앱 기동, 접속 주소 출력. 기본 프로젝트·포트는 체크아웃별로 격리하며 `.env.supabase`에서 지정 가능. `UI_RUNTIME_HOST_DIR`(기본 `~/.local/share/studio-ui-runtime`) 폴더가 있으면 원본 UI 런타임 서버도 함께 띄운다([원본 UI 런타임](PRJ/docs/source-ui-runtime.md)) |
 | `make ps` | 개발 서비스 상태와 할당된 포트 확인 |
 | `make logs` | 개발 로그 보기. Ctrl+C로 로그 보기를 끝낸다. |
 | `make down` | 개발 앱 종료. 외부 Supabase DB는 유지된다. |
