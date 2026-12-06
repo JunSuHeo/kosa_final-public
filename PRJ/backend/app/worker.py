@@ -4,11 +4,13 @@ import logging
 import time
 import uuid
 from psycopg.types.json import Jsonb
+from . import attachments
+from .generation import structured_completion
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
 from . import draft_revision, stage_evidence
-from .generation import generate
+from .generation import QUESTION_DISCUSSION_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
@@ -99,7 +101,7 @@ def _process(job_id):
         project = c.execute(
             "SELECT * FROM studio_projects WHERE id=%s", (job["project_id"],)
         ).fetchone()
-        explicit_revision = job["prompt_version"] == draft_revision.PROMPT_VERSION
+        explicit_revision = job["prompt_version"] in {draft_revision.PROMPT_VERSION, "revision.v2"}
         if not explicit_revision and draft_revision.state(c, project)["has_draft"]:
             raise RuntimeError("초안이 이미 생성됐습니다. 바꿀 내용을 직접 적어 AI에 수정을 요청해 주세요.")
         revision = c.execute(
@@ -143,6 +145,12 @@ def _process(job_id):
     }
     basis = revision.get("source_context")
     partial, usage = job["partial"], job["usage"]
+    if partial.get("document_ids"):
+        if job["stage"] == "documents":
+            job["stage"] = partial["document_initial_stage"]
+        context["documents"] = attachments.prepare(job, persist, structured_completion)
+        if job["kind"] == "discuss" and not persist(job_id, stage="discuss"):
+            return
     # The implementation pack of the base snapshot, or one this job already stored; never rebuilt or changed.
     pack = stage_evidence.implementation(revision) or partial.get("implementation_evidence")
     if explicit_revision and pack:
@@ -173,11 +181,11 @@ def _process(job_id):
         # The issues the user saw on the draft (semantic ones included). Policy check must see them, or it asks
         # which errors to fix on every answer round.
         context["issues"] = proposal["issues"]
-    enhanced = not explicit_revision and partial.get("pipeline_version") == "planning.v1"
+    enhanced = not explicit_revision and partial.get("pipeline_version") in {"planning.v1", "planning.v2"}
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
     if job["kind"] == "discuss":
-        if job["prompt_version"] == "business.v2" and job["ai_mode"] == "live":
+        if job["prompt_version"] in QUESTION_DISCUSSION_VERSIONS and job["ai_mode"] == "live":
             with connect() as c:
                 cases = reference_cases(c, s.question_feedback_dir / FILENAME, project, job)
             if cases:
@@ -223,7 +231,7 @@ def _process(job_id):
     if job["kind"] in {"revise", "repair"}:
         if explicit_revision:
             revision_context = {key: context[key] for key in (
-                "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui"
+                "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents"
             ) if key in context}
             revision_context["request_message_id"] = str(partial["history_cutoff"])
             original_planning = revision.get("planning")
@@ -234,7 +242,7 @@ def _process(job_id):
                 policies = result["planning"]["policies"]
                 if not {p["id"] for p in original_planning["policies"]} <= {p["id"] for p in policies}:
                     raise RuntimeError("이전 업무 정책이 누락되었습니다.")
-                removed = validate_evidence(policies, pipeline.messages_for(job), basis, original_planning["policies"])
+                removed = validate_evidence(policies, pipeline.messages_for(job), basis, original_planning["policies"], context.get("documents"))
                 if removed:
                     partial.setdefault("policy_evidence_removed", {})["revise"] = removed
 
@@ -312,6 +320,8 @@ def _process(job_id):
         candidate["design_profile"] = revision["design_profile"]
     if enhanced:
         candidate = pipeline.enrich(candidate, context, job, persist, generate)
+    if context.get("documents"):
+        candidate["document_sources"] = copy.deepcopy(context["documents"])
     issues, diff = review(revision, candidate)
     semantic = {"issues": [], "conflicts": []}
     if explicit_revision and not diff:
@@ -384,6 +394,7 @@ def _process(job_id):
         confirmed = c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         # Approval always compares against the confirmed revision, even when editing a draft.
         issues, diff = review(confirmed, candidate)
+        issues += attachments.snapshot_issues(c, p["id"], candidate)
         if enhanced or explicit_revision:
             issues += semantic["issues"]
         c.execute("UPDATE studio_proposals SET status='superseded' WHERE project_id=%s AND status='pending'", (p["id"],))

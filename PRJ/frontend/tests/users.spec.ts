@@ -301,7 +301,8 @@ test("업무 배정으로 같은 업무의 기획을 분리하고 배정 해제 
     .uncheck();
   await login(user, `/?project=${plans.user1}`, "user1");
   await expect(user.getByText(/업무 배정이 해제되어/)).toBeVisible();
-  await expect(user.locator(".draft-action")).toBeDisabled();
+  await expect(user.getByRole("button", { name: "AI 수정 요청", exact: true })).toBeDisabled();
+  await expect(user.getByRole("button", { name: "PDF 첨부", exact: true })).toBeDisabled();
   expect(
     (
       await request.get(

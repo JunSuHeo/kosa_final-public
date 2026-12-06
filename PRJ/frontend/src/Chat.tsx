@@ -1,3 +1,5 @@
+import { AttachmentCards, AttachmentPicker } from "./Attachments";
+import type { Attachment } from "./types";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -28,10 +30,10 @@ const stages = [
 ];
 export function Progress({ job }: { job: Job }) {
   const phases =
-    job.partial.pipeline_version === "planning.v1"
+    ["planning.v1", "planning.v2"].includes(job.partial.pipeline_version as string)
       ? [...stages.slice(1, 3), ...(job.kind === "generate" ? stages.slice(3) : [[job.kind, "수정 내용 반영"], ...stages.slice(-3)])]
       : job.kind === "discuss"
-      ? [["discuss", "말씀하신 업무를 정리하고 있어요"]]
+      ? [["discuss", "업무 초안 작성 중"]]
       : job.kind === "revise" || job.kind === "repair"
         ? [
             [
@@ -43,6 +45,10 @@ export function Progress({ job }: { job: Job }) {
             ["validation", "연결과 변경 검증"],
           ]
         : stages;
+  if (job.stage === "documents") {
+    const progress = job.partial.document_progress as { current: number; total: number; filename: string } | undefined;
+    return <div className="generation-progress" role="status"><LoaderCircle size={14} className="spin" /> PDF 분석 중 {progress ? `${progress.current}/${progress.total} · ${progress.filename}` : ""}</div>;
+  }
   const current = phases.findIndex(([key]) => key === job.stage);
   return (
     <div className="generation-progress">
@@ -313,7 +319,7 @@ export default function Chat({
   health: Health;
   selected: { id: string; title: string } | null;
   onClear: () => void;
-  onSend: (text: string, onAccepted?: () => void) => Promise<boolean>;
+  onSend: (text: string, onAccepted?: () => void, attachmentIds?: string[]) => Promise<boolean>;
   onAnswer: (a: Record<string, string>) => Promise<boolean>;
   onCancel: () => void;
   onReview: () => void;
@@ -325,6 +331,8 @@ export default function Chat({
   working: boolean;
 }) {
   const [text, setText, , textSaveFailed] = useTabDraft(tabDraftKey(draftScope, "chat", "input"), "");
+  const [files, setFiles, clearFiles, filesSaveFailed] = useTabDraft<Attachment[]>(tabDraftKey(draftScope, "chat-files", "input"), []);
+  const [uploading, setUploading] = useState(false);
   const [pendingQuestions, setPendingQuestions] = useState<Record<string, DialogueDraftState>>({});
   const composing = useRef(false);
   const questionDraftChanged = useRef((key: string, draft: DialogueDraftState) => {
@@ -348,8 +356,8 @@ export default function Chat({
   const grouped = currentQuestions.length > 1;
   const combinedReply = grouped && currentQuestions.every((question) => questionState(question)?.answer)
     ? currentQuestions.map((question) => `${question.title}\n답변: ${questionState(question).answer}`).join("\n\n") : "";
-  const unsent = canCompose && (!!text.trim() || currentQuestions.some((question) => questionState(question)?.pending));
-  const unsentSaveFailed = (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
+  const unsent = canCompose && (!!text.trim() || !!files.length || uploading || currentQuestions.some((question) => questionState(question)?.pending));
+  const unsentSaveFailed = (filesSaveFailed && !!files.length) || (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
   useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
   const questionSuffix = currentQuestions.map((question) =>
     `\n\n${question.title}${question.description ? `\n${question.description}` : ""}\n${question.options.join(" / ")}`,
@@ -359,13 +367,13 @@ export default function Chat({
     bottom.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "end" });
   }, [bundle.messages.length, job?.status]);
   const send = async () => {
-    if (text.trim() && !working && !locked) {
+    if ((text.trim() || files.length) && !uploading && !working && !locked) {
       const sent = text;
       const sentKey = tabDraftKey(draftScope, "chat", "input");
       // This send starts a new job, which replaces the questions shown now.
       const replacedKeys = currentQuestions.map(dialogueKey);
       // Clear them once the server accepts the send, even if the following refresh stalls.
-      if (await onSend(sent.trim(), () => replacedKeys.forEach(removeTabDraft))) {
+      if (await onSend(sent.trim(), () => { replacedKeys.forEach(removeTabDraft); clearFiles(); }, files.map((file) => file.id))) {
         const saved = readTabDraft<string | null>(sentKey, null);
         if (saved === sent) removeTabDraft(sentKey);
         if (saved === sent || saved === null)
@@ -387,11 +395,11 @@ export default function Chat({
           <span className="assistant-avatar">
             <Sparkles size={17} />
           </span>
-          <h3>{afterDraft ? "완성된 기획을 확인해 주세요." : "업무를 함께 정리해요."}</h3>
+          <h3>{afterDraft ? "완성된 기획을 확인해 주세요." : "업무 초안을 함께 다듬어요."}</h3>
           {afterDraft ? <p>AI 수정은 사용자가 바꿀 내용을 입력해 요청할 때 한 번 진행돼요.</p> : <p>
             현재 업무와 바꾸고 싶은 점을 이야기해 주세요.
             <br />
-            업무 내용이 정리되면 초안을 만들 수 있어요.
+            짧은 업무 초안을 먼저 보고, 상세 기획은 별도로 만들 수 있어요.
           </p>}
         </div>
         {bundle.messages.map((message, index) => (
@@ -404,6 +412,7 @@ export default function Chat({
             <div>{index === latestAssistant && questionSuffix && message.content.endsWith(questionSuffix)
               ? message.content.slice(0, -questionSuffix.length)
               : message.content}</div>
+            <AttachmentCards files={message.attachments || []} />
           </div>
         ))}
         {job?.status === "awaiting_answers" && (afterDraft ? (
@@ -467,7 +476,7 @@ export default function Chat({
             <p>
               {job.error || "이전 초안과 현업 확인본은 그대로 남아 있어요."}
             </p>
-            {(!afterDraft || (canRequestRevision && job.kind === "revise" && job.prompt_version === "revision.v1")) && <button
+            {(!afterDraft || (canRequestRevision && job.kind === "revise" && ["revision.v1", "revision.v2"].includes(job.prompt_version || ""))) && <button
               className="secondary small"
               onClick={onRetry}
               disabled={working || disabled || unsent}
@@ -502,6 +511,7 @@ export default function Chat({
             </button>
           </div>
         )}
+        <AttachmentPicker files={files} onChange={setFiles} onBusy={setUploading} disabled={locked || working} />
         <div className={`composer ${locked ? "is-locked" : ""}`}>
           <textarea
             rows={2}
@@ -547,14 +557,14 @@ export default function Chat({
                 <Square size={13} />
               </button>
             ) : afterDraft && canRequestRevision ? (
-              <button className="primary small" disabled={locked || !text.trim() || working} onClick={send}>
+              <button className="primary small" disabled={locked || (!text.trim() && !files.length) || uploading || working} onClick={send}>
                 AI 수정 요청
               </button>
             ) : !afterDraft ? (
               <button
                 className="send-button"
                 aria-label="업무 대화 보내기"
-                disabled={locked || !text.trim() || working}
+                disabled={locked || (!text.trim() && !files.length) || working || uploading}
                 onClick={send}
               >
                 <ArrowUp size={18} />
@@ -568,7 +578,7 @@ export default function Chat({
           onClick={onGenerate}
         >
           <Sparkles size={16} />
-          기획 초안 만들기
+          상세 기획 만들기
         </button>}
         {canCompose && (unsentSaveFailed || (!afterDraft && stepsSaveFailed)) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
         {!afterDraft && unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}

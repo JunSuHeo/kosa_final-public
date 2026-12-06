@@ -1798,6 +1798,208 @@
         }
       }
     },
+    "/api/attachments": {
+      "post": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Upload",
+        "operationId": "upload_api_attachments_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_api_attachments_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attachments/{attachment_id}": {
+      "get": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Get",
+        "operationId": "get_api_attachments__attachment_id__get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Remove",
+        "operationId": "remove_api_attachments__attachment_id__delete",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attachments/{attachment_id}/content": {
+      "get": {
+        "tags": [
+          "attachments"
+        ],
+        "summary": "Content",
+        "operationId": "content_api_attachments__attachment_id__content_get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -3247,6 +3449,26 @@
         "type": "object",
         "title": "BlockPresentation"
       },
+      "Body_upload_api_attachments_post": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "file"
+        ],
+        "title": "Body_upload_api_attachments_post"
+      },
       "ChangeTask": {
         "properties": {
           "id": {
@@ -3468,6 +3690,25 @@
         ],
         "title": "Conditions"
       },
+      "ConsentModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "ConsentModel"
+      },
       "DecisionInput": {
         "properties": {
           "expected_version": {
@@ -3561,6 +3802,233 @@
         "additionalProperties": false,
         "type": "object",
         "title": "DesignProfile"
+      },
+      "DocumentAnalysis": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPage"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Pages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "summary",
+          "pages"
+        ],
+        "title": "DocumentAnalysis"
+      },
+      "DocumentEvidence": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "document",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Quote"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "quote"
+        ],
+        "title": "DocumentEvidence"
+      },
+      "DocumentPage": {
+        "properties": {
+          "page": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Page"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 6000,
+            "title": "Text"
+          },
+          "requirements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Requirements"
+          },
+          "visuals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Visuals"
+          },
+          "uncertainties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Uncertainties"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "page",
+          "text",
+          "requirements",
+          "visuals",
+          "uncertainties"
+        ],
+        "title": "DocumentPage"
+      },
+      "DocumentPolicy": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "statement": {
+            "type": "string",
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Statement"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "unresolved",
+              "excluded",
+              "superseded"
+            ],
+            "title": "Status"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "user",
+              "user_document",
+              "existing_code",
+              "inference"
+            ],
+            "title": "Origin"
+          },
+          "evidence": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Evidence"
+                },
+                {
+                  "$ref": "#/components/schemas/DocumentEvidence"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Evidence"
+          },
+          "replaces": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Replaces"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "statement",
+          "status",
+          "origin",
+          "evidence",
+          "replaces"
+        ],
+        "title": "DocumentPolicy"
+      },
+      "DocumentSource": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Filename"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "ai_mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "mock"
+            ],
+            "title": "Ai Mode"
+          },
+          "prompt_version": {
+            "type": "string",
+            "const": "document.v1",
+            "title": "Prompt Version"
+          },
+          "analysis": {
+            "$ref": "#/components/schemas/DocumentAnalysis"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "sha256",
+          "provider",
+          "model",
+          "ai_mode",
+          "prompt_version",
+          "analysis"
+        ],
+        "title": "DocumentSource"
       },
       "Edge": {
         "properties": {
@@ -4010,8 +4478,17 @@
           "request": {
             "type": "string",
             "maxLength": 8000,
-            "minLength": 1,
-            "title": "Request"
+            "title": "Request",
+            "default": ""
+          },
+          "attachment_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Attachment Ids"
           },
           "target_id": {
             "anyOf": [
@@ -4040,8 +4517,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "base_version",
-          "request"
+          "base_version"
         ],
         "title": "JobInput"
       },
@@ -4255,6 +4731,61 @@
         ],
         "title": "Planning"
       },
+      "PlanningV2": {
+        "properties": {
+          "traces": {
+            "items": {
+              "$ref": "#/components/schemas/Trace"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Traces"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/Scenario"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Scenarios"
+          },
+          "simulation": {
+            "$ref": "#/components/schemas/Simulation"
+          },
+          "version": {
+            "type": "string",
+            "const": "planning.v2",
+            "title": "Version"
+          },
+          "policies": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPolicy"
+            },
+            "type": "array",
+            "maxItems": 300,
+            "title": "Policies"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "Gaps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "traces",
+          "scenarios",
+          "simulation",
+          "version",
+          "policies",
+          "gaps"
+        ],
+        "title": "PlanningV2"
+      },
       "Policy": {
         "properties": {
           "id": {
@@ -4393,8 +4924,17 @@
           "idea": {
             "type": "string",
             "maxLength": 8000,
-            "minLength": 3,
-            "title": "Idea"
+            "title": "Idea",
+            "default": ""
+          },
+          "attachment_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Attachment Ids"
           },
           "title": {
             "type": "string",
@@ -4495,9 +5035,6 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "idea"
-        ],
         "title": "ProjectInput"
       },
       "PublicationPreviewInput": {
@@ -4516,25 +5053,6 @@
         "additionalProperties": false,
         "type": "object",
         "title": "PublicationPreviewInput"
-      },
-      "ConsentModel": {
-        "properties": {
-          "provider": {
-            "type": "string",
-            "title": "Provider"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "provider",
-          "model"
-        ],
-        "title": "ConsentModel"
       },
       "PublishInput": {
         "properties": {
@@ -4760,7 +5278,13 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["developer", "planner", "security", "ux", "qa"]
+                "enum": [
+                  "developer",
+                  "planner",
+                  "security",
+                  "ux",
+                  "qa"
+                ]
               },
               {
                 "type": "null"
@@ -5452,9 +5976,27 @@
                 "$ref": "#/components/schemas/Planning"
               },
               {
+                "$ref": "#/components/schemas/PlanningV2"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Planning"
+          },
+          "document_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DocumentSource"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Sources"
           },
           "source_context": {
             "anyOf": [
@@ -5613,40 +6155,6 @@
         ],
         "title": "SourceContext"
       },
-      "SourceModule": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 300,
-            "title": "Name"
-          },
-          "path": {
-            "type": "string",
-            "title": "Path"
-          },
-          "paths": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 5,
-            "title": "Paths"
-          },
-          "files": {
-            "type": "integer",
-            "title": "Files"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "path",
-          "paths",
-          "files"
-        ],
-        "title": "SourceModule"
-      },
       "SourceInput": {
         "properties": {
           "name": {
@@ -5699,6 +6207,40 @@
           "ref"
         ],
         "title": "SourceInput"
+      },
+      "SourceModule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Name"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Paths"
+          },
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "path",
+          "paths",
+          "files"
+        ],
+        "title": "SourceModule"
       },
       "SourceStyle": {
         "properties": {

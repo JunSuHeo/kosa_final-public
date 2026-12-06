@@ -38,6 +38,19 @@ class PolicyAnalysis(Model):
     gaps: list[str] = Field(max_length=40)
 
 
+class DocumentEvidence(Evidence):
+    kind: Literal["document"]
+
+
+class DocumentPolicy(Policy):
+    origin: Literal["user", "user_document", "existing_code", "inference"]
+    evidence: list[Evidence | DocumentEvidence] = Field(max_length=20)
+
+
+class PolicyAnalysisV2(PolicyAnalysis):
+    policies: list[DocumentPolicy] = Field(max_length=300)
+
+
 class Condition(Model):
     field_id: str
     op: Literal["eq", "ne", "lt", "lte", "gt", "gte", "in", "exists"]
@@ -159,6 +172,11 @@ class Planning(Experience):
     version: Literal["planning.v1"] = "planning.v1"
     policies: list[Policy] = Field(max_length=300)
     gaps: list[str] = Field(max_length=40)
+
+
+class PlanningV2(Planning):
+    version: Literal["planning.v2"]
+    policies: list[DocumentPolicy] = Field(max_length=300)
 
 
 class Finding(Model):

@@ -3,14 +3,15 @@ import copy
 import hashlib
 import json
 from .db import connect
-from .planning_schema import Planning
+from .planning_schema import Planning, PlanningV2
+from .document_schema import evidence_pages, page_text
 
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def validate_evidence(policies, messages, source, previous=None):
+def validate_evidence(policies, messages, source, previous=None, documents=None):
     """Check policy provenance in place; raises RuntimeError for a structurally wrong policy.
 
     Provenance rules (a confirmed policy needs evidence of the kind its origin names) are checked on the model output
@@ -22,6 +23,7 @@ def validate_evidence(policies, messages, source, previous=None):
     removals: IDs and reasons, never quotes."""
     messages = {str(m["id"]): m["content"] for m in messages if m.get("role", "user") == "user"}
     code = {e["id"]: e["quote"] for e in (source or {}).get("evidence", [])}
+    pages = evidence_pages(documents or [])
     ids = {p["id"] for p in policies}
     if len(ids) != len(policies):
         raise RuntimeError("업무 정책 ID가 중복되었습니다.")
@@ -31,15 +33,17 @@ def validate_evidence(policies, messages, source, previous=None):
         if policy["status"] == "confirmed" and (policy["origin"] == "inference" or not policy["evidence"]):
             raise RuntimeError("확정 정책에 확인 가능한 근거가 필요합니다.")
         for evidence in policy["evidence"]:
-            if policy["status"] == "confirmed" and ((policy["origin"] == "user" and evidence["kind"] != "message") or (policy["origin"] == "existing_code" and evidence["kind"] != "code")):
+            if policy["status"] == "confirmed" and ((policy["origin"] == "user" and evidence["kind"] != "message") or (policy["origin"] == "existing_code" and evidence["kind"] != "code") or (policy["origin"] == "user_document" and evidence["kind"] != "document")):
                 raise RuntimeError("확정 정책의 출처 종류가 일치하지 않습니다.")
     removed, before = [], {p["id"]: p["status"] for p in previous or []}
     by_id = {p["id"]: p for p in policies}
     for policy in policies:
         kept, dropped = [], []
         for evidence in policy["evidence"]:
-            original = (messages if evidence["kind"] == "message" else code).get(evidence["id"])
+            page = pages.get(evidence["id"]) if evidence["kind"] == "document" else None
+            original = (page_text(page) if page else None) if evidence["kind"] == "document" else (messages if evidence["kind"] == "message" else code).get(evidence["id"])
             reason = ("unknown_evidence" if not original else
+                      "uncertain_document" if page and page["uncertainties"] and policy["status"] == "confirmed" else
                       None if evidence["quote"].strip() and evidence["quote"] in original else "quote_mismatch")
             if reason:
                 dropped.append({"kind": evidence["kind"], "id": evidence["id"], "reason": reason})
@@ -71,7 +75,7 @@ def planning_issues(snapshot):
     raw = snapshot.get("planning")
     if not raw:
         return []
-    p = Planning.model_validate(raw)
+    p = (PlanningV2 if raw.get("version") == "planning.v2" else Planning).model_validate(raw)
     issues = []
 
     def issue(target, message, severity="blocking"):
@@ -136,7 +140,17 @@ def planning_issues(snapshot):
             if len(row) != len(table.field_ids) or any(f in field_map and not value_ok(field_map[f], v) for f, v in zip(table.field_ids, row)):
                 issue(target, "가상 표의 열 또는 값 형식이 맞지 않습니다.")
 
+    pages = evidence_pages(snapshot.get("document_sources") or [])
     for policy in p.policies:
+        if p.version == "planning.v2" and policy.status == "confirmed":
+            expected = {"user": "message", "user_document": "document", "existing_code": "code"}.get(policy.origin)
+            if any(e.kind != expected for e in policy.evidence):
+                issue(policy.id, "확정 정책의 출처 종류가 일치하지 않습니다.")
+        for e in policy.evidence:
+            if e.kind == "document":
+                page = pages.get(e.id)
+                if not page or not e.quote.strip() or e.quote not in page_text(page) or (policy.status == "confirmed" and page["uncertainties"]):
+                    issue(policy.id, "문서의 쪽수·인용·판독 상태를 확인해 주세요.")
         for replaced in policy.replaces:
             if any(x.id == replaced and x.status != "superseded" for x in p.policies):
                 issue(policy.id, "대체된 이전 정책은 적용 중 상태로 남길 수 없습니다.")

@@ -187,3 +187,7 @@ Environment="OLLAMA_HOST=172.17.0.1:11434"
 기존 Gortex 인덱스를 사용한 DB에는 `enable-source-knowledge`를 다시 실행한다. `gortex_version` 컬럼의 이름을 `graph_version`으로 바꾸며 데이터는 보존한다. 분석 버전이 바뀌므로 저장소를 다시 분석하고, 새 스냅샷을 기획에 사용하려면 다시 게시한다. 같은 DB를 쓰는 모든 API·worker를 함께 갱신한다.
 
 옵션 통합 테스트는 표준 테스트와 같은 mock 인증·AI 설정 및 별도 `studio_test` DB를 전제로 한다. pgvector가 설치된 해당 DB를 지정하고, `PRJ/backend`에서 `STUDIO_TEST_GRAPHIFY=/절대경로/graphify uv run --frozen pytest -q tests/test_source_knowledge.py`를 실행한다. 테스트는 임베딩 결과를 대체한다.
+
+## PDF 저장 볼륨
+
+`studio-attachments`를 API에 rw, worker에 ro로 같은 ATTACHMENTS_DIR에 마운트한다. 첨부 POST만 11MiB 요청을 허용한다. backend·E2E 검증의 Compose 프로젝트·DB·첨부 볼륨은 실제 서비스와 분리한다. DB 이전 도구는 첨부 메타데이터를 포함하나 파일 바이트는 별도 복원해야 한다. [백업·복원·검증](../docs/pdf-planning.md#저장운영).

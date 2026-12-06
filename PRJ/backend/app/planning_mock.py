@@ -16,6 +16,12 @@ def result(stage, ctx):
                     continue
                 policies.append({"id": key, "statement": message["content"][:2000], "status": "confirmed", "origin": "user",
                                  "evidence": [{"kind": "message", "id": str(message["id"]), "quote": message["content"][:1000]}], "replaces": []})
+        for doc in ctx.get("documents", []):
+            for page in doc["analysis"]["pages"]:
+                key = f"policy-document-{doc['id']}-{page['page']}"
+                if page["text"] and not any(p["id"] == key for p in policies):
+                    policies.append({"id": key, "statement": page["text"][:2000], "status": "unresolved" if page["uncertainties"] else "confirmed",
+                                     "origin": "user_document", "evidence": [{"kind": "document", "id": f"{doc['id']}:{page['page']}", "quote": page["text"][:1000]}], "replaces": []})
         return {"policies": policies, "conflicts": [], "gaps": []}
     candidate = ctx["candidate"]
     policies = [p["id"] for p in ctx["planning_policies"] if p["status"] == "confirmed"]

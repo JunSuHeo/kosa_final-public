@@ -412,12 +412,13 @@ export default function App() {
       setError("이 화면을 사용할 권한이 없어 업무 홈으로 이동했습니다.");
     }
   }, [authed, health, page, projectId, viewingShared, identity]);
-  const create = async (idea: string, source: Source, intent: PlanningIntent) =>
+  const create = async (idea: string, source: Source, intent: PlanningIntent, attachmentIds: string[] = []) =>
     !!(await run(async () => {
       const owner = identity!.account.id;
       const key = tabDraftKey(owner, "intake", source.id);
       const payload = {
         idea,
+        attachment_ids: attachmentIds,
         source_id: source.id,
         code_snapshot_id: source.published_snapshot_id,
         source_publication_id: source.publication_id,
@@ -623,7 +624,7 @@ export default function App() {
         await refresh().catch(handleError);
       }
     }));
-  const send = async (request: string, onAccepted?: () => void, targetId = selectedItem?.id || null) =>
+  const send = async (request: string, onAccepted?: () => void, targetId = selectedItem?.id || null, attachmentIds: string[] = []) =>
     !!(await run(async () => {
       if (!bundle || !projectId || !identity || (afterDraft && !canRequestRevision)) return;
       const owner = identity.account.id;
@@ -634,6 +635,7 @@ export default function App() {
         base_version: bundle.project.current_version,
         kind,
         request,
+        attachment_ids: attachmentIds,
         target_id: targetId,
         base_proposal_id: bundle.proposal?.id || null,
       };
@@ -927,6 +929,7 @@ export default function App() {
           />
         ) : page === "intake" && allowed("plans.create") ? (
           <Intake
+            key={`${identity!.account.id}:${new URLSearchParams(location.search).get("source") || "none"}`}
             draftOwner={identity!.account.id}
             navigation={navigation}
             accountMenu={accountMenu}
@@ -1087,7 +1090,7 @@ export default function App() {
                   health={health}
                   selected={selectedItem || null}
                   onClear={() => setSelected(null)}
-                  onSend={send}
+                  onSend={(text, onAccepted, ids) => send(text, onAccepted, selectedItem?.id || null, ids)}
                   onAnswer={submitAnswers}
                   onCancel={() =>
                     run(async () => {
@@ -1311,7 +1314,7 @@ export default function App() {
             )}
             {conversationStage && (
               <div className="journey-stage" role="status">
-                1 업무 대화 · 내용을 정리한 뒤 기획 초안을 만듭니다
+                1 업무 초안 · 대화로 다듬은 뒤 상세 기획을 만듭니다
               </div>
             )}
             {canGiveFeedback && viewIsCandidate && !edit && feedbackDraft && feedbackTarget &&
@@ -1519,11 +1522,11 @@ export default function App() {
                   <h1>수정할 초안이나 현업 확인본이 없어요.</h1>
                 ) : (
                   <>
-                    <span className="eyebrow">업무 정리</span>
-                    <h1>업무를 정리하면 기획이 시작됩니다.</h1>
+                    <span className="eyebrow">업무 초안</span>
+                    <h1>업무 초안을 보며 구체화해 보세요.</h1>
                     <p>
-                      대화로 현재 업무와 바꾸고 싶은 내용을 정리한 뒤<br />
-                      ‘기획 초안 만들기’를 눌러 주세요.
+                      대화에서 짧은 업무 초안을 확인하고 다듬은 뒤<br />
+                      ‘상세 기획 만들기’로 문서와 화면 시안을 만들어 보세요.
                     </p>
                     {bundle.project.conversation_brief && (
                       <div className="brief-summary">
@@ -1544,6 +1547,14 @@ export default function App() {
                             {bundle.project.conversation_brief.desired_change ||
                               "확인 중"}
                           </dd>
+                          {bundle.project.conversation_brief.rules.length > 0 && <>
+                            <dt>결정한 업무 규칙</dt>
+                            <dd>{bundle.project.conversation_brief.rules.join("\n")}</dd>
+                          </>}
+                          {bundle.project.conversation_brief.open_questions.length > 0 && <>
+                            <dt>확인사항 · 미정</dt>
+                            <dd>{bundle.project.conversation_brief.open_questions.join("\n")}</dd>
+                          </>}
                         </dl>
                       </div>
                     )}
@@ -1553,7 +1564,7 @@ export default function App() {
                         disabled={busy || working || hasUnsent}
                         onClick={() => void writeDraft()}
                       >
-                        기획 초안 만들기 <ArrowRight size={16} />
+                        상세 기획 만들기 <ArrowRight size={16} />
                       </button>
                     )}
                   </>

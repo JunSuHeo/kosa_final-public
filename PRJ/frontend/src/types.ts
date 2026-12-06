@@ -203,7 +203,7 @@ export type Bundle = {
   revision: Revision;
   proposal: Proposal | null;
   job: Job | null;
-  messages: { id: number; role: "user" | "assistant"; content: string }[];
+  messages: { attachments?: Attachment[]; id: number; role: "user" | "assistant"; content: string }[];
   revisions: Omit<Revision, "snapshot">[];
   screen_previews?: Record<string, string>;
   ui_runtime?: UiRuntime | null;
@@ -457,3 +457,10 @@ export type SourceUiMessage =
   | { type: "studio-rendered"; screenId: string }
   | { type: "studio-navigate"; screenId: string }
   | { type: "studio-error"; message: string };
+
+export type Attachment = {
+  id: string; filename: string; size_bytes: number; page_count: number;
+  status: "uploaded" | "analyzing" | "ready" | "failed"; error: string | null;
+  analysis: { summary: string; pages: { page: number; text: string; requirements: string[]; visuals: string[]; uncertainties: string[] }[] } | null;
+  created_at: string;
+};

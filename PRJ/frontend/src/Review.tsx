@@ -218,7 +218,7 @@ function ChangeReview({
           <CheckCheck size={30} />
           <h3>아직 확인할 문서가 없어요</h3>
           <p>
-            기획 파트너와 업무를 정리한 뒤 ‘기획 초안 만들기’를 눌러 주세요.
+            기획 파트너와 업무 초안을 다듬은 뒤 ‘상세 기획 만들기’를 눌러 주세요.
           </p>
           <button className="primary" onClick={() => onDiscuss()}>
             업무 대화로 이동

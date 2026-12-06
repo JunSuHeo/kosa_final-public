@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     ui_runtime_url: str = ""
     ui_runtime_dir: str = ""
     question_feedback_dir: Path = Path("../.research/question-feedback")
+    attachments_dir: Path = Path("../.local/attachments")
 
     @model_validator(mode="after")
     def valid_modes(self):

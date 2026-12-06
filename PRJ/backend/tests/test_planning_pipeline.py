@@ -100,6 +100,55 @@ def test_critical_conflicts_wait_answer_round_and_idempotence(client, repos, mon
     assert client.post(url, json=body).status_code == 200
 
 
+def test_all_answer_rounds_reach_generation_repair_and_semantic_review(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    seen = {}
+    def capture(stage, context, job):
+        result, usage = original(stage, context, job)
+        decisions = context.get("decisions", [])
+        if stage == "policy_check":
+            if decisions:
+                result["policies"].append({"id": "policy-optional", "statement": "비고 선택은 선택 사항이다.",
+                    "status": "confirmed", "origin": "user", "replaces": [],
+                    "evidence": [{"kind": "message", "id": decisions[0]["message_id"], "quote": decisions[0]["content"]}]})
+            if len(decisions) < 2:
+                result["conflicts"] = [{"key": "optional" if not decisions else "history", "title": "비고 선택 필수 여부" if not decisions else "삭제 시 기록 처리",
+                    "options": ["선택 사항", "필수"] if not decisions else ["기존 기록 보존", "삭제 금지"],
+                    "policy_ids": [result["policies"][0]["id"]], "reason": "등록 조건 또는 기존 기록 처리 기준을 확인합니다."}]
+        elif stage in {"prd", "features", "flow", "wireframes", "implementation", "experience", "repair", "semantic_review"}:
+            seen.setdefault(stage, []).append(copy.deepcopy(decisions))
+            if stage == "semantic_review":
+                if len(decisions) != 2:
+                    result["conflicts"] = [{"key": "optional-again", "title": "비고 선택 필수 여부", "options": ["선택 사항", "필수"],
+                        "policy_ids": [context["planning_policies"][0]["id"]], "reason": "이전 답변이 입력에 없습니다."}]
+                elif len(seen[stage]) == 1:
+                    result["issues"] = [{"severity": "blocking", "target": "planning", "message": "합의 반영을 보정합니다."}]
+        return result, usage
+    monkeypatch.setattr(worker, "generate", capture)
+    current = job(client, pid, "generate")
+    jid = current["job"]["id"]
+    for answer in ("선택 사항", "기존 기록 보존"):
+        waiting = current["job"]
+        assert waiting["status"] == "awaiting_answers"
+        body = {"base_version": 0, "question_round": waiting["partial"]["question_round"],
+                "answers": {waiting["questions"][0]["key"]: answer}}
+        assert client.post(f"/api/projects/{pid}/jobs/{jid}/answers", json=body).status_code == 200
+        worker.process(jid)
+        current = bundle(client, pid)
+    assert current["job"]["status"] == "waiting_review", current["job"]
+    decisions = current["job"]["partial"]["decisions"]
+    assert set(seen) == {"prd", "features", "flow", "wireframes", "implementation", "experience", "repair", "semantic_review"}
+    assert all(rounds == decisions for calls in seen.values() for rounds in calls)
+    assert len(seen["prd"]) == 1 and len(seen["semantic_review"]) == 2
+    assert decisions[0]["questions"][0]["title"] == "비고 선택 필수 여부"
+    assert "선택 사항" in decisions[0]["content"] and "기존 기록 보존" in decisions[1]["content"]
+    with connect() as c:
+        for decision in decisions:
+            message = c.execute("SELECT content FROM studio_messages WHERE id=%s AND project_id=%s", (decision["message_id"], pid)).fetchone()
+            assert message["content"] == decision["content"]
+
+
 def test_semantic_blocker_repair_once_and_approval_cannot_bypass(client, repos, monkeypatch):
     pid = ready(client, repos)
     original = worker.generate
