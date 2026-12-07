@@ -5,7 +5,7 @@ import {
   type Edge, type Node, type NodeProps,
 } from "@xyflow/react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from "d3-force";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { Brand } from "./BusinessHome";
 import type { CodeGraph as Graph, CodeGraphFile, Source } from "./types";
 
@@ -231,7 +231,10 @@ export default function CodeGraphView({
     if (!selected) return;
     api<Graph>(`/api/sources/${selected.id}/snapshots/${selected.current_snapshot_id}/knowledge/graph`)
       .then((result) => active && setGraph(result))
-      .catch((e: unknown) => active && setFailed(e instanceof Error ? e.message : "코드 그래프를 불러올 수 없습니다."));
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 401) onError(e);
+        else if (active) setFailed(e instanceof Error ? e.message : "코드 그래프를 불러올 수 없습니다.");
+      });
     return () => { active = false; };
   }, [selected?.id, selected?.current_snapshot_id]);
   return (
