@@ -204,3 +204,32 @@ def test_reused_index_must_match_model_and_graph_version():
         ev.index_options(Connection(row), snapshot, "nomic-embed-text", "graphify 0.9.124")
     with pytest.raises(SystemExit):
         ev.index_options(Connection(row), snapshot, "embeddinggemma", "graphify 0.9.125")
+
+
+def test_tuning_grid_names_and_default():
+    assert len(ev.TUNING) == 12 and set(ev.TUNING) <= ev.HYBRID and set(ev.TUNING) <= set(ev.STRATEGIES)
+    assert "tune_kw1_gw0.5_d20" in ev.TUNING and "tune_kw0.5_gw0.5_d20" in ev.TUNING  # the old and the new product default
+
+
+def test_llm_file_pick_parses_and_scores_on_the_studio_budget():
+    import llm_file_pick as lp
+    files = ["a.ts", "b.ts", "c.ts", "d.ts"]
+    assert lp.parse_paths('{"paths": ["b.ts", "x.ts", "b.ts", "a.ts"]}', files) == (["b.ts", "a.ts"], 1)
+    with pytest.raises(ValueError):
+        lp.parse_paths('{"files": []}', files)
+    golden = {"cases": [{"id": "k1", "repo": "mes-fe", "expected_paths": ["a.ts", "c.ts"]}]}
+    strategies = {"hybrid_tests": {"recall@bundle": 0.5, "recall@5": 0.5, "recall@10": 0.5},
+                  "hybrid_tests:no_rules": {"bundle_files": 1}}
+    rows = lp.score_cases(golden, {"k1": {"paths": ["c.ts", "a.ts"]}}, [{"id": "k1", "strategies": strategies}])
+    assert rows[0]["k"] == 1 and rows[0]["llm"]["recall@bundle"] == 0.5 and rows[0]["llm"]["recall@all"] == 1.0
+
+
+def test_llm_file_pick_records_each_case_once(tmp_path):
+    import llm_file_pick as lp
+    record = lp.pick_one({"id": "k1", "repo": "r", "request": "q"}, ["a.ts"], tmp_path, "key",
+                         lambda body, key, timeout: (200, {"choices": [{"finish_reason": "stop", "message": {"content": '{"paths": ["a.ts"]}'}}]}),
+                         "m")
+    assert record["status"] == "ok" and record["paths"] == ["a.ts"]
+    again = lp.pick_one({"id": "k1", "repo": "r", "request": "q"}, ["a.ts"], tmp_path, "key",
+                        lambda *a: (_ for _ in ()).throw(AssertionError("called twice")), "m")
+    assert again["paths"] == ["a.ts"]  # an existing record is never called again

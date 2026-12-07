@@ -2,6 +2,8 @@
 
 사전 등록: [retrieval-golden-v3-preregistration.md](retrieval-golden-v3-preregistration.md). 케이스: `PRJ/scripts/knowledge_retrieval/golden_v3.json` 500개(작성본), `golden_v3_reviewed.json` 476개(전수 판정으로 고친 정답).
 
+> 이 문서의 "제품 기본값"은 2026-12-07 설정 실험 전 값(키워드 투표 비중 1)이다. 실험 뒤 기본값은 `KEYWORD_WEIGHT = 0.5`로 바뀌었다: [설정 실험과 LLM 비교 결과](retrieval-tuning-llm-compare-results-2026-12-07.md).
+
 ## 결론
 
 - Studio 기본 검색은 MES 399개 케이스(전수 판정으로 고친 정답)에서 정답 파일의 **72.4%**를 기획 모델에 넘기는 근거 묶음에 담았다.

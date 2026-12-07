@@ -466,6 +466,7 @@ GRAPH_WEIGHT = 0.5  # graph neighbours are indirect evidence; let direct matches
 RRF_DEPTH = 20  # only each retriever's top paths vote; long noisy tails would otherwise outvote strong single hits
 MAX_RULE_FILES = 3
 FUSE_KEYWORD = True  # False fuses only the vector and graph ranks; keyword scores still order chunks in a file
+KEYWORD_WEIGHT = 0.5  # word matches on Korean labels and comments outvoted embeddings (docs/retrieval-tuning-llm-compare-results-2026-12-07.md)
 DEMOTE_TESTS = True
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "e2e"}
 TEST_NAME = re.compile(r"^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$|(?:Test|Tests|IT)\.java$")
@@ -550,14 +551,15 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
     if semantic:  # without a code candidate the evidence is keyword_graph, whatever the vector search returned
         retrieval = "hybrid"
     voting = keyword if FUSE_KEYWORD else []
-    ranked = fuse(voting, semantic)
+    keyword_weight = KEYWORD_WEIGHT if semantic else 1  # only the hybrid mix was tuned; keyword_graph keeps the full vote
+    ranked = fuse(voting, semantic, weights=[keyword_weight, 1])
     graph = []
     if index:
         seeds = {path: 1 / (rank + 1) for rank, path in enumerate(ranked[:8])}
         reach = source_knowledge.expand(index.get("graph"), seeds, links=index.get("links"))
         graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
                  if path in files and path not in rule]
-        ranked = fuse(voting, semantic, graph, weights=[1, 1, GRAPH_WEIGHT])
+        ranked = fuse(voting, semantic, graph, weights=[keyword_weight, 1, GRAPH_WEIGHT])
     order = {path: rank for rank, path in enumerate(ranked)}
     # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
     lines_before = {}
