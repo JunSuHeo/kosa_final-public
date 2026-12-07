@@ -23,6 +23,7 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/SharedProject.tsx` | 공유 기획 읽기 전용 화면, 보기(버전)·탭 주소 |
 | `frontend/src/useSharedResource.ts` | 공유 API 조회, 재확인, 취소와 접근 거부 처리 |
 | `frontend/src/Sources.tsx` | `SourcePicker`, `CodePreview`, `Evidence`, `ImplementationDocument`(고정 코드 근거 아래에 `implementation_evidence`가 있으면 "구현 계획 추가 근거") |
+| `frontend/src/CodeGraph.tsx` | 관리자 **코드 그래프** 화면(`/?view=graph`, `sources.manage`). 지식 인덱스가 준비된 업무의 파일 그래프를 d3-force로 고정 400회 계산해 React Flow로 표시한다. 색은 Graphify 모듈 그룹 또는 폴더(상위 8개 그룹 외 회색), 원 크기는 연결 수, 간선 색은 관계 종류다. 파일을 누르면 이웃만 강조한다. 회귀는 mock API의 `code-graph.spec.ts` |
 | `frontend/src/styles.css` | 공통 스타일과 반응형 레이아웃 |
 
 별도 전역 상태 라이브러리나 라우터 없이 hooks와 History API를 사용한다. 프로젝트 주소는 `/?project=<id>`다. 비동기 처리를 바꿀 때 프로젝트 전환·언마운트 후 늦게 도착한 응답이 현재 화면을 덮어쓰지 않는지 확인한다.
