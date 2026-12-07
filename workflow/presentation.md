@@ -77,9 +77,9 @@ flowchart LR
 - **주요 기술:** GitHub Actions · Python · Codex CLI · JSON 설정
 - **실행 환경:** macOS ARM64에 GitHub Actions self-hosted Runner 구성
 
-macOS Runner에서 Codex CLI와 프로젝트 검사를 실행합니다. 프로젝트별 설정으로 같은 개발 흐름을 재사용합니다.
-variable- WORKFLOW_CONFIG_PATH 에 config파일 변경으로 프로젝트 변경
-각 프로젝트의 .AGENTS.md 파일이나 공통 AI설정을 coding agent가 사용함.
+- macOS Runner에서 Codex CLI와 프로젝트 검사를 실행합니다. 프로젝트별 설정으로 같은 개발 흐름을 재사용합니다.
+- variable- WORKFLOW_CONFIG_PATH 에 config파일 변경으로 프로젝트 변경
+- 각 프로젝트의 .AGENTS.md 파일이나 공통 AI설정을 coding agent가 사용함.
 
 ---
 
