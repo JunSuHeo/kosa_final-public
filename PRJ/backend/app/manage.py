@@ -125,8 +125,11 @@ def main():
         # stdout carries the archive; the summary goes to stderr.
         entries = export_bundles(sys.stdout.buffer)
         for entry in entries:
-            print(entry['outcome'], entry['preparation_id'], entry['source_name'], file=sys.stderr)
-        if any(entry['outcome'] != 'exported' for entry in entries):
+            label = entry['outcome'] if entry['current'] else entry['outcome'] + ' (past)'
+            print(label, entry['preparation_id'], entry['source_name'], file=sys.stderr)
+        # A past bundle may exist only on another machine, so missing (past) passes. Invalid always fails:
+        # the local files differ from the verified hash, which is a broken volume here, not a bundle kept elsewhere.
+        if any(entry['outcome'] == 'invalid' or (entry['current'] and entry['outcome'] != 'exported') for entry in entries):
             raise SystemExit(1)
     elif args.command == 'import-ui-bundles':
         from .ui_bundles import ArchiveError, import_bundles

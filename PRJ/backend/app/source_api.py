@@ -323,15 +323,20 @@ def register_source(inp: SourceInput, owner: User):
 def refresh_source(source_id: UUID, owner: User):
     with connect() as c:
         source = owned_source(c, source_id, owner, lock=True)
-        if native_ui.applies(source):
-            row = native_ui.enqueue(c, source, resolve_new=True)
-            return {"id": row["snapshot_id"], "status": "queued", "ui_preparation": native_ui.summary(c, source)}
         try:
             sha, dirty = resolve(source)
         except (RepositoryError, OSError) as error:
             message = str(error) if isinstance(error, RepositoryError) else "저장소에 접근할 수 없습니다."
             c.execute("UPDATE studio_sources SET last_error=%s WHERE id=%s", (message, source_id))
             return {"status": "failed", "error": message}
+        if native_ui.applies(source):
+            current = source["current_snapshot_id"] and c.execute(
+                "SELECT commit_sha,analysis_version FROM studio_code_snapshots WHERE id=%s", (source["current_snapshot_id"],)).fetchone()
+            changed = (dirty or not current or current["commit_sha"] != sha
+                       or current["analysis_version"].split(".retry-", 1)[0] != analysis_version(source))
+            c.execute("UPDATE studio_sources SET last_error=NULL,working_tree_dirty=%s WHERE id=%s", (dirty, source_id))
+            row = native_ui.enqueue(c, source, resolve_new=changed)
+            return {"id": row["snapshot_id"], "status": "queued", "ui_preparation": native_ui.summary(c, source)}
         snapshot = schedule(c, source, sha, dirty)
         c.execute(
             "UPDATE studio_sources SET current_snapshot_id=%s,last_error=NULL,working_tree_dirty=%s WHERE id=%s",
