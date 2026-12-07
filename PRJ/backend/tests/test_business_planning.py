@@ -52,6 +52,50 @@ def job(client, pid, kind, request="정리한 업무로 기획해 주세요", pr
     return bundle(client, pid)
 
 
+def test_legacy_worker_cannot_pick_up_new_planning_jobs(client, repos):
+    pid, _, _, _ = setup_business(client, repos)
+    legacy_project = client.post("/api/projects", json={"idea": "예전 생성 흐름"}).json()["id"]
+    legacy_id = bundle(client, legacy_project)["job"]["id"]
+    discussion = bundle(client, pid)["job"]
+    url = f"/api/projects/{pid}/jobs"
+
+    def assert_dispatch(current):
+        assert current["status"] == "queued"
+        with connect() as c:
+            old = c.execute("SELECT id FROM studio_jobs WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20").fetchall()
+            assert [str(row["id"]) for row in old] == [legacy_id]
+            assert {str(row["id"]) for row in worker.ready_jobs(c)} == {legacy_id, current["id"]}
+        with pytest.raises(psycopg.errors.CheckViolation), connect() as c:
+            c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (current["id"],))
+
+    assert_dispatch(discussion)
+    process(discussion["id"])
+    assert bundle(client, pid)["job"]["status"] == "completed"
+    body = {"id": str(uuid4()), "kind": "generate", "base_version": 0, "request": "상세 기획을 만들어 주세요"}
+    draft = client.post(url, json=body).json()
+    assert_dispatch(draft)
+    assert client.post(url, json=body).json()["status"] == "queued"
+    assert client.post(url, json={**body, "id": str(uuid4())}).status_code == 409
+    assert next(p for p in client.get("/api/projects").json() if p["id"] == pid)["progress_status"] == "generating"
+    process(draft["id"])
+    result = bundle(client, pid)
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert result["job"]["questions"] == []
+    assert result["proposal"]["job_id"] == draft["id"]
+
+
+def test_worker_leaves_unknown_prompt_for_a_compatible_worker(client, repos):
+    pid, _, _, _ = setup_business(client, repos)
+    jid = bundle(client, pid)["job"]["id"]
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET prompt_version='business.future' WHERE id=%s", (jid,))
+        assert worker.ready_jobs(c) == []
+    process(jid)
+    assert bundle(client, pid)["job"]["status"] == "queued"
+    response = client.post(f"/api/projects/{pid}/jobs/{jid}/cancel")
+    assert response.json()["status"] == "cancelled"
+
+
 def test_publication_scope_design_idempotency_and_owner(client, repos):
     pid, source, snapshot, body = setup_business(client, repos)
     publication, pub_body = publish(client, source, snapshot["id"])
@@ -84,7 +128,7 @@ def test_discussion_explicit_generation_and_draft_targeted_revision(client, repo
     monkeypatch.setattr(worker, "generate", generate_with_description)
     pid, _, _, _ = setup_business(client, repos)
     initial = bundle(client, pid)
-    assert initial["job"]["kind"] == "discuss" and initial["job"]["prompt_version"] == "business.v4"
+    assert initial["job"]["kind"] == "discuss" and initial["job"]["prompt_version"] == "business.v7"
     process(initial["job"]["id"])
     result = bundle(client, pid)
     assert result["proposal"] is None and result["project"]["current_version"] == 0
@@ -226,7 +270,7 @@ def test_legacy_project_can_resume_with_business_discussion(client):
     assert initial["prompt_version"] == "studio.v1"
     client.post(f"/api/projects/{pid}/jobs/{initial['id']}/cancel", json={})
     result = job(client, pid, "discuss", "기존 기획의 예외 처리부터 설명할게요")
-    assert result["job"]["prompt_version"] == "business.v4"
+    assert result["job"]["prompt_version"] == "business.v7"
     assert result["job"]["status"] == "completed"
     assert result["proposal"] is None and result["project"]["current_version"] == 0
 
@@ -281,7 +325,7 @@ def test_pinned_v2_job_keeps_question_dialogue_after_new_discussion_version(clie
     assert old["prompt_version"] == "business.v2"
     assert old["partial"]["discussion"]["questions"]
     new = job(client, pid, "discuss", "비고 항목을 수정할 수 있게 해 주세요.")["job"]
-    assert new["prompt_version"] == "business.v4"
+    assert new["prompt_version"] == "business.v7"
     assert new["partial"]["discussion"]["questions"] == []
 
 

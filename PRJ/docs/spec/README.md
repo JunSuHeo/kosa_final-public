@@ -118,9 +118,9 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ### 짧은 업무 초안 우선 (2026-12-06)
 
-새 `discuss`는 `business.v4`와 같은 이름의 프롬프트를 고정한다. 대상·변경 내용이 명확하면 `reply`에 짧은 업무 초안을 작성하고 `questions=[]`를 반환한다. 업무명·화면명만으로 대상이 파악돼도 작성할 수 있으며, 코드에서 현재 구성을 찾지 못했다는 이유로 초안을 막지 않는다. 필요한 화면·업무 규칙·확인사항·추천안을요청 범위 안에서 정리한다. 미정은 누적 brief.open_questions에 보존하고 추천안은 reply에서 미확정으로 표시하며 사용자 확정으로 취급하지 않는다. 미정이라고 답한 내용은 새로운 요구나 모순 없이 재질문하지 않는다. 질문은 대상이나 요청 자체를 파악할 수 없을 때만 최대 2개를 제공한다.
+새 `discuss`는 `business.v7`을 고정한다. 대상·변경 내용이 명확하면 `reply`에 짧은 업무 초안을 작성하고 `questions=[]`를 반환한다. 화면·업무 규칙·추천안을 기획자가 이해하기 쉬운 말로 정리한다. 개발 방법과 보안 기준은 기획자에게 묻지 않는다. 미정인 업무 내용은 누적 brief.open_questions에 보존하고 추천안은 미확정으로 표시한다. 질문은 대상이나 요청 자체를 파악할 수 없을 때만 최대 2개를 제공한다.
 
-업무 초안은 기존 대화 메시지와 `project.conversation_brief`에 저장한다. 상세 생성이나 proposal·revision을 만들지 않는다. ‘상세 기획 만들기’는 기존 generate 요청이며 추천안을 승인하는 행동이 아니다. 상세 생성의 `business.v3`, 중요한 정책 충돌의 질문 대기·승인 차단은 유지한다. 상세 생성 중 답변한 전체 회차와 질문·message_id는 후속 생성·보정·의미 검토에도 전달한다. API·schema·DB 테이블은 추가하지 않는다.
+업무 초안은 기존 대화 메시지와 `project.conversation_brief`에 저장한다. 상세 생성이나 proposal·revision을 만들지 않는다. ‘상세 기획 만들기’로 시작하는 새 generate는 `business.v8`을 고정한다. AI가 미정인 업무 동작을 초안의 가정으로 판단하고 생성 중 질문과 답변 대기를 만들지 않는다. 기존 작업과 승인 검증은 유지한다. API·schema·DB 테이블은 추가하지 않는다.
 
 ### 이전 현업 대화 질문 카드 (2026-11-17)
 `business.v2`에 고정된 이전 대화는 기존 지침을 사용한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.
@@ -202,7 +202,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ## 정책·모의 실행 확장
 
-Snapshot.planning은 선택 필드이며 과거 revision은 그대로 읽는다. 정책·추적 관계·BDD·제한된 JSON 모의 동작을 포함한다. 중요한 질문은 기존 answers API에 question_round를 전달하며, 가정 진행을 허용하지 않는다. [상세 계약](../planning-simulation.md), [합성 예시](../../frontend/tests/simulation-fixture.json).
+Snapshot.planning은 선택 필드이며 과거 revision은 그대로 읽는다. 정책·추적 관계·BDD·제한된 JSON 모의 동작을 포함한다. 기존 생성 작업의 중요한 질문은 answers API에 question_round를 전달하며, 새 업무 대화의 상세 생성에는 질문이 없다. [상세 계약](../planning-simulation.md), [합성 예시](../../frontend/tests/simulation-fixture.json).
 
 ## 저장소 업무 UI 배치 확장
 

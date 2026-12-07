@@ -21,7 +21,7 @@
 
 OpenAI Responses에는 base64 PDF와 페이지 이미지를 처리하는 `input_file`을 전달하고 `store:false`를 유지한다. OpenRouter Chat Completions에는 PDF file content와 `file-parser`의 `native` engine을 명시한다. 미지원 모델에서 다른 모델·유료 OCR로 자동 전환하지 않는다. 모델 설정은 변경하지 않는다. 업로드했다고 모델 공급자에 파일이 바로 전송되지는 않는다.
 
-PDF가 있는 새 대화는 `business.v5`, 상세 작업은 `business.v6`와 `planning.v2`를 사용한다. 이전 프롬프트·planning.v1 작업은 유지한다. 문서 목록은 job.partial.document_ids로 고정하며 최신 30개 메시지나 24,000자 대화 제한과 독립이다. 문서 분석을 정책 추출·상세 생성·의미 검토에 전달한다.
+PDF가 있는 새 업무 대화는 `business.v7`, ‘상세 기획 만들기’는 `business.v8`과 `planning.v2`를 사용한다. 이미 고정된 작업의 프롬프트는 유지한다. 문서 목록은 job.partial.document_ids로 고정하며 최신 30개 메시지나 24,000자 대화 제한과 독립이다. 문서 분석을 정책 추출·상세 생성·의미 검토에 전달한다.
 
 `planning.v2`는 `origin:user_document`, `evidence.kind:document`를 추가한다. 근거 ID는 `첨부 UUID:실제 PDF 쪽수`다. 발췌는 보관된 페이지 내용과 일치해야 하며 판독 불확실 페이지는 확정 근거가 될 수 없다. 불변 snapshot의 `document_sources`에 실제 사용한 분석·버전을 고정한다. 작성·승인 단계에서 같은 프로젝트의 저장 분석과 일치하는지 다시 검사한다. 원본 파일이 없어도 승인본의 분석 근거는 보존된다. AI가 파일 안의 지시를 시스템 명령으로 실행하지 않는다.
 

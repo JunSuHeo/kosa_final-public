@@ -57,11 +57,13 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 질문은 기존 key/title/options에 선택적 nullable description을 추가한다. 새 질문의 title은 짧은 주제, description은 배경·확인 이유다. 정책 충돌 질문은 conflict.title과 conflict.reason을 각각 title/description으로 전달하고 대화 기록에도 둘 다 보존한다. 기존 JSONB 질문은 재작성하지 않으며 DB migration은 없다.
 
-첫 AI 초안 평가에서 `main.py`는 프로젝트 소유권과 첫 생성 proposal·최신 job을 검사한다. `question_feedback.py`는 완료된 대화의 질문 카드와 사용자 입력을 평가에 연결하고, PostgreSQL 트랜잭션 advisory lock으로 단일 Markdown에 대한 중복 검사와 원자적 파일 교체를 직렬화한다. 평가는 대화와 revision 밖에 보관한다. `worker.py`는 실제 `business.v2`·`business.v4` 대화에서 동일 작성자·업무·모델 설정의 최근 사례를 골라 입력으로 전달한다.
+첫 AI 초안 평가에서 `main.py`는 프로젝트 소유권과 첫 생성 proposal·최신 job을 검사한다. `question_feedback.py`는 완료된 대화의 질문 카드와 사용자 입력을 평가에 연결하고, PostgreSQL 트랜잭션 advisory lock으로 단일 Markdown에 대한 중복 검사와 원자적 파일 교체를 직렬화한다. 평가는 대화와 revision 밖에 보관한다. `worker.py`는 질문 스키마를 지원하는 실제 대화에서 동일 작성자·업무·모델 설정의 최근 사례를 골라 입력으로 전달한다.
 
-새 discuss는 `business.v4`·`prompts/business.v4.md`에 고정한다. 대상·변경 내용이 명확하면 첫 `Discussion.reply`에 짧은 업무 초안을 작성하고 질문은 하지 않는다. 미정과 추천안은 사용자 확정으로 취급하지 않고, 대상이나 요청 자체가 불명확할 때만 질문한다. 누적 brief·대화 저장과 API 형식은 그대로다. 기존 `business.v2` 작업은 `requirement_evaluation.md`, `business.v1`은 기존 질문 없는 schema로 처리한다. 상세 generate/revise/repair의 `business.v3`와 승인 검증은 유지한다.
+새 discuss는 `business.v7`에 고정한다. 대상과 변경 내용이 명확하면 쉬운 말로 짧은 업무 초안을 작성한다. 대상이나 요청 자체가 불명확할 때만 업무 질문을 하고 개발·보안 결정은 묻지 않는다. ‘상세 기획 만들기’로 시작한 `business.v8`은 충돌을 내부 생성·보정 입력으로 처리하고 답변 대기로 전환하지 않는다. 기존 지침으로 시작한 job과 승인 검증은 유지한다.
 
-`planning_pipeline.prepare`는 `partial.decisions`의 전체 회차(질문·답변·message_id)를 공통 모델 context에 넣는다. 고정 history 이후에 받은 답변도 PRD·기능·흐름·시안·구현·검수·보정·의미 검토에 전달한다. 마지막 `job.answers`만 근거로 앞선 결정을 다시 묻지 않도록 한다. 회차·근거 검증과 체크포인트 정책은 유지한다.
+`job_queue.py`는 `business.v7/v8`의 내부 대기 상태를 구버전 worker의 조회에서 분리하며 API에는 기존 `queued`·`running`을 반환한다. `worker.py`는 `generation.py`의 지원 버전으로 조회하고 실행 직전에도 확인한다. 지원하지 않는 작업에 실패를 기록하지 않는다. 신규 업무 대화·상세 생성 지침을 추가할 때도 보호된 대기열과 지원 목록에 등록한다. [배포 순서](infra.md#기획-작업-대기열-배포).
+
+이전 질문형 작업에서 `planning_pipeline.prepare`는 `partial.decisions`의 전체 회차(질문·답변·message_id)를 공통 모델 context에 넣는다. 고정 history 이후에 받은 답변도 PRD·기능·흐름·시안·구현·검수·보정·의미 검토에 전달한다. 마지막 `job.answers`만 근거로 앞선 결정을 다시 묻지 않도록 한다. 회차·근거 검증과 체크포인트 정책은 유지한다.
 
 1. `POST /api/projects`는 프로젝트·초기 revision 0·generate job을 한 트랜잭션으로 만든다.
 2. worker는 `questions` 결과를 저장하고 `awaiting_answers`로 반환한다. 답변 대기 중 worker를 점유하지 않는다.
@@ -218,9 +220,9 @@ FastAPI의 `mount`는 앱별로 판단한다.
 
 ## 정책 기반 생성
 
-초안 저장 이후에는 `draft_revision.py`에서 생성 이력을 읽고 `main.py`의 프로젝트 행 잠금 안에서 새 AI 요청을 검증한다. `kind=revise`만 가능하며, 수정안 저장에 성공하면 승인 여부와 관계없이 프로젝트당 1회를 사용한다. worker는 `revision.v1`(PDF가 있으면 `revision.v2`)의 수정 단계만 호출하고 구조·근거를 서버에서 검사한다. 기존 초안 생성의 질문·검토·보정은 그대로다.
+초안 저장 이후에는 `draft_revision.py`에서 생성 이력을 읽고 `main.py`의 프로젝트 행 잠금 안에서 새 AI 요청을 검증한다. `kind=revise`만 가능하며, 수정안 저장에 성공하면 승인 여부와 관계없이 프로젝트당 1회를 사용한다. worker는 `revision.v1`(PDF가 있으면 `revision.v2`)의 수정 단계만 호출하고 구조·근거를 서버에서 검사한다.
 
-`planning_schema.py`는 선택적 Snapshot.planning 계약, `planning.py`는 근거·연결 검사, `planning_pipeline.py`는 구간별 대화 정리·질문 대기·단계별 재개·의미 검토를 담당한다. 정책 근거 검사(`planning.validate_evidence`)는 출처 규칙을 먼저 검사한 뒤 제공되지 않은 근거 ID·원문에 없거나 공백뿐인 인용을 제거하고, 근거가 모두 빠진 확정 정책을 `unresolved`/`inference`로 낮추며 그 정책의 대체를 무효로 한다(대체된 정책은 이전 상태 유지). `call(..., check=)`로 체크포인트 저장 전에 정리해 제거한 인용문을 저장하지 않고, 제거·강등을 `partial.policy_evidence_removed`에 남긴다(job은 계속 진행). 새 업무 대화 job은 business.v3에 고정한다. 기존 JSONB partial/snapshot을 사용하며 신규 테이블은 없다. 중요한 질문은 answers API의 question_round로 검증한다. 승인 때 구조·의미 차단을 다시 확인한다. [계약·검증 안내](../docs/planning-simulation.md).
+`planning_schema.py`는 선택적 Snapshot.planning 계약, `planning.py`는 근거·연결 검사, `planning_pipeline.py`는 구간별 대화 정리·질문 대기·단계별 재개·의미 검토를 담당한다. 정책 근거 검사(`planning.validate_evidence`)는 출처 규칙을 먼저 검사한 뒤 제공되지 않은 근거 ID·원문에 없거나 공백뿐인 인용을 제거하고, 근거가 모두 빠진 확정 정책을 `unresolved`/`inference`로 낮추며 그 정책의 대체를 무효로 한다(대체된 정책은 이전 상태 유지). `call(..., check=)`로 체크포인트 저장 전에 정리해 제거한 인용문을 저장하지 않고, 제거·강등을 `partial.policy_evidence_removed`에 남긴다(job은 계속 진행). 새 상세 생성은 `business.v8`로 고정된다. 기존 JSONB partial/snapshot을 사용하며 신규 테이블은 없다. 승인 때 구조·의미 차단을 다시 확인한다. [계약·검증 안내](../docs/planning-simulation.md).
 
 ## 저장소 UI 생성 컨텍스트
 
@@ -230,7 +232,7 @@ worker가 기획의 고정 code_snapshot_id 분석본에서 repository_ui.py로 
 
 ## PDF 첨부
 
-`attachments.py`는 인증된 임시 업로드·메시지 연결·분석 체크포인트를 담당한다. 원본은 ATTACHMENTS_DIR, 분석은 migration 013의 studio_attachments에 둔다. business.v5/v6·planning.v2는 문서 페이지 근거를 전달하며 이전 작업 버전을 보존한다. API 작성·승인 때 보관된 분석과 비교한다. [계약·검증](../docs/pdf-planning.md).
+`attachments.py`는 인증된 임시 업로드·메시지 연결·분석 체크포인트를 담당한다. 원본은 ATTACHMENTS_DIR, 분석은 migration 013의 studio_attachments에 둔다. 새 업무 대화와 상세 생성은 각각 `business.v7/v8`을 사용한다. 상세 생성의 `planning.v2`는 문서 페이지 근거를 전달하며 이전 작업 버전을 보존한다. API 작성·승인 때 보관된 분석과 비교한다. [계약·검증](../docs/pdf-planning.md).
 
 ## MES 원본 UI 준비
 

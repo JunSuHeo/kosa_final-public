@@ -8,7 +8,7 @@ test("명확한 비고 변경 요청은 질문 없이 업무 초안을 먼저 �
   const id = await begin(page, request);
   const current = await readBundle(page, id);
   expect(current.job.kind).toBe("discuss");
-  expect(current.job.prompt_version).toBe("business.v4");
+  expect(current.job.prompt_version).toBe("business.v7");
   expect(current.job.usage.map((item: { stage: string }) => item.stage)).toEqual(["discuss"]);
   expect(current.proposal).toBeNull();
   expect(current.project.current_version).toBe(0);

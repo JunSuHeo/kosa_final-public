@@ -18,7 +18,8 @@ from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot
 from .review import review
-from . import draft_revision, question_feedback, stage_evidence, attachments
+from .generation import BUSINESS_DRAFT_VERSION, DISCUSSION_VERSION
+from . import draft_revision, job_queue, question_feedback, stage_evidence, attachments
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
@@ -35,6 +36,7 @@ User = Annotated[str, Depends(current_user)]
 async def lifespan(app):
     if settings().should_migrate:
         initialize()
+    job_queue.require_schema()
     maintenance = asyncio.create_task(attachments.maintenance())
     try:
         yield
@@ -166,7 +168,7 @@ def add_job(c, p, inp):
             raise HTTPException(409, "같은 실행 ID가 다른 요청에 사용되었습니다.")
         if old["partial"].get("input_attachment_ids", []) != input_ids:
             raise HTTPException(409, "같은 실행 ID가 다른 첨부에 사용되었습니다.")
-        return old
+        return job_queue.public_job(old)
     check_version(p, inp.base_version)
     revision_state = draft_revision.state(c, p)
     after_draft = revision_state["has_draft"]
@@ -179,8 +181,8 @@ def add_job(c, p, inp):
         if not inp.request.strip():
             raise HTTPException(422, "바꿀 내용을 입력해 주세요.")
     if c.execute(
-        "SELECT 1 FROM studio_jobs WHERE project_id=%s AND status IN ('queued','running','awaiting_answers')",
-        (p["id"],),
+        "SELECT 1 FROM studio_jobs WHERE project_id=%s AND status=ANY(%s)",
+        (p["id"], job_queue.IN_PROGRESS),
     ).fetchone():
         raise HTTPException(409, "진행 중인 실행 또는 검토할 수정안이 있습니다.")
     pending = c.execute(
@@ -219,6 +221,18 @@ def add_job(c, p, inp):
     if input_ids:
         partial["input_attachment_ids"] = input_ids
     has_documents = bool(input_ids or attachments.pinned(c, p["id"]))
+    if after_draft:
+        prompt_version = "revision.v2" if has_documents else draft_revision.PROMPT_VERSION
+    elif inp.kind == "discuss":
+        prompt_version = DISCUSSION_VERSION
+    elif inp.kind == "generate" and p["start_mode"] == "conversation":
+        prompt_version = BUSINESS_DRAFT_VERSION
+    elif has_documents:
+        prompt_version = "business.v6"
+    elif p["start_mode"] == "conversation":
+        prompt_version = "business.v3"
+    else:
+        prompt_version = "business.v2" if inp.kind == "repair" else "studio.v1"
     if inp.target_id:
         snapshot = pending["candidate"] if pending else c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         ids = {item["id"] for items in [snapshot["prd"]["sections"], snapshot["requirements"], snapshot["features"], snapshot["flow"]["nodes"], snapshot["screens"], [block for screen in snapshot["screens"] for block in screen["blocks"]]] for item in items}
@@ -227,12 +241,13 @@ def add_job(c, p, inp):
     c.execute("UPDATE studio_jobs SET status='completed',updated_at=now() WHERE project_id=%s AND status='waiting_review'", (p["id"],))
     job = c.execute(
         "INSERT INTO studio_jobs(id,project_id,base_version,kind,status,stage,request,provider,model,ai_mode,partial,code_snapshot_id,base_proposal_id,prompt_version) "
-        "VALUES (%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
         (
             inp.id,
             p["id"],
             inp.base_version,
             inp.kind,
+            job_queue.queued(prompt_version),
             stage,
             inp.request,
             s.llm_provider,
@@ -241,7 +256,7 @@ def add_job(c, p, inp):
             Jsonb(partial),
             p["code_snapshot_id"],
             inp.base_proposal_id,
-            ("revision.v2" if has_documents else draft_revision.PROMPT_VERSION) if after_draft else "business.v5" if has_documents and inp.kind == "discuss" else "business.v6" if has_documents else "business.v4" if inp.kind == "discuss" else "business.v3" if inp.kind in {"generate", "revise", "repair"} and p["start_mode"] == "conversation" else "business.v2" if p["start_mode"] == "conversation" or inp.kind == "repair" else "studio.v1",
+            prompt_version,
         ),
     ).fetchone()
     latest_user_message = next((message["content"] for message in history if message["role"] == "user"), None)
@@ -270,7 +285,7 @@ def add_job(c, p, inp):
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
     if has_documents:
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
-    return job
+    return job_queue.public_job(job)
 
 
 @app.get("/health")
@@ -297,7 +312,7 @@ def projects(owner: User, source_id: UUID | None = None):
         return c.execute(
             "SELECT p.*, CASE "
             "WHEN j.status='awaiting_answers' THEN 'awaiting_answers' "
-            "WHEN j.status IN ('queued','running') THEN 'generating' "
+            "WHEN j.status=ANY(%s) THEN 'generating' "
             "WHEN j.status='failed' THEN 'failed' "
             "WHEN EXISTS(SELECT 1 FROM studio_proposals q WHERE q.project_id=p.id AND q.status='pending') THEN 'review_ready' "
             "WHEN p.current_version>0 THEN 'confirmed' ELSE 'conversation' END AS progress_status "
@@ -311,7 +326,7 @@ def projects(owner: User, source_id: UUID | None = None):
             ") j ON true WHERE p.owner_id=%s "
             + ("AND p.source_id=%s " if source_id else "")
             + "ORDER BY p.updated_at DESC",
-            (owner, source_id) if source_id else (owner,),
+            (job_queue.POLLABLE, owner, source_id) if source_id else (job_queue.POLLABLE, owner),
         ).fetchall()
 
 
@@ -472,7 +487,7 @@ def get_project(project_id: UUID, owner: User):
             "source_access": project_source_access(c, p),
             "revision": revision,
             "proposal": proposal,
-            "job": job,
+            "job": job_queue.public_job(job),
             "messages": messages,
             "revisions": revisions,
             "screen_previews": settings().local_screen_previews.get(str(project_id), {}) if p["code_snapshot_id"] else {},
@@ -673,6 +688,7 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
         ).fetchone()
         if not job:
             raise HTTPException(404, "실행을 찾을 수 없습니다.")
+        job = job_queue.public_job(job)
         check_version(p, inp.base_version)
         if job["base_version"] != inp.base_version:
             raise HTTPException(409, "질문의 기준 버전이 다릅니다.")
@@ -712,10 +728,11 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
             for key in list(partial):
                 if key in {"prd", "features", "flow", "wireframes", "implementation", "implementation_evidence", "revise", "repair", "repair_result", "experience", "experience_repaired", "semantic_initial", "semantic_final", "semantic_validation"}:
                     partial.pop(key)
-            return c.execute("UPDATE studio_jobs SET answers=%s,partial=%s,status='queued',stage='policy_check',updated_at=now() WHERE id=%s RETURNING *", (Jsonb(inp.answers), Jsonb(partial), job_id)).fetchone()
+            row = c.execute("UPDATE studio_jobs SET answers=%s,partial=%s,status=%s,stage='policy_check',updated_at=now() WHERE id=%s RETURNING *", (Jsonb(inp.answers), Jsonb(partial), job_queue.queued(job["prompt_version"]), job_id)).fetchone()
+            return job_queue.public_job(row)
         result = c.execute(
-            "UPDATE studio_jobs SET answers=%s,status='queued',updated_at=now() WHERE id=%s RETURNING *",
-            (Jsonb(inp.answers), job_id),
+            "UPDATE studio_jobs SET answers=%s,status=%s,updated_at=now() WHERE id=%s RETURNING *",
+            (Jsonb(inp.answers), job_queue.queued(job["prompt_version"]), job_id),
         ).fetchone()
         text = "\n".join(
             q["title"] + "\n→ " + (inp.answers[q["key"]] or "AI가 가정하고 진행")
@@ -725,7 +742,7 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
             "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s)",
             (project_id, text),
         )
-        return result
+        return job_queue.public_job(result)
 
 
 @app.post("/api/projects/{project_id}/jobs/{job_id}/cancel")
@@ -740,7 +757,7 @@ def cancel(project_id: UUID, job_id: UUID, owner: User):
             raise HTTPException(404, "실행을 찾을 수 없습니다.")
         if job["status"] == "cancelled":
             return job
-        if job["status"] not in {"queued", "running", "awaiting_answers"}:
+        if job["status"] not in job_queue.IN_PROGRESS:
             raise HTTPException(409, "취소할 수 없는 실행입니다.")
         return c.execute(
             "UPDATE studio_jobs SET status='cancelled',updated_at=now() WHERE id=%s RETURNING *",
@@ -758,8 +775,8 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
         if (inp.base_proposal_id or p["start_mode"] == "conversation") and (pending["id"] if pending else None) != inp.base_proposal_id:
             raise HTTPException(409, "초안이 변경되었습니다. 현재 초안을 불러온 후 편집해 주세요.")
         if c.execute(
-            "SELECT 1 FROM studio_jobs WHERE project_id=%s AND status IN ('running','queued','awaiting_answers')",
-            (project_id,),
+            "SELECT 1 FROM studio_jobs WHERE project_id=%s AND status=ANY(%s)",
+            (project_id, job_queue.IN_PROGRESS),
         ).fetchone():
             raise HTTPException(409, "AI 실행이 끝난 후 직접 편집해 주세요.")
         before = c.execute(
@@ -876,7 +893,7 @@ def decide(
             return {"status": wanted, "version": proposal["approved_version"]}
         if proposal["status"] != "pending":
             raise HTTPException(409, "이미 처리된 수정안입니다.")
-        if c.execute("SELECT 1 FROM studio_jobs WHERE project_id=%s AND status IN ('queued','running','awaiting_answers')", (project_id,)).fetchone():
+        if c.execute("SELECT 1 FROM studio_jobs WHERE project_id=%s AND status=ANY(%s)", (project_id, job_queue.IN_PROGRESS)).fetchone():
             raise HTTPException(409, "대화와 초안 처리가 끝난 후 내용을 확인해 주세요.")
         version = None
         if decision == "approve":

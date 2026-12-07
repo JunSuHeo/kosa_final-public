@@ -58,6 +58,16 @@ cd .. && make up
 
 설정 변경·재기동은 사용자 요청 범위와 서비스 영향을 확인한 뒤 수행한다. 문서·정적 코드 작업 때문에 서비스나 모델 설정을 변경하지 않는다.
 
+## 기획 작업 대기열 배포
+
+같은 PostgreSQL을 쓰는 앱은 Compose 이름이나 웹 포트가 달라도 같은 작업을 읽는다. `016_planning_queue.sql`은 새 업무 대화와 첫 상세 기획의 대기·실행 상태를 `queued_v2`·`running_v2`로 저장한다. `queued`·`running`만 조회하는 이전 worker는 이 작업을 가져가지 못한다.
+
+1. 같은 DB에 `business.v7/v8` 작업을 넣는 API를 중지한다. 기존 worker가 잡고 있는 작업은 끝날 때까지 기다린다.
+2. Supabase에서는 기존 Compose 구성으로 `run --build --rm manage python -m app.manage migrate`를 실행한다. 기존 v7/v8의 진행 상태만 옮기고 단계별 결과와 종료 상태는 보존한다. worker가 이 작업의 잠금을 잡고 있으면 migration 전체가 취소된다. worker가 작업을 놓은 뒤 다시 적용한다.
+3. 새 API와 worker를 함께 시작한다. 둘 다 migration 016을 확인하고 시작한다. 남아 있는 이전 worker는 새 대기열을 조회하지 못한다. 서로 다른 모델 설정으로 개발하는 배포는 별도 DB를 사용한다.
+
+롤백 시 v7/v8을 처리할 수 있는 새 worker로 보호된 작업을 마치거나 앱에서 취소한 뒤, v7/v8을 생성하지 않는 API·worker 조합으로 돌아간다. 016 제약을 제거하거나 작업 상태를 구버전 대기열로 되돌리지 않는다.
+
 ## 환경변수 연결
 
 | 설정 | 용도·조건 |
