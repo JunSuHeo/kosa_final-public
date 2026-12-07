@@ -11,11 +11,15 @@ Strategies (add one by registering a function in STRATEGIES):
   hybrid         planning_context with SOURCE_HYBRID_RETRIEVAL (keyword + pgvector RRF + weighted two-hop graph)
   hybrid_tests   hybrid with test files after production code (DEMOTE_TESTS)
   hybrid_tests_nokw  hybrid_tests without the keyword list in the fusion (FUSE_KEYWORD=False)
+  vector         embedding search only: no keyword vote, no graph expansion, keyword-ordered filler dropped
+  hybrid_tests_nograph  hybrid_tests without the graph expansion only
   hybrid_tests_fb_keyword, hybrid_tests_fb_keyword_graph
                  the product default's fallbacks: no knowledge index (keyword) and no request vector (keyword_graph)
   ai_perf_keyword  feat/ai-perf-retrieval planning_context (ai_perf_keyword.py) with the knowledge graph
   hybrid_aiperf[_fb_keyword|_fb_keyword_graph]
                  hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
+recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle); ndcg@10 uses
+binary relevance. --golden PATH selects another golden file; "comparisons" holds paired bootstrap differences.
 Each strategy is also scored as "<name>:no_rules": the same ranking without RULE_FILES (README,
 AGENTS.md, package.json...), which planning_context always ranks first regardless of the request.
 
@@ -32,16 +36,20 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import random
 from pathlib import Path
 import subprocess
 import sys
+from math import log2
 
 HERE = Path(__file__).resolve().parent
 BACKEND = HERE.parents[1] / "backend"
 GOLDEN = HERE / "golden.json"
 OUT = HERE.parents[1] / ".research" / "knowledge-retrieval"
 OWNER = "knowledge-eval"
-METRICS = ("recall@5", "recall@10", "mrr")
+METRICS = ("recall@5", "recall@10", "mrr", "recall@bundle", "ndcg@10")
+BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED = 10_000, 20261207
+COMPARISONS = (("hybrid_tests", "keyword"), ("hybrid_tests", "vector"), ("hybrid_tests", "hybrid_tests_nograph"))
 
 
 # ---------- metrics (pure) ----------
@@ -57,10 +65,51 @@ def reciprocal_rank(ranked, expected):
     return 0.0
 
 
+def ndcg_at(ranked, expected, k):
+    """Binary relevance: DCG of the top k over the DCG of an ideal ranking."""
+    dcg = sum(1 / log2(rank + 1) for rank, path in enumerate(ranked[:k], 1) if path in expected)
+    return dcg / sum(1 / log2(rank + 1) for rank in range(1, min(len(expected), k) + 1))
+
+
 def score(ranked, expected):
     ranked = list(dict.fromkeys(ranked))
     return {"recall@5": recall_at(ranked, expected, 5), "recall@10": recall_at(ranked, expected, 10),
-            "mrr": reciprocal_rank(ranked, expected), "ranked": ranked[:10]}
+            "mrr": reciprocal_rank(ranked, expected), "recall@bundle": recall_at(ranked, expected, len(ranked)),
+            "ndcg@10": ndcg_at(ranked, expected, 10), "bundle_files": len(ranked), "ranked": ranked[:10]}
+
+
+def paired_bootstrap(first, second, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED):
+    """Mean of first - second per case with a 95% percentile interval over case resamples (with replacement)."""
+    diffs = [a - b for a, b in zip(first, second)]
+    rng = random.Random(seed)
+    count = len(diffs)
+    means = sorted(sum(map(diffs.__getitem__, rng.choices(range(count), k=count))) / count for _ in range(resamples))
+    return {"n": count, "mean": sum(diffs) / count, "lo": means[int(resamples * 0.025)],
+            "hi": means[int(resamples * 0.975) - 1]}
+
+
+def compare(cases, metric="recall@bundle"):
+    """Paired bootstrap of each COMPARISONS pair that was run, for all cases, each repo and the mes-* repos pooled."""
+    subsets = {"all": cases}
+    subsets.update({"repo:" + repo: [c for c in cases if c["repo"] == repo] for repo in dict.fromkeys(c["repo"] for c in cases)})
+    if any(c["repo"].startswith("mes-") for c in cases):
+        subsets["mes-pooled"] = [c for c in cases if c["repo"].startswith("mes-")]
+    result = {}
+    for left, right in COMPARISONS:
+        if not all(left in c["strategies"] and right in c["strategies"] for c in cases):
+            continue
+        result[f"{left}-{right}"] = {name: {"metric": metric, **paired_bootstrap(
+            [c["strategies"][left][metric] for c in rows], [c["strategies"][right][metric] for c in rows])}
+            for name, rows in subsets.items() if rows}
+    return result
+
+
+def comparisons_markdown(comparisons):
+    lines = ["| 비교 | 범위 | n | 평균 차이 | 95% 구간 |", "| --- | --- | --- | --- | --- |"]
+    for pair, subsets in comparisons.items():
+        for subset, row in subsets.items():
+            lines.append(f"| {pair} | {subset} | {row['n']} | {row['mean']:+.3f} | [{row['lo']:+.3f}, {row['hi']:+.3f}] |")
+    return "\n".join(lines)
 
 
 def without_rule_files(ranked, rule_files):
@@ -91,10 +140,11 @@ def summarize(cases):
 
 
 def markdown(summary):
-    lines = ["| 전략 | 범위 | n | recall@5 | recall@10 | MRR |", "| --- | --- | --- | --- | --- | --- |"]
+    lines = ["| 전략 | 범위 | n | recall@5 | recall@10 | MRR | recall@bundle | nDCG@10 |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, subsets in summary.items():
         for subset, row in subsets.items():
-            lines.append(f"| {name} | {subset} | {row['n']} | {row['recall@5']:.3f} | {row['recall@10']:.3f} | {row['mrr']:.3f} |")
+            lines.append(f"| {name} | {subset} | {row['n']} | {row['recall@5']:.3f} | {row['recall@10']:.3f} | {row['mrr']:.3f} "
+                         f"| {row['recall@bundle']:.3f} | {row['ndcg@10']:.3f} |")
     return "\n".join(lines)
 
 
@@ -163,6 +213,34 @@ def hybrid(ctx, request):
     return [item["path"] for item in context["evidence"]]
 
 
+def patched_hybrid(vector_only, graph):
+    """hybrid_tests with module state patched only for the call: vector_only drops the keyword vote, graph=False drops expansion."""
+    def strategy(ctx, request):
+        from app import repositories, source_knowledge
+        from app.config import settings
+        settings().source_hybrid_retrieval = True
+        saved = repositories.FUSE_KEYWORD, repositories.DEMOTE_TESTS, source_knowledge.expand, source_knowledge.vector_paths
+        hits = {}
+
+        def record(*args, **kwargs):
+            hits.update(saved[3](*args, **kwargs))
+            return hits
+
+        repositories.FUSE_KEYWORD, repositories.DEMOTE_TESTS = not vector_only, True
+        if not graph:
+            source_knowledge.expand = lambda *args, **kwargs: {}
+        if vector_only:
+            source_knowledge.vector_paths = record
+        try:
+            paths = hybrid(ctx, request)
+        finally:
+            repositories.FUSE_KEYWORD, repositories.DEMOTE_TESTS, source_knowledge.expand, source_knowledge.vector_paths = saved
+        if vector_only:  # keep vector hits and the always-on rule files; drop the keyword-ordered filler after them
+            paths = [p for p in paths if p in hits or p.rsplit("/", 1)[-1].casefold() in repositories.RULE_FILES]
+        return paths
+    return strategy
+
+
 def index_of(ctx, analysis, seed_paths):
     """The knowledge index row planning_context reads (graph, embedding_model)."""
     if ctx["c"] is None or analysis.get("knowledge_status") != "ready" or not seed_paths and not ctx.get("hybrid"):
@@ -222,6 +300,8 @@ STRATEGIES = {
     "hybrid": hybrid_variant(fuse_keyword=True, demote_tests=False),
     "hybrid_tests": hybrid_variant(fuse_keyword=True, demote_tests=True),
     "hybrid_tests_nokw": hybrid_variant(fuse_keyword=False, demote_tests=True),
+    "vector": patched_hybrid(vector_only=True, graph=False),
+    "hybrid_tests_nograph": patched_hybrid(vector_only=False, graph=False),
     "hybrid_tests_fb_keyword": fallback_variant("product", "keyword"),
     "hybrid_tests_fb_keyword_graph": fallback_variant("product", "keyword_graph"),
     # feat/ai-perf-retrieval keyword scoring (Q33): its planning_context on the v3 graph, then inside hybrid_tests
@@ -231,7 +311,7 @@ STRATEGIES = {
     "hybrid_aiperf_fb_keyword_graph": fallback_variant("ai_perf", "keyword_graph"),
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
-HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
+HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "vector", "hybrid_tests_nograph", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
           "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph"}
 
 
@@ -330,7 +410,7 @@ def run(args):
     from app.db import connect, initialize
     from app.repositories import RULE_FILES
 
-    golden = json.loads(GOLDEN.read_text())
+    golden = json.loads(args.golden.read_text())
     errors = validate_golden(golden)
     if errors:
         raise SystemExit("\n".join(errors))
@@ -387,12 +467,15 @@ def run(args):
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "graph_version": source_knowledge.GRAPHIFY_VERSION, "embedding_model": args.embedding_model,
         "strategies": names, "repos": environment, "cases": results, "summary": summarize(results),
+        "comparisons": compare(results),
     }
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"result-{report['generated_at'].replace(':', '')}.json"
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(environment, ensure_ascii=False, indent=2))
     print(markdown(report["summary"]))
+    if report["comparisons"]:
+        print(comparisons_markdown(report["comparisons"]))
     print("result:", path)
 
 
@@ -404,6 +487,7 @@ def main():
     parser.add_argument("--graphify", type=lambda p: Path(p).absolute(), required=True)
     parser.add_argument("--embedding-url", default="http://127.0.0.1:11434")
     parser.add_argument("--embedding-model", default="embeddinggemma")
+    parser.add_argument("--golden", type=lambda p: Path(p).resolve(), default=GOLDEN, help="golden file (default golden.json)")
     parser.add_argument("--strategies", default="", help="comma separated; default all")
     parser.add_argument("--out", type=Path, default=OUT)
     run(parser.parse_args())

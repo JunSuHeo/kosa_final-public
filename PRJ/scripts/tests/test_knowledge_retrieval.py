@@ -1,5 +1,6 @@
 """Pure tests for knowledge_retrieval/evaluate.py. No DB, Graphify or embedding server; run from PRJ/backend."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -34,28 +35,64 @@ def test_without_rule_files_drops_only_rule_basenames():
 
 def test_summarize_splits_needs_graph_and_repo():
     def case(repo, graph, recall):
-        return {"repo": repo, "needs_graph": graph,
-                "strategies": {"s": {"recall@5": recall, "recall@10": recall, "mrr": recall}}}
+        return {"repo": repo, "needs_graph": graph, "strategies": {"s": dict.fromkeys(ev.METRICS, recall)}}
 
     summary = ev.summarize([case("a", True, 1.0), case("a", False, 0.0), case("b", True, 0.5)])["s"]
-    assert summary["all"] == {"n": 3, "recall@5": 0.5, "recall@10": 0.5, "mrr": 0.5}
+    assert summary["all"] == {"n": 3, **dict.fromkeys(ev.METRICS, 0.5)}
     assert summary["needs_graph"]["n"] == 2 and summary["needs_graph"]["mrr"] == 0.75
     assert summary["no_graph"]["mrr"] == 0
-    assert summary["repo:b"] == {"n": 1, "recall@5": 0.5, "recall@10": 0.5, "mrr": 0.5}
-    assert "| s | all | 3 | 0.500 | 0.500 | 0.500 |" in ev.markdown({"s": summary})
+    assert summary["repo:b"] == {"n": 1, **dict.fromkeys(ev.METRICS, 0.5)}
+    assert "| s | all | 3 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 |" in ev.markdown({"s": summary})
     assert not any(subset.startswith("version:") for subset in summary)  # one version: no split
 
 
 def test_summarize_splits_golden_versions():
     def case(version, recall):
-        row = {"repo": "a", "needs_graph": True,
-               "strategies": {"s": {"recall@5": recall, "recall@10": recall, "mrr": recall}}}
+        row = {"repo": "a", "needs_graph": True, "strategies": {"s": dict.fromkeys(ev.METRICS, recall)}}
         return {**row, "version": version} if version else row  # no version means 1
 
     summary = ev.summarize([case(None, 1.0), case(1, 0.0), case(2, 0.5)])["s"]
     assert summary["version:1"]["n"] == 2 and summary["version:1"]["mrr"] == 0.5
-    assert summary["version:2"] == {"n": 1, "recall@5": 0.5, "recall@10": 0.5, "mrr": 0.5}
+    assert summary["version:2"] == {"n": 1, **dict.fromkeys(ev.METRICS, 0.5)}
     assert summary["all"]["n"] == 3
+
+
+def test_bundle_recall_and_ndcg():
+    ranked = [f"p{i}" for i in range(12)]  # the bundle is longer than the ranking cutoffs
+    result = ev.score(ranked, ["p0", "p11", "missing"])
+    assert result["recall@bundle"] == pytest.approx(2 / 3) and result["recall@10"] == pytest.approx(1 / 3)
+    assert ev.score(ranked, ["p2"])["ndcg@10"] == pytest.approx(1 / 2)  # 1/log2(4) over an ideal 1
+    assert ev.score(ranked, ["p11"])["ndcg@10"] == 0  # outside the top 10
+    assert ev.score(["a", "b"], ["a", "b"])["ndcg@10"] == pytest.approx(1)
+    assert ev.ndcg_at(["b", "a"], {"a", "b", "c"}, 10) == pytest.approx(
+        (1 + 1 / 1.5849625007211562) / (1 + 1 / 1.5849625007211562 + 0.5))
+
+
+def test_paired_bootstrap_is_deterministic_and_brackets_the_mean():
+    first, second = [1, 1, 0.5, 1, 0.75], [0, 0.5, 0.5, 0, 0.25]
+    result = ev.paired_bootstrap(first, second, resamples=500)
+    assert result == ev.paired_bootstrap(first, second, resamples=500)
+    assert result["n"] == 5 and result["mean"] == pytest.approx(0.6)
+    assert result["lo"] <= result["mean"] <= result["hi"]
+    same = ev.paired_bootstrap([0.5, 1], [0.5, 1], resamples=100)
+    assert (same["mean"], same["lo"], same["hi"]) == (0, 0, 0)
+
+
+def test_compare_runs_only_available_pairs_and_pools_mes():
+    def case(repo, hybrid, keyword):
+        return {"repo": repo, "strategies": {"hybrid_tests": {"recall@bundle": hybrid}, "keyword": {"recall@bundle": keyword}}}
+
+    cases = [case("mes-fe", 1, 0), case("mes-backend", 1, 0.5), case("realworld", 0.5, 0.5)]
+    result = ev.compare(cases)
+    assert list(result) == ["hybrid_tests-keyword"]  # vector and nograph were not run
+    assert set(result["hybrid_tests-keyword"]) == {"all", "repo:mes-fe", "repo:mes-backend", "repo:realworld", "mes-pooled"}
+    assert result["hybrid_tests-keyword"]["mes-pooled"]["n"] == 2
+    assert result["hybrid_tests-keyword"]["mes-pooled"]["mean"] == pytest.approx(0.75)
+    assert "| hybrid_tests-keyword | mes-pooled | 2 | +0.750 |" in ev.comparisons_markdown(result)
+
+
+def test_new_strategies_are_registered_for_the_hybrid_snapshot():
+    assert {"vector", "hybrid_tests_nograph"} <= set(ev.STRATEGIES) and {"vector", "hybrid_tests_nograph"} <= ev.HYBRID
 
 
 def test_validate_golden_reports_problems():
@@ -78,7 +115,36 @@ def test_golden_set_shape():
     assert len(base) == 28  # the first 28 cases stay as they were; later ones carry a higher version
     assert all(case["version"] == 2 and case["review"] for case in cases if case not in base)
     assert all(repo.get("version", 1) == 1 for repo in golden["repos"] if repo["id"] in {"studio", "jpetstore"})
+    for case in cases:  # every result row score() builds carries all metrics
+        assert set(ev.score(case["expected_paths"], case["expected_paths"])) == {*ev.METRICS, "bundle_files", "ranked"}
     assert any(case["needs_graph"] for case in cases) and not all(case["needs_graph"] for case in cases)
+
+
+def test_golden_v3_shape():
+    golden = json.loads((ev.HERE / "golden_v3.json").read_text())
+    assert ev.validate_golden(golden) == []
+    cases = golden["cases"]
+    counts = {repo["id"]: sum(case["repo"] == repo["id"] for case in cases) for repo in golden["repos"]}
+    assert counts == {"mes-fe": 210, "mes-backend": 210, "realworld": 40, "mall-tiny": 40}
+    for case in cases:  # every expected file has its one-line reason; requests carry no code identifiers
+        assert set(case["rationale"]) == set(case["expected_paths"])
+        assert not re.search(r"[A-Za-z_][A-Za-z0-9_]{2,}", case["request"])
+
+
+def test_golden_v3_reviewed_shape():
+    golden = json.loads((ev.HERE / "golden_v3.json").read_text())
+    reviewed = json.loads((ev.HERE / "golden_v3_reviewed.json").read_text())
+    assert ev.validate_golden(reviewed) == []
+    assert reviewed["repos"] == golden["repos"]
+    written = {case["id"]: case for case in golden["cases"]}
+    for case in reviewed["cases"]:  # a subset of the written cases; every change keeps its original answer and reason
+        review = case["review"]
+        assert case["request"] == written[case["id"]]["request"]
+        assert (review["verdict"], review["kind"]) in {("맞음", "ok"), ("틀림", "missing"), ("틀림", "extra")}
+        if review["verdict"] == "맞음":
+            assert case["expected_paths"] == written[case["id"]]["expected_paths"]
+        else:
+            assert review["original_expected_paths"] == written[case["id"]]["expected_paths"] and review["reason"]
 
 
 def test_ai_perf_keyword_splits_identifiers_drops_zero_and_rescues_code_keywords():
