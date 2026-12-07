@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import {
   ClipboardList,
   Home,
+  Network,
   Settings2,
   ShieldCheck,
   Users,
@@ -58,6 +59,10 @@ export default function AdminNavigation({
           <button onClick={() => onNavigate("settings")}>
             <Settings2 size={18} />
             업무 연결 설정
+          </button>
+          <button aria-current={page === "graph" ? "page" : undefined} onClick={() => onNavigate("graph")}>
+            <Network size={18} />
+            코드 그래프
           </button>
           <p>사용자 관리</p>
           {[

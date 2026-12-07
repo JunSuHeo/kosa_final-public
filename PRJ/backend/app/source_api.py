@@ -444,6 +444,21 @@ def search_knowledge(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owne
     return {"snapshot_id": snapshot_id, "commit_sha": snapshot["commit_sha"], "hits": hits, "related_paths": paths}
 
 
+@router.get("/{source_id}/snapshots/{snapshot_id}/knowledge/graph")
+def knowledge_graph(source_id: UUID, snapshot_id: UUID, owner: User):
+    with connect() as c:
+        owned_source(c, source_id, owner)
+        snapshot = code_snapshot(c, source_id, snapshot_id)
+        index = c.execute(
+            "SELECT graph, graph_version FROM studio_source_knowledge WHERE snapshot_id=%s", (snapshot_id,)
+        ).fetchone() if c.execute(
+            "SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS present").fetchone()["present"] else None
+    if not index:
+        raise HTTPException(404, "코드 그래프를 찾을 수 없습니다.")
+    return {"graph_version": index["graph_version"], "commit_sha": snapshot["commit_sha"],
+            **source_knowledge.file_graph(index["graph"])}
+
+
 @router.post("/{source_id}/snapshots/{snapshot_id}/retry")
 def retry_analysis(source_id: UUID, snapshot_id: UUID, owner: User):
     with connect() as c:
