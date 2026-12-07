@@ -10,8 +10,8 @@ from .generation import structured_completion
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
-from . import draft_revision, stage_evidence
-from .generation import QUESTION_DISCUSSION_VERSIONS, generate
+from . import draft_revision, job_queue, stage_evidence
+from .generation import BUSINESS_DRAFT_VERSION, QUESTION_DISCUSSION_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
@@ -61,8 +61,8 @@ def persist(job_id, **values):
             c.execute(
                 "UPDATE studio_jobs SET "
                 + ",".join(k + "=%s" for k in values)
-                + ",updated_at=now() WHERE id=%s AND status NOT IN ('cancelled','completed','waiting_review') RETURNING id",
-                [*args, job_id],
+                + ",updated_at=now() WHERE id=%s AND status=ANY(%s) RETURNING id",
+                [*args, job_id, job_queue.POLLABLE],
             ).fetchone()
             is not None
         )
@@ -97,7 +97,7 @@ def process(job_id):
 def _process(job_id):
     with connect() as c:
         job = c.execute("SELECT * FROM studio_jobs WHERE id=%s", (job_id,)).fetchone()
-        if not job or job["status"] not in {"queued", "running"}:
+        if not job or job["status"] not in job_queue.POLLABLE or job["prompt_version"] not in SUPPORTED_PROMPT_VERSIONS:
             return
         project = c.execute(
             "SELECT * FROM studio_projects WHERE id=%s", (job["project_id"],)
@@ -131,8 +131,10 @@ def _process(job_id):
         raise RuntimeError(
             "기준 버전이 변경되었습니다. 현재 확정본에서 다시 시작해 주세요."
         )
-    if not persist(job_id, status="running"):
+    running = "running_v2" if job["status"].endswith("_v2") else "running"
+    if not persist(job_id, status=running):
         return
+    log.info("planning_job_claimed job=%s prompt_version=%s", job_id, job["prompt_version"])
     context = {
         "idea": project["idea"],
         "request": job["request"],
@@ -208,7 +210,7 @@ def _process(job_id):
         with connect() as c:
             p = c.execute("SELECT * FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],)).fetchone()
             current = c.execute("SELECT * FROM studio_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone()
-            if current["status"] != "running":
+            if current["status"] != running:
                 return
             if p["current_version"] != job["base_version"]:
                 raise RuntimeError("대화 중 확인본이 변경되었습니다. 다시 말씀해 주세요.")
@@ -230,8 +232,8 @@ def _process(job_id):
         with connect() as c:
             updated = c.execute(
                 "UPDATE studio_jobs SET status='awaiting_answers',stage='prd',questions=%s,usage=%s,updated_at=now() "
-                "WHERE id=%s AND status='running' RETURNING id",
-                (Jsonb(result["questions"]), Jsonb(usage + [tokens]), job_id),
+                "WHERE id=%s AND status=%s RETURNING id",
+                (Jsonb(result["questions"]), Jsonb(usage + [tokens]), job_id, running),
             ).fetchone()
             if updated:
                 c.execute(
@@ -341,17 +343,21 @@ def _process(job_id):
         candidate["document_sources"] = copy.deepcopy(context["documents"])
     issues, diff = review(revision, candidate)
     semantic = {"issues": [], "conflicts": []}
+    answers_allowed = job["prompt_version"] != BUSINESS_DRAFT_VERSION
     if explicit_revision and not diff:
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
     if enhanced:
         semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_initial")
-        if semantic["conflicts"]:
+        if semantic["conflicts"] and answers_allowed:
             pipeline.wait(job, partial, usage, semantic["conflicts"])
             return
         issues += semantic["issues"]
     dropped = []
-    if not explicit_revision and any(i["severity"] == "blocking" for i in issues):
+    needs_repair = not explicit_revision and (semantic["conflicts"] or any(i["severity"] == "blocking" for i in issues))
+    if needs_repair:
         repair_context = {**context, "snapshot": stage_evidence.without_pack({k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, pack), "issues": issues}
+        if semantic["conflicts"]:
+            repair_context["semantic_conflicts"] = semantic["conflicts"]
         if enhanced:
             repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, generate, "repair_result")
             repaired = copy.deepcopy(repaired)
@@ -362,7 +368,7 @@ def _process(job_id):
         dropped = dropped_ids(candidate, repaired)
     if dropped:  # an automatic repair fixes links; it may not delete planning items
         log.info("repair_discarded job=%s dropped=%s", job_id, ",".join(dropped[:20]))
-    elif not explicit_revision and any(i["severity"] == "blocking" for i in issues):
+    elif needs_repair:
         if basis:
             repaired["source_context"] = basis
             if pack:
@@ -379,7 +385,7 @@ def _process(job_id):
         issues, diff = review(revision, candidate)
         if enhanced:
             semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
-            if semantic["conflicts"]:
+            if semantic["conflicts"] and answers_allowed:
                 pipeline.wait(job, partial, usage, semantic["conflicts"])
                 return
             issues += semantic["issues"]
@@ -402,7 +408,7 @@ def _process(job_id):
         current = c.execute(
             "SELECT * FROM studio_jobs WHERE id=%s FOR UPDATE", (job_id,)
         ).fetchone()
-        if current["status"] in {"cancelled", "completed", "waiting_review"}:
+        if current["status"] != running:
             return
         if p["current_version"] != job["base_version"]:
             raise RuntimeError("생성 중 기준 버전이 변경되었습니다.")
@@ -476,11 +482,19 @@ def _process_api_specs():
             log.error("API spec interrupted; will resume: %s/%s type=%s", spec["project_id"], spec["version"], type(exc).__name__)
 
 
+def ready_jobs(c):
+    return c.execute(
+        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) ORDER BY created_at LIMIT 20",
+        (job_queue.POLLABLE, sorted(SUPPORTED_PROMPT_VERSIONS)),
+    ).fetchall()
+
+
 def main():
     from .role_reviews import process_review
     logging.basicConfig(level=logging.INFO)
     if settings().should_migrate:
         initialize()
+    job_queue.require_schema()
     while True:
         with connect() as c:
             analyses = c.execute(
@@ -492,9 +506,7 @@ def main():
             except Exception:
                 log.error("Source analysis interrupted; will resume: %s", analysis["id"])
         with connect() as c:
-            jobs = c.execute(
-                "SELECT id FROM studio_jobs WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20"
-            ).fetchall()
+            jobs = ready_jobs(c)
         for job in jobs:
             process(job["id"])
         with connect() as c:

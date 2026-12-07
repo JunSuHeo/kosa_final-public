@@ -115,7 +115,7 @@ def test_file_only_chat_followup_cache_detail_and_approval(client, repos, monkey
     assert client.post("/api/projects", json={**body, "attachment_ids": [other["id"]]}).status_code == 409
     before = bundle(client, pid)
     assert before["messages"][0]["attachments"][0]["id"] == file["id"]
-    assert before["job"]["prompt_version"] == "business.v5"
+    assert before["job"]["prompt_version"] == "business.v7"
     worker.process(before["job"]["id"])
     first = bundle(client, pid)
     assert first["job"]["status"] == "completed", first["job"]
@@ -130,6 +130,7 @@ def test_file_only_chat_followup_cache_detail_and_approval(client, repos, monkey
     assert follow["job"]["status"] == "completed", follow["job"]
     assert [u["stage"] for u in follow["job"]["usage"]] == ["discuss"]
     detailed = job(client, pid, "generate")
+    assert detailed["job"]["prompt_version"] == "business.v8"
     assert detailed["job"]["status"] == "waiting_review", detailed["job"]
     snapshot = detailed["proposal"]["candidate"]
     assert snapshot["planning"]["version"] == "planning.v2"

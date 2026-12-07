@@ -6,6 +6,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb, set_json_loads
+from .job_queue import POLLABLE
 
 TABLES = ('studio_sources', 'studio_code_snapshots', 'studio_ui_preparations', 'studio_ui_setups', 'studio_source_publications',
           'studio_projects', 'studio_revisions', 'studio_api_specs', 'studio_jobs', 'studio_proposals',
@@ -70,7 +71,8 @@ def transfer(source_url, target_url, transfer_id, *, apply=False):
             raise ValueError('원본과 대상 DB가 같습니다.')
         target.execute('SELECT pg_advisory_xact_lock(247317)')
         for table in ('studio_jobs', 'studio_reviews', 'studio_code_snapshots', 'studio_api_specs'):
-            if source.execute(sql.SQL("SELECT 1 FROM {} WHERE status IN ('queued','running') LIMIT 1").format(sql.Identifier(table))).fetchone():
+            if source.execute(sql.SQL("SELECT 1 FROM {} WHERE status=ANY(%s) LIMIT 1").format(sql.Identifier(table)),
+                              (POLLABLE if table == 'studio_jobs' else ['queued', 'running'],)).fetchone():
                 raise ValueError('진행 중인 작업을 마친 뒤 쓰기와 Worker를 중지해 주세요.')
         if source.execute("SELECT 1 FROM studio_ui_preparations WHERE status IN ('queued','resolving','analyzing','building','validating') LIMIT 1").fetchone():
             raise ValueError('원본 UI 준비를 마친 뒤 빌드 worker와 실행기를 중지해 주세요.')

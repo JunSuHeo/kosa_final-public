@@ -178,8 +178,9 @@ def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generatio
     discussion = bundle(client, next_project)["job"]["partial"]["discussion"]
     assert len(discussion["questions"]) == 2
     context, system = calls["discuss"]
-    assert "짧은 업무 초안을 먼저 작성하는 대화 지침" in system
-    assert "미정 이후에는 확보된 정보로 쓸 수 있는 초안" in system
+    assert queued["prompt_version"] == generation.DISCUSSION_VERSION
+    assert "기획자의 말로 대화하기" in system
+    assert "'미정'도 유효한 답변" in system
     assert "generate 관련 단계는" not in system
     assert project_input["idea"] in context["question_feedback_examples"]["appropriate"][0]
 

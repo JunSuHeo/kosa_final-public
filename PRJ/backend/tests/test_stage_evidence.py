@@ -468,7 +468,7 @@ def test_a_checkpointed_implementation_never_gains_a_pack(client, repos, monkeyp
     monkeypatch.setattr(settings(), "implementation_evidence_pack", True)
     monkeypatch.setattr(stage_evidence, "implementation_pack", lambda *args: pytest.fail("must not add a pack"))
     with connect() as c:
-        c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (jid,))
+        c.execute("UPDATE studio_jobs SET status='running_v2' WHERE id=%s", (jid,))
     process(jid)
     result = bundle(client, pid)
     assert result["job"]["status"] == "waiting_review", result["job"]
@@ -668,7 +668,7 @@ def test_no_pack_decision_is_stored_before_the_first_implementation_call(client,
     monkeypatch.setattr(settings(), "implementation_evidence_pack", True)
     monkeypatch.setattr(stage_evidence, "implementation_pack", lambda *args: pytest.fail("decided: no pack"))
     with connect() as c:
-        c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (jid,))
+        c.execute("UPDATE studio_jobs SET status='running_v2' WHERE id=%s", (jid,))
     process(jid)
     result = bundle(client, pid)
     assert result["job"]["status"] == "waiting_review", result["job"]

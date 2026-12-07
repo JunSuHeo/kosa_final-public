@@ -44,7 +44,7 @@ kosa_final-public/
 
 | 사용 예시 | UI 진입점 | 서버 처리·조건 |
 | --- | --- | --- |
-| 홈에서 “작은 팀의 일정 관리 서비스” 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`: 프로젝트·revision 0·discuss job(`start_mode=conversation`, 대화만 저장)을 같은 트랜잭션으로 생성. 새 discuss는 `business.v4`로 짧은 업무 초안을 반환하고 상세 생성은 ‘상세 기획 만들기’로 요청한다. generate job은 `start_mode`가 conversation이 아닐 때만 자동 생성한다 |
+| 홈에서 “작은 팀의 일정 관리 서비스” 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`: 프로젝트·revision 0·discuss job(`start_mode=conversation`, 대화만 저장)을 같은 트랜잭션으로 생성. 새 discuss는 `business.v7`로 짧은 업무 초안을 반환한다. ‘상세 기획 만들기’로 시작하는 `business.v8` generate는 추가 답변 없이 진행한다. generate job은 `start_mode`가 conversation이 아닐 때만 자동 생성한다 |
 | 질문에 답하거나 AI 가정으로 진행 | `Chat.tsx`, `App.tsx:submitAnswers` | `main.py:answer`: 전체 질문 key·기준 버전 검증, `worker.py`: 단계별 생성 |
 | PRD·기능명세·흐름·화면 확인 | `Documents.tsx`, `Wireframes.tsx` | `schema.py`로 구조·연결을 검증한 JSON 표시 |
 | 첫 AI 초안에서 추가 질문 평가 | `QuestionFeedback.tsx` | 작성자가 제출하면 `question_feedback.py`가 서버 전용 Markdown에 사례 저장 |
@@ -90,7 +90,7 @@ kosa_final-public/
 
 ## 정책 기반 생성과 모의 테스트
 
-업무 대화의 첫 초안은 정책 구조화·중요 충돌 질문·공통 정책 생성·검수 시나리오·의미 검토를 수행한다. 초안 이후에는 사용자가 입력한 수정 요청만 처리하고, 프로젝트당 AI 수정안을 한 번 저장한다. 화면 시안에서 합성 데이터로 체험하고 직접 수정 요청을 보낼 수 있다. 계약·실행 범위는 [생성·모의 테스트 안내](../docs/planning-simulation.md)를 따른다.
+업무 대화의 첫 상세 초안은 정책 구조화·공통 정책 생성·검수 시나리오·의미 검토를 수행한다. AI는 미정 업무 동작의 초안 기준을 판단하며 생성 중에는 질문하지 않는다. 초안 이후에는 사용자가 입력한 수정 요청만 처리하고, 프로젝트당 AI 수정안을 한 번 저장한다. 화면 시안에서 합성 데이터로 체험하고 직접 수정 요청을 보낼 수 있다. 계약·실행 범위는 [생성·모의 테스트 안내](../docs/planning-simulation.md)를 따른다.
 
 저장소 업무 UI를 참고하는 새 시안은 기존 JSON 렌더러를 확장한 업무형/본문·상세 분할 배치를 지원한다. [저장소 업무 UI 시안](../docs/repository-ui-wireframes.md)에 추출 범위·이전 버전 호환·검증을 정리한다.
 

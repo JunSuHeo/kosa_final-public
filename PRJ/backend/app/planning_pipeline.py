@@ -4,6 +4,7 @@ import time
 import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
+from .generation import BUSINESS_DRAFT_VERSION
 from .planning import digest, validate_evidence
 from . import stage_evidence
 
@@ -60,7 +61,7 @@ def wait(job, partial, usage, conflicts):
     with connect() as c:
         c.execute("SELECT id FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],))
         current = c.execute("SELECT status FROM studio_jobs WHERE id=%s FOR UPDATE", (job["id"],)).fetchone()
-        if current["status"] != "running":
+        if current["status"] not in {"running", "running_v2"}:
             return
         c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage='policy_check',questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
                   (Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))
@@ -117,8 +118,12 @@ def prepare(job, context, persist, generate):
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("충돌 질문의 정책 연결을 확인할 수 없습니다.")
     if result["conflicts"]:
-        wait(job, partial, usage, result["conflicts"])
-        return False
+        if job["prompt_version"] != BUSINESS_DRAFT_VERSION:
+            wait(job, partial, usage, result["conflicts"])
+            return False
+        context["policy_conflicts"] = result["conflicts"]
+    if job["prompt_version"] == BUSINESS_DRAFT_VERSION:
+        context["policy_gaps"] = result["gaps"]
     context["planning_policies"] = result["policies"]
     partial["policy_basis"] = result
     # Legacy model stages resume at prd/revise; checkpoints below prevent repeated work.

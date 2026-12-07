@@ -19,8 +19,14 @@ class ModelError(RuntimeError):
 
 
 PROMPT_VERSION = "studio.v1"
-DISCUSSION_VERSION = "business.v4"
-QUESTION_DISCUSSION_VERSIONS = {"business.v2", DISCUSSION_VERSION, "business.v5"}
+DISCUSSION_VERSION = "business.v7"
+BUSINESS_DRAFT_VERSION = "business.v8"
+SHORT_DISCUSSION_VERSIONS = {"business.v4", "business.v5", DISCUSSION_VERSION}
+QUESTION_DISCUSSION_VERSIONS = {"business.v2", *SHORT_DISCUSSION_VERSIONS}
+SUPPORTED_PROMPT_VERSIONS = frozenset({
+    PROMPT_VERSION, "business.v1", "business.v3", "business.v6", *QUESTION_DISCUSSION_VERSIONS,
+    BUSINESS_DRAFT_VERSION, REVISION_PROMPT_VERSION, "revision.v2",
+})
 STAGE_MODELS = {
     "policy_extract": PolicyAnalysis,
     "policy_check": PolicyAnalysis,
@@ -77,6 +83,8 @@ def generate(stage: str, context: dict, job: dict):
             result_model = NativeWireframes
         elif stage in {"revise", "repair"}:
             result_model = NativeDraft
+    if version not in SUPPORTED_PROMPT_VERSIONS:
+        raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
     if job["ai_mode"] == "mock":
         result = mock_result(stage, context, version)
         if native_protocol in {"mes.native.v1", "native.source.v1"} and stage in {"wireframes", "revise", "repair"}:
@@ -85,8 +93,6 @@ def generate(stage: str, context: dict, job: dict):
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
-    if version not in {"studio.v1", "business.v1", "business.v2", "business.v3", "business.v5", "business.v6", DISCUSSION_VERSION, REVISION_PROMPT_VERSION, "revision.v2"}:
-        raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
     prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{version}.md"
     prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name
     if not prompt_file.exists():
@@ -220,7 +226,7 @@ def mock_result(stage, ctx, prompt_version=None):
             ctx = {**ctx, "request": ctx["request"] + "\n" + "\n".join(f"{doc['filename']} {page['page']}쪽: {page['text']}" for doc in ctx["documents"] for page in doc["analysis"]["pages"])}
         previous = ctx.get("conversation_brief") or {}
         statements = previous.get("user_statements", []) + [ctx["request"]]
-        if prompt_version in {DISCUSSION_VERSION, "business.v5"}:
+        if prompt_version in SHORT_DISCUSSION_VERSIONS:
             # Synthetic ambiguity fixture; this is not a production intent classifier.
             unclear = ctx["request"].startswith("업무를 개선하고 싶어요.")
             open_questions = previous.get("open_questions", []) or ["필수 입력 여부와 기존 기록 처리 방식은 미정입니다."]

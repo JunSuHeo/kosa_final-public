@@ -1,6 +1,6 @@
 import copy
 import pytest
-from app import worker
+from app import main, worker
 from app.db import connect
 from app.planning import validate_evidence, planning_issues
 from app.schema import validate_snapshot
@@ -60,7 +60,9 @@ def test_long_history_includes_old_messages_and_resume_uses_checkpoints(client, 
     jid = result["job"]["id"]
     count = calls.count("policy_extract")
     with connect() as c:
-        c.execute("UPDATE studio_jobs SET status='queued' WHERE id=%s", (jid,))
+        c.execute("UPDATE studio_jobs SET status='running_v2' WHERE id=%s", (jid,))
+        assert not c.execute("SELECT id FROM studio_jobs WHERE status IN ('queued','running')").fetchall()
+        assert [str(row["id"]) for row in worker.ready_jobs(c)] == [jid]
     worker.process(jid)
     result = bundle(client, pid)
     assert result["job"]["status"] == "waiting_review", result["job"]
@@ -69,7 +71,46 @@ def test_long_history_includes_old_messages_and_resume_uses_checkpoints(client, 
     assert any(e["id"] == str(old_id) for p in result["proposal"]["candidate"]["planning"]["policies"] for e in p["evidence"])
 
 
-def test_critical_conflicts_wait_answer_round_and_idempotence(client, repos, monkeypatch):
+@pytest.fixture
+def legacy_draft(monkeypatch):
+    monkeypatch.setattr(main, "BUSINESS_DRAFT_VERSION", "business.v3")
+
+
+def test_new_draft_never_waits_for_policy_or_semantic_answers(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    calls = []
+
+    def conflicting(stage, context, model_job):
+        result, usage = original(stage, context, model_job)
+        calls.append(stage)
+        if stage == "policy_check":
+            result["gaps"] = ["초안 가정: 현재 처리 순서를 유지합니다."]
+        if stage in {"policy_check", "semantic_review"}:
+            policies = result["policies"] if stage == "policy_check" else context["planning_policies"]
+            result["conflicts"] = [{"key": stage, "title": "처리 기준을 정해 주세요.",
+                                    "options": ["기존 방식", "새 방식"], "policy_ids": [policies[0]["id"]],
+                                    "reason": "처리 기준이 미정입니다."}]
+        if stage == "prd":
+            assert context["policy_conflicts"][0]["key"] == "policy_check"
+            assert context["policy_gaps"] == ["초안 가정: 현재 처리 순서를 유지합니다."]
+        if stage == "repair":
+            assert context["semantic_conflicts"][0]["key"] == "semantic_review"
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", conflicting)
+    current = job(client, pid, "generate")
+    assert current["job"]["prompt_version"] == "business.v8"
+    assert current["job"]["status"] == "waiting_review", current["job"]
+    assert current["proposal"] is not None
+    assert current["job"]["questions"] == []
+    assert "question_round" not in current["job"]["partial"]
+    assert not any("처리 기준을 정해 주세요." in m["content"] for m in current["messages"])
+    assert calls.count("prd") == calls.count("repair") == 1
+    assert calls.count("semantic_review") == 2
+
+
+def test_critical_conflicts_wait_answer_round_and_idempotence(client, repos, monkeypatch, legacy_draft):
     pid = ready(client, repos)
     original = worker.generate
     def conflicting(stage, context, job):
@@ -100,7 +141,7 @@ def test_critical_conflicts_wait_answer_round_and_idempotence(client, repos, mon
     assert client.post(url, json=body).status_code == 200
 
 
-def test_all_answer_rounds_reach_generation_repair_and_semantic_review(client, repos, monkeypatch):
+def test_all_answer_rounds_reach_generation_repair_and_semantic_review(client, repos, monkeypatch, legacy_draft):
     pid = ready(client, repos)
     original = worker.generate
     seen = {}
@@ -318,7 +359,7 @@ def test_resumed_raw_checkpoint_is_cleaned_and_new_output_is_checked_before_stor
     assert partial["policy_evidence_removed"]["policy_chunk_1"][0]["downgraded"] is True
 
 
-def test_semantic_conflict_reopens_questions_and_old_round_cannot_resume(client, repos, monkeypatch):
+def test_semantic_conflict_reopens_questions_and_old_round_cannot_resume(client, repos, monkeypatch, legacy_draft):
     pid = ready(client, repos)
     original = worker.generate
     def conflict(stage, context, job):
