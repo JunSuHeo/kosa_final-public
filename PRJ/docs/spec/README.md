@@ -106,7 +106,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 - `POST /api/sources/{id}/snapshots/{snapshot_id}/publication-preview`는 선택적 design_profile을 받고 사용 가능한 필터링된 파일 manifest, 발췌 예시, 공급자/모델, 디자인, `consent_scope`, fingerprint(동의 범위 포함)를 반환한다. 외부 모델을 호출하지 않는다.
 - `POST /api/sources/{id}/publish`는 snapshot_id/design_profile/fingerprint와 확인 화면에 보인 미리보기의 `consent_scope`·`model`을 받는다. 둘 중 하나라도 현재 서버의 동의 범위·모델과 다르면(값 없음 포함) 409다. 소유자가 확인한 전체 허용 manifest·모델·디자인·동의 범위를 불변 publication으로 저장한다. 이 publication으로 시작한 기획은 publication의 동의 범위를 그대로 고정한다(011 이전 publication은 범위 없음). 같은 fingerprint 재요청은 같은 publication을 반환한다.
 - 새 업무 대화는 현재 게시된 publication을 검증하고 요청 관련 발췌와 디자인을 revision 0에 고정한다. AI 공급자/모델/모드 변경 시 다시 게시해야 하며 과거 작업을 다른 설정으로 재개하지 않는다.
-- `POST /api/sources/{id}/check`는 5분 간격으로만 백그라운드에서 코드 변경 확인을 예약한다. 현재 기획이나 게시된 기준은 자동 교체하지 않는다. 원본 UI 준비 대상 저장소(MES·`prepare_ui`)는 확인한 커밋이 현재 분석 커밋과 다르거나 미커밋 변경이 있을 때만 새 UI 준비·설정 작업을 만든다. 같은 커밋이면 기존 준비를 유지하고 어댑터·검증 버전이 바뀐 경우에만 다시 예약한다.
+- `POST /api/sources/{id}/check`는 5분 간격으로만 백그라운드에서 코드 변경 확인을 예약한다. 현재 기획이나 게시된 기준은 자동 교체하지 않는다. 원본 UI 준비 대상 저장소(MES·`prepare_ui`)는 확인한 커밋이 현재 분석 커밋과 다르거나, 현재 스냅샷의 분석 버전이 지금 설정의 분석 버전과 다르거나, 미커밋 변경이 있을 때만 새 UI 준비·설정 작업을 만든다. 커밋 확인에 성공하면 새 작업이 없어도 저장소의 마지막 오류를 지우고 미커밋 여부를 갱신한다. 같은 커밋이면 기존 준비를 유지하고 어댑터·검증 버전이 바뀐 경우에만 다시 예약한다.
 - 기존의 요청별 코드 preview/consent API는 이전 generate 모드에서 유지한다. 게시 기능의 소유권은 기존 인증을 사용하며 IT라는 표시는 새로운 역할 권한을 뜻하지 않는다.
 
 ### 제한된 화면 디자인

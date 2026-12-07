@@ -37,6 +37,37 @@ def published(client, mes, monkeypatch):  # noqa: F811
     return str(row['id']), checksum, root
 
 
+def copy_row(c, table, row, **changes):
+    row = {**row, 'id': uuid4(), **changes}
+    row = {k: Jsonb(v) if isinstance(v, (dict, list)) else v for k, v in row.items()}
+    c.execute(f"INSERT INTO {table}({','.join(row)}) VALUES ({','.join(['%s'] * len(row))})", list(row.values()))
+    return row['id']
+
+
+@pytest.fixture
+def past(published):
+    """A second ready preparation behind an older publication that the source no longer points at."""
+    pid, checksum, root = published
+    with connect() as c:
+        prep = c.execute('SELECT * FROM studio_ui_preparations WHERE id=%s', (pid,)).fetchone()
+        old = str(copy_row(c, 'studio_ui_preparations', prep))
+        pub = c.execute('SELECT pub.* FROM studio_source_publications pub JOIN studio_sources s ON s.publication_id=pub.id').fetchone()
+        copy_row(c, 'studio_source_publications', pub, ui_preparation_id=old, fingerprint='past-' + pub['fingerprint'])
+    (root / old / 'assets').mkdir(parents=True)
+    (root / old / 'index.html').write_text('<!doctype html>')
+    (root / old / 'assets' / 'app.js').write_text('console.log(1)')
+    return old
+
+
+def run_export(monkeypatch):
+    monkeypatch.setattr('sys.argv', ['manage', 'export-ui-bundles'])
+    try:
+        manage.main()
+        return 0
+    except SystemExit as exit_info:
+        return exit_info.code
+
+
 def exported():
     out = io.BytesIO()
     entries = ui_bundles.export_bundles(out)
@@ -72,7 +103,7 @@ def use_dir(monkeypatch, path):
 def test_round_trip_into_empty_dir_and_rerun_is_noop(published, tmp_path, monkeypatch):
     pid, checksum, _ = published
     entries, data = exported()
-    assert entries == [{'preparation_id': pid, 'source_name': 'MES', 'bundle_hash': checksum, 'outcome': 'exported'}]
+    assert entries == [{'preparation_id': pid, 'source_name': 'MES', 'bundle_hash': checksum, 'current': True, 'outcome': 'exported'}]
     assert archived_names(data) == ([{'preparation_id': pid, 'source_name': 'MES', 'bundle_hash': checksum}], {pid})
     target = use_dir(monkeypatch, tmp_path / 'other-machine')
     assert [o for _, o in ui_bundles.import_bundles(io.BytesIO(data))] == ['imported']
@@ -117,6 +148,26 @@ def test_export_reports_bundle_with_wrong_digest_and_leaves_it_out(published):
     entries, data = exported()
     assert [e['outcome'] for e in entries] == ['invalid']
     assert archived_names(data) == ([], set())
+
+
+def test_export_includes_past_publication_bundles(published, past):
+    pid, checksum, _ = published
+    entries, data = exported()
+    assert sorted((e['preparation_id'], e['current'], e['outcome']) for e in entries) == sorted([(pid, True, 'exported'), (past, False, 'exported')])
+    assert archived_names(data)[1] == {pid, past}
+
+
+def test_export_command_passes_with_missing_past_bundle_but_fails_on_invalid_one(published, past, monkeypatch, capsysbinary):
+    pid, _, root = published
+    (root / past / 'assets' / 'app.js').write_text('changed()')
+    assert run_export(monkeypatch) == 1
+    assert ('invalid (past) ' + past).encode() in capsysbinary.readouterr().err
+    for path in sorted((root / past).rglob('*'), reverse=True):
+        path.rmdir() if path.is_dir() else path.unlink()
+    (root / past).rmdir()
+    assert run_export(monkeypatch) == 0
+    err = capsysbinary.readouterr().err
+    assert ('missing (past) ' + past).encode() in err and ('exported ' + pid).encode() in err
 
 
 def test_export_command_exits_1_when_any_bundle_is_missing(published, monkeypatch, capsysbinary):

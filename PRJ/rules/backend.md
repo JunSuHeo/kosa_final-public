@@ -39,7 +39,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 `manage.py seed-test-accounts`는 local Supabase 환경에서만 admin/user1/user2/developer1을 명시적으로 구성한다. 비밀번호는 대화형 입력 또는 `--password-file`로 받고 일반 재실행은 기존 계정·정책을 유지한다. `--reset-passwords`만 기존 비밀번호를 바꾸고 세션을 해제한다. 역할·활성 상태가 다르면 자동 변경하지 않는다. `test_seed_accounts.py`가 생성·재실행·정책/소유 데이터 보존·세션 해제·모드/역할 충돌을 검증한다.
 
-`manage.py export-ui-bundles`/`import-ui-bundles`(`app/ui_bundles.py`)는 게시본의 준비 완료 원본 UI 번들을 tar.gz(stdout/stdin)로 옮긴다. 가져오기는 DB 행 상태·`bundle_hash`와 압축 해제 결과의 `bundle_digest`가 모두 같을 때만 임시 디렉터리에서 rename하고, 기존 디렉터리는 덮어쓰지 않는다. 절대 경로·`..`·링크·manifest 밖 항목이 있으면 전체를 거부한다. 내보내기는 로컬에 없거나 digest가 `bundle_hash`와 다른 대상을 missing/invalid로 보고하고 archive에서 빼며, 명령은 이때 exit 1이다. `test_ui_bundles.py`가 왕복·내보내기 missing/invalid·해시 불일치·재실행·경로 거부를 검증한다.
+`manage.py export-ui-bundles`/`import-ui-bundles`(`app/ui_bundles.py`)는 현재·지난 게시본(`studio_source_publications` 전체)의 준비 완료 원본 UI 번들을 tar.gz(stdout/stdin)로 옮긴다. 가져오기는 DB 행 상태·`bundle_hash`와 압축 해제 결과의 `bundle_digest`가 모두 같을 때만 임시 디렉터리에서 rename하고, 기존 디렉터리는 덮어쓰지 않는다. 절대 경로·`..`·링크·manifest 밖 항목이 있으면 전체를 거부한다. 내보내기는 로컬에 없거나 digest가 `bundle_hash`와 다른 대상을 missing/invalid로 보고하고 archive에서 빼며, 명령은 현재 게시본의 missing/invalid와 지난 게시본의 invalid에 exit 1이다. 지난 게시본의 missing은 `missing (past)`로만 보고한다. `test_ui_bundles.py`가 왕복·지난 게시본 포함·내보내기 missing/invalid·해시 불일치·재실행·경로 거부를 검증한다.
 
 ## 역할별 실행 범위
 

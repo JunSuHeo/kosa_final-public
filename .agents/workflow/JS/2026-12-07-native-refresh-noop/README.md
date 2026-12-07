@@ -16,6 +16,12 @@ admin이 홈을 열 때 `/check`→`refresh_source`가 커밋이 그대로여도
 - `make test`(분리 Compose DB): 660 passed, 4 skipped.
 - 수정 전 코드로 같은 테스트 실행: 같은 커밋 두 테스트만 실패(2 == 1). 실행 서비스·공유 DB는 건드리지 않음.
 
+## 리뷰 반영 (2차)
+- `refresh_source`: 현재 스냅샷의 `analysis_version`(`.retry-` 앞부분)이 `analysis_version(source)`와 다르면 바뀐 것으로 본다(일반 경로가 `schedule`로 새 스냅샷을 만드는 조건과 같음). resolve 성공 시 원본 UI 경로도 `last_error=NULL`·`working_tree_dirty`를 갱신한다. 테스트: 같은 커밋 `/check` 후 오류·dirty 해제, 분석 버전 변경 시 새 준비.
+- `ui_bundles.py` 내보내기: `studio_source_publications` 전체가 가리키는 ready 준비를 담는다(프로젝트는 시작한 게시본에 고정되므로). 현재 게시본은 그대로 엄격(missing·invalid → exit 1). 지난 게시본은 `(past)`로 표시하고 missing은 통과(다른 컴퓨터에만 있을 수 있음), invalid는 exit 1(이 컴퓨터 볼륨의 파일이 검증 해시와 달라 손상이므로 조용히 빼면 팀원이 모름). README·infra.md·backend.md 문장 갱신.
+- 커밋된 archive 재생성: 이미지 `planning-studio-supabase-ui-builder` 일회용 컨테이너에 브랜치의 `ui_bundles.py`·`manage.py`와 live 번들 볼륨을 읽기 전용으로 붙여 실행(실행 중 스택·공유 DB 쓰기 없음, env 파일은 실행 후 삭제). 결과: exported greating aba06843, StandardMES 3b8643d3, (past) StandardMES 1fde9c04. missing (past) greating cfa33d01, StandardMES 298cc76b. 1fde9c04와 3b8643d3은 bundle_hash가 같아 archive가 약 6.6MB→12.8MB로 커졌다.
+- `make test`(분리 Compose DB): 663 passed, 4 skipped.
+
 ## 인계
 - 이미 생긴 중복 준비(3b8643d3 등)와 게시본 정리는 이 PR 범위 밖. 배포 후 필요하면 재게시나 수동 정리.
 - 바뀐 커밋 경로는 API와 빌더가 각각 resolve 한다(기존 동작 유지).

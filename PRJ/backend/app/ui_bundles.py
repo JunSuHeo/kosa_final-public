@@ -11,10 +11,11 @@ from .config import settings
 from .db import connect
 from .ui_build_worker import bundle_digest
 
-PUBLISHED = ("SELECT p.id,s.name,p.bundle_hash FROM studio_sources s "
-             "JOIN studio_source_publications pub ON pub.id=s.publication_id "
+# Every publication, not only the current one: projects stay pinned to the publication they started from.
+PUBLISHED = ("SELECT p.id,s.name,p.bundle_hash,bool_or(s.publication_id IS NOT DISTINCT FROM pub.id) AS current "
+             "FROM studio_source_publications pub JOIN studio_sources s ON s.id=pub.source_id "
              "JOIN studio_ui_preparations p ON p.id=pub.ui_preparation_id "
-             "WHERE p.status='ready' ORDER BY s.name,p.id")
+             "WHERE p.status='ready' GROUP BY p.id,s.name,p.bundle_hash ORDER BY s.name,current DESC,p.id")
 
 
 class ArchiveError(ValueError):
@@ -22,9 +23,10 @@ class ArchiveError(ValueError):
 
 
 def export_bundles(out):
-    """Writes manifest.json and each published, ready bundle whose files match bundle_hash as a tar.gz stream.
+    """Writes manifest.json and each ready bundle of any publication whose files match bundle_hash as a tar.gz stream.
 
-    Returns every selected preparation with outcome exported, missing (no local bundle) or invalid (digest differs)."""
+    Returns every selected preparation with current (used by the source's current publication) and
+    outcome exported, missing (no local bundle) or invalid (digest differs)."""
     root = Path(settings().native_ui_dir)
     with connect() as c:
         rows = c.execute(PUBLISHED).fetchall()
@@ -33,7 +35,8 @@ def export_bundles(out):
         path = root / str(r["id"])
         found = digest(path)
         outcome = "missing" if not (path / "index.html").is_file() else "exported" if found == r["bundle_hash"] else "invalid"
-        entries.append({"preparation_id": str(r["id"]), "source_name": r["name"], "bundle_hash": r["bundle_hash"], "outcome": outcome})
+        entries.append({"preparation_id": str(r["id"]), "source_name": r["name"], "bundle_hash": r["bundle_hash"],
+                        "current": r["current"], "outcome": outcome})
     manifest = [{k: e[k] for k in ("preparation_id", "source_name", "bundle_hash")} for e in entries if e["outcome"] == "exported"]
     data = json.dumps(manifest, ensure_ascii=False, indent=1).encode()
     with tarfile.open(fileobj=out, mode="w|gz") as tar:

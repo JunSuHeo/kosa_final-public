@@ -231,13 +231,28 @@ def test_check_with_unchanged_commit_keeps_published_preparation(client,mes,monk
     monkeypatch.setattr('app.source_api.planning_context',lambda *a,**kw:{'snapshot_id':snapshot})
     publication,_=publish(client,source,snapshot)
     monkeypatch.setattr('app.source_api.resolve',lambda src:('a'*40,False))
+    monkeypatch.setattr('app.source_api.analysis_version',lambda src:'fixture')
+    with connect() as c:
+        c.execute("UPDATE studio_sources SET last_error='저장소에 접근할 수 없습니다.',working_tree_dirty=true WHERE id=%s",(source,))
     assert client.post(f'/api/sources/{source}/check',json={}).json()=={'scheduled':True}
     with connect() as c:
         assert c.execute('SELECT count(*) AS n FROM studio_ui_preparations WHERE source_id=%s',(source,)).fetchone()['n']==1
         src=c.execute('SELECT * FROM studio_sources WHERE id=%s',(source,)).fetchone()
+        assert src['last_error'] is None and src['working_tree_dirty'] is False
         pub=c.execute('SELECT * FROM studio_source_publications WHERE id=%s',(publication['id'],)).fetchone()
         assert native_ui.require_ready(c,src,snapshot,pub)['id']==fixed['id']
     assert client.get('/api/sources').json()[0]['ui_preparation']['status']=='ready'
+
+
+def test_check_with_new_analysis_version_starts_new_preparation(client,mes,monkeypatch):
+    source,snapshot,_=mes
+    fixed=ready(mes)
+    monkeypatch.setattr('app.source_api.resolve',lambda src:('a'*40,False))
+    monkeypatch.setattr('app.source_api.analysis_version',lambda src:'fixture-next')
+    assert client.post(f'/api/sources/{source}/analyze',json={}).status_code==200
+    with connect() as c:
+        latest=native_ui.latest(c,source)
+    assert latest['id']!=fixed['id'] and latest['snapshot_id'] is None
 
 
 

@@ -300,6 +300,7 @@ def test_same_commit_reanalysis_reuses_adapter_without_model(client,setup,monkey
 def test_refresh_restarts_setup_only_for_changed_commit(client,setup,monkeypatch,sha,new_setup):
     source,_,setup_id,_=setup
     monkeypatch.setattr('app.source_api.resolve',lambda src:(sha,False))
+    monkeypatch.setattr('app.source_api.analysis_version',lambda src:'fixture')
     assert client.post(f"/api/sources/{source['id']}/analyze",json={}).status_code==200
     with connect() as c:
         rows=c.execute('SELECT * FROM studio_ui_setups WHERE source_id=%s',(source['id'],)).fetchall()

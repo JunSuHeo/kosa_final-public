@@ -331,8 +331,10 @@ def refresh_source(source_id: UUID, owner: User):
             return {"status": "failed", "error": message}
         if native_ui.applies(source):
             current = source["current_snapshot_id"] and c.execute(
-                "SELECT commit_sha FROM studio_code_snapshots WHERE id=%s", (source["current_snapshot_id"],)).fetchone()
-            changed = dirty or not current or current["commit_sha"] != sha
+                "SELECT commit_sha,analysis_version FROM studio_code_snapshots WHERE id=%s", (source["current_snapshot_id"],)).fetchone()
+            changed = (dirty or not current or current["commit_sha"] != sha
+                       or current["analysis_version"].split(".retry-", 1)[0] != analysis_version(source))
+            c.execute("UPDATE studio_sources SET last_error=NULL,working_tree_dirty=%s WHERE id=%s", (dirty, source_id))
             row = native_ui.enqueue(c, source, resolve_new=changed)
             return {"id": row["snapshot_id"], "status": "queued", "ui_preparation": native_ui.summary(c, source)}
         snapshot = schedule(c, source, sha, dirty)
