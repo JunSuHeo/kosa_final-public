@@ -189,3 +189,50 @@ def test_studio_reuses_existing_source(monkeypatch):
     monkeypatch.setattr(s, "request", lambda api, method, path, body=None, raw=False: (200, listed))
     assert s.find_source("http://x", "jpetstore")["id"] == "mine"
     assert s.find_source("http://x", "missing") is None
+
+
+def test_studio_waits_for_snapshot_made_by_ui_preparation(tmp_path, monkeypatch):
+    """live: analyze 가 스냅샷 id 없이 queued 를 돌려주면 소스의 current_snapshot_id 를 기다린다."""
+    import io
+    import json
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    import make_studio_doc as s
+
+    golden(tmp_path, "c0ffee")
+    listings = iter([None, None, "snap-1"])
+    calls = []
+
+    def fake(api, method, path, body=None, raw=False):
+        calls.append((method, path))
+        if (method, path) == ("GET", "/api/sources"):
+            current = next(listings, "snap-1")
+            return 200, [{"id": "src", "kind": "local", "repository": "elsewhere", "ref": "HEAD", "can_manage": True,
+                          "current_snapshot_id": current}]
+        if (method, path) == ("POST", "/api/sources"):
+            return 201, {"id": "src"}
+        if path == "/api/sources/src/analyze":
+            return 200, {"id": None, "status": "queued", "ui_preparation": {"status": "queued"}}
+        if path == "/api/sources/src/snapshots/snap-1":
+            return 200, {"id": "snap-1", "status": "ready", "commit_sha": "c0ffee", "analysis_version": "v",
+                         "error": None, "analysis": {"manifest": []},
+                         "ui_preparation": {"status": "unsupported", "error": "앱 없음"}}
+        if path.endswith("/preview"):
+            return 409, '{"detail":"원본 UI 준비와 admin(IT) 검토·승인을 완료한 뒤 업무를 게시해 주세요."}'
+        raise AssertionError(path)
+
+    health = {"auth_mode": "mock", "ai_mode": "live", "provider": "openai", "model": "gpt-6-luna"}
+    monkeypatch.setattr(s.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(health).encode()))
+    monkeypatch.setattr(s, "request", fake)
+    monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
+    out = tmp_path / "r1" / "studio.md"
+    args = argparse.Namespace(api="http://x", task_id="t-1", repository="jpetstore", out=str(out), stop_worker="",
+                              golden=str(tmp_path / "golden.json"), confirm_live=True)
+
+    assert s.run(args) == 1
+    record = json.loads(out.with_suffix(".calls.json").read_text())
+    assert ("GET", "/api/sources/src/snapshots/snap-1") in calls
+    assert not any("None" in path for _, path in calls)
+    assert record["snapshot"]["status"] == "ready"
+    assert record["ui_preparation"] == {"status": "unsupported", "error": "앱 없음"}
+    assert "analyze_to_ready_snapshot_seconds" in record["timings"]
+    assert record["error"].startswith("RuntimeError: HTTP 409")

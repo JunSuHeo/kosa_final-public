@@ -6,7 +6,7 @@
   python scripts/downstream_eval/make_studio_doc.py --api http://127.0.0.1:8031 --task-id petstore-06 \
       --repository jpetstore --out .research/downstream-eval/pilot/petstore-06/studio.md --confirm-live
 
-순서: 소스 등록(같은 저장소가 이미 있으면 재사용) → analyze → 스냅샷 ready → preview → 프로젝트 생성 → 질문 처리 → 수정안 승인 → export.
+순서: 소스 등록(같은 저장소가 이미 있으면 재사용) → analyze → 스냅샷 ready(live 에서는 ui-builder 가 만든 스냅샷을 기다림) → preview → 프로젝트 생성 → 질문 처리 → 수정안 승인 → export.
 질문 규칙: 일반 질문은 모든 key 에 빈 답("AI가 가정하고 바로 진행"), 중요 정책 질문은 각 질문의 첫 선택지.
 질문 회차가 MAX_ROUNDS 를 넘거나 job 실패·blocking 이면 고치지 않고 실패로 기록한다.
 승인 전에 --stop-worker 명령(예: docker compose ... stop worker)을 실행해 승인 후 API 명세 job 이 돌지 않게 한다.
@@ -66,6 +66,12 @@ def find_source(api, repository):
                  and s.get("repository") == repository and s.get("ref") == "HEAD"), None)
 
 
+def current_snapshot_id(api, source_id):
+    """live 에서는 원본 UI 준비(ui-builder)가 스냅샷을 만들어 소스에 건다. 아직이면 None."""
+    sources = must(request(api, "GET", "/api/sources"))
+    return next((s.get("current_snapshot_id") for s in sources if s["id"] == source_id), None)
+
+
 def wait(fn, done, timeout, interval=5):
     started = time.monotonic()
     while True:
@@ -99,16 +105,21 @@ def run(args):
     try:
         source = find_source(api, args.repository) or must(request(api, "POST", "/api/sources", {
             "name": REPO_ID, "kind": "local", "repository": args.repository, "ref": "HEAD"}))
+        analyze_started = time.monotonic()
         snapshot = must(request(api, "POST", f"/api/sources/{source['id']}/analyze"))
         if snapshot.get("status") == "failed":
             raise RuntimeError("analyze: " + str(snapshot.get("error")))
+        if not snapshot.get("id"):
+            snapshot["id"] = wait(lambda: current_snapshot_id(api, source["id"]), bool, 1800)
         path = f"/api/sources/{source['id']}/snapshots/{snapshot['id']}"
         snapshot = wait(lambda: must(request(api, "GET", path)), lambda s: s["status"] in ("ready", "failed"), 1800)
         analysis = snapshot.get("analysis") or {}
         record["snapshot"] = {k: snapshot.get(k) for k in ("status", "error", "commit_sha", "analysis_version")}
         record["snapshot"].update(knowledge_status=analysis.get("knowledge_status"),
                                   files_analyzed=len(analysis.get("manifest", [])))
+        record["ui_preparation"] = snapshot.get("ui_preparation")
         record["timings"]["analysis_seconds"] = round(time.monotonic() - started, 1)
+        record["timings"]["analyze_to_ready_snapshot_seconds"] = round(time.monotonic() - analyze_started, 1)
         if snapshot["status"] != "ready" or snapshot["commit_sha"] != commit:
             raise RuntimeError(f"스냅샷 {snapshot['status']} {snapshot['commit_sha']}")
         preview = must(request(api, "POST", path + "/preview", {"idea": request_text}))
