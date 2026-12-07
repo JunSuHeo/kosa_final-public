@@ -1,0 +1,227 @@
+{
+ "runs": {
+  "bge-m3": {
+   "exit": "exit=0",
+   "sec": 337,
+   "out": "/private/tmp/claude-501/s/382839867221/scratchpad/gv3/out/emb_bge-m3"
+  },
+  "qwen3-embedding:0.6b": {
+   "exit": "exit=0",
+   "sec": 345,
+   "out": "/private/tmp/claude-501/s/382839867221/scratchpad/gv3/out/emb_qwen3-embedding_0_6b"
+  },
+  "qwen3-embedding:4b": {
+   "exit": "exit=0",
+   "sec": 480,
+   "out": "/private/tmp/claude-501/s/382839867221/scratchpad/gv3/out/emb_qwen3-embedding_4b"
+  }
+ },
+ "analysis": {
+  "means": {
+   "embeddinggemma": {
+    "vector": {
+     "mes": 0.72,
+     "mes-fe": 0.7391,
+     "mes-backend": 0.7009,
+     "realworld": 0.8515,
+     "mall-tiny": 0.7912
+    },
+    "hybrid_tests": {
+     "mes": 0.7543,
+     "mes-fe": 0.7737,
+     "mes-backend": 0.7347,
+     "realworld": 0.8463,
+     "mall-tiny": 0.7713
+    },
+    "hybrid_tests_nograph": {
+     "mes": 0.7256,
+     "mes-fe": 0.7437,
+     "mes-backend": 0.7074,
+     "realworld": 0.8515,
+     "mall-tiny": 0.7912
+    }
+   },
+   "bge-m3": {
+    "vector": {
+     "mes": 0.5892,
+     "mes-fe": 0.6376,
+     "mes-backend": 0.5407,
+     "realworld": 0.6927,
+     "mall-tiny": 0.6588
+    },
+    "hybrid_tests": {
+     "mes": 0.6516,
+     "mes-fe": 0.6734,
+     "mes-backend": 0.6297,
+     "realworld": 0.7,
+     "mall-tiny": 0.6445
+    },
+    "hybrid_tests_nograph": {
+     "mes": 0.6096,
+     "mes-fe": 0.6373,
+     "mes-backend": 0.5817,
+     "realworld": 0.6927,
+     "mall-tiny": 0.6588
+    }
+   },
+   "qwen3-embedding:0.6b": {
+    "vector": {
+     "mes": 0.6563,
+     "mes-fe": 0.6965,
+     "mes-backend": 0.6159,
+     "realworld": 0.8645,
+     "mall-tiny": 0.8592
+    },
+    "hybrid_tests": {
+     "mes": 0.6945,
+     "mes-fe": 0.7251,
+     "mes-backend": 0.6638,
+     "realworld": 0.8581,
+     "mall-tiny": 0.8592
+    },
+    "hybrid_tests_nograph": {
+     "mes": 0.66,
+     "mes-fe": 0.6971,
+     "mes-backend": 0.6228,
+     "realworld": 0.8645,
+     "mall-tiny": 0.8592
+    }
+   },
+   "qwen3-embedding:4b": {
+    "vector": {
+     "mes": 0,
+     "mes-fe": 0,
+     "mes-backend": 0,
+     "realworld": 0.86,
+     "mall-tiny": 0.7702
+    },
+    "hybrid_tests": {
+     "mes": 0,
+     "mes-fe": 0,
+     "mes-backend": 0,
+     "realworld": 0.8728,
+     "mall-tiny": 0.7954
+    },
+    "hybrid_tests_nograph": {
+     "mes": 0,
+     "mes-fe": 0,
+     "mes-backend": 0,
+     "realworld": 0.86,
+     "mall-tiny": 0.7702
+    }
+   }
+  },
+  "pick_mes": {
+   "embeddinggemma": 0.746293689889749,
+   "bge-m3": 0.6413617171006334,
+   "qwen3-embedding:0.6b": 0.67811986863711,
+   "qwen3-embedding:4b": 0
+  },
+  "chosen": "embeddinggemma",
+  "check_vs_gemma": {
+   "mes-pooled": {
+    "n": 196,
+    "mean": 0,
+    "lo": 0,
+    "hi": 0
+   },
+   "repo:mes-fe": {
+    "n": 97,
+    "mean": 0,
+    "lo": 0,
+    "hi": 0
+   },
+   "repo:mes-backend": {
+    "n": 99,
+    "mean": 0,
+    "lo": 0,
+    "hi": 0
+   },
+   "repo:realworld": {
+    "n": 21,
+    "mean": 0,
+    "lo": 0,
+    "hi": 0
+   },
+   "repo:mall-tiny": {
+    "n": 19,
+    "mean": 0,
+    "lo": 0,
+    "hi": 0
+   }
+  },
+  "check_vs_llm": {
+   "mes-pooled": {
+    "n": 196,
+    "mean": -0.09121112730806609,
+    "lo": -0.14489795918367349,
+    "hi": -0.03555636540330418
+   },
+   "repo:mes-fe": {
+    "n": 97,
+    "mean": -0.08307560137457044,
+    "lo": -0.15489690721649485,
+    "hi": -0.012285223367697596
+   },
+   "repo:mes-backend": {
+    "n": 99,
+    "mean": -0.09918229918229919,
+    "lo": -0.17861952861952862,
+    "hi": -0.015848965848965856
+   },
+   "repo:realworld": {
+    "n": 21,
+    "mean": -0.025396825396825397,
+    "lo": -0.13174603174603178,
+    "hi": 0.07936507936507937
+   },
+   "repo:mall-tiny": {
+    "n": 19,
+    "mean": -0.12061403508771928,
+    "lo": -0.27192982456140347,
+    "hi": 0.012719298245614049
+   }
+  },
+  "check_vs_vote": {
+   "mes-pooled": {
+    "n": 196,
+    "mean": -0.15507167152575316,
+    "lo": -0.19764334305150633,
+    "hi": -0.11360544217687074
+   },
+   "repo:mes-fe": {
+    "n": 97,
+    "mean": -0.16108247422680413,
+    "lo": -0.21701030927835052,
+    "hi": -0.11030927835051547
+   },
+   "repo:mes-backend": {
+    "n": 99,
+    "mean": -0.1491822991822992,
+    "lo": -0.21515151515151515,
+    "hi": -0.08321308321308322
+   },
+   "repo:realworld": {
+    "n": 21,
+    "mean": -0.05714285714285715,
+    "lo": -0.1507936507936508,
+    "hi": 0.01587301587301588
+   },
+   "repo:mall-tiny": {
+    "n": 19,
+    "mean": -0.09649122807017542,
+    "lo": -0.20175438596491227,
+    "hi": -0.008771929824561396
+   }
+  },
+  "check_means": {
+   "embeddinggemma": 0.7625121477162294,
+   "bge-m3": 0.662220602526725,
+   "qwen3-embedding:0.6b": 0.7115403304178813,
+   "qwen3-embedding:4b": 0,
+   "llm_alone_chosenK": 0.8537232750242955,
+   "llm_vote_w2": 0.9175838192419824
+  },
+  "adopt": false
+ }
+}
