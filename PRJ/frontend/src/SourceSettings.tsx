@@ -21,6 +21,7 @@ export default function SourceSettings({
   navigation,
   onHome,
   onAssignments,
+  onCodeGraph,
   currentAccountId,
   onError,
 }: {
@@ -28,6 +29,7 @@ export default function SourceSettings({
   navigation: ReactNode;
   onHome: () => void;
   onAssignments?: () => void;
+  onCodeGraph: () => void;
   currentAccountId: string;
   onError: (e: unknown) => void;
 }) {
@@ -125,6 +127,9 @@ export default function SourceSettings({
               업무 배정
             </button>
           )}
+          <button className="secondary" onClick={onCodeGraph}>
+            코드 그래프
+          </button>
           <button className="secondary" onClick={onHome}>
             <ArrowLeft size={16} /> 업무 선택으로 돌아가기
           </button>

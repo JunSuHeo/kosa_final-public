@@ -394,6 +394,16 @@ export type Source = {
   published_model?: { provider: string; model: string } | null;
   design_profile?: DesignProfile;
 };
+export type CodeGraphFile = { path: string; symbols: number; community: number | null; degree: number };
+export type CodeGraphLink = { source: string; target: string; relation: string; count: number };
+export type CodeGraph = {
+  graph_version: string;
+  commit_sha: string;
+  totals: { nodes: number; edges: number; files: number };
+  files: CodeGraphFile[];
+  links: CodeGraphLink[];
+  truncated: boolean;
+};
 export type BusinessSource = Pick<
   Source,
   | "id"

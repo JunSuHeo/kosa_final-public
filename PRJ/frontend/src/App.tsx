@@ -54,6 +54,7 @@ import { ImplementationDocument } from "./Sources";
 import BusinessHome, { Brand, Intake } from "./BusinessHome";
 import SharedProject from "./SharedProject";
 import SourceSettings from "./SourceSettings";
+import CodeGraphView from "./CodeGraph";
 import { clearTabDrafts, DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, tabDraftSaveFailed, writeTabDraft } from "./drafts";
 import "./journey.css";
 
@@ -394,7 +395,7 @@ export default function App() {
             ? "audit.read"
             : page === "assignments"
               ? "sources.assign"
-              : page === "settings"
+              : page === "settings" || page === "graph"
                 ? "sources.manage"
                 : page === "intake"
                   ? "plans.create"
@@ -922,9 +923,18 @@ export default function App() {
                 ? () => openPage("assignments")
                 : undefined
             }
+            onCodeGraph={() => openPage("graph")}
             navigation={navigation}
             accountMenu={accountMenu}
             onHome={() => openPage("home")}
+            onError={handleError}
+          />
+        ) : page === "graph" && allowed("sources.manage") ? (
+          <CodeGraphView
+            navigation={navigation}
+            accountMenu={accountMenu}
+            onHome={() => openPage("home")}
+            onSettings={() => openPage("settings")}
             onError={handleError}
           />
         ) : page === "intake" && allowed("plans.create") ? (
