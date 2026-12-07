@@ -65,7 +65,7 @@ Git과 GitHub로 이력을 관리하고, GitHub Actions가 Issue와 댓글 이�
 
 ---
 
-## 5. 같은 엔진을 여러 프로젝트에 적용
+## 5. 같은 엔진을 여러 프로젝트에 적용 (재사용성)
 
 ```mermaid
 flowchart LR
