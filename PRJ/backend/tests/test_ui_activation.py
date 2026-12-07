@@ -296,6 +296,19 @@ def test_same_commit_reanalysis_reuses_adapter_without_model(client,setup,monkey
         assert client.post(f"/api/sources/{source['id']}/ui-activation/approve",json={**decision,'setup_id':str(row['id'])}).status_code==409
 
 
+@pytest.mark.parametrize('sha,new_setup',[('a'*40,False),('c'*40,True)])
+def test_refresh_restarts_setup_only_for_changed_commit(client,setup,monkeypatch,sha,new_setup):
+    source,_,setup_id,_=setup
+    monkeypatch.setattr('app.source_api.resolve',lambda src:(sha,False))
+    assert client.post(f"/api/sources/{source['id']}/analyze",json={}).status_code==200
+    with connect() as c:
+        rows=c.execute('SELECT * FROM studio_ui_setups WHERE source_id=%s',(source['id'],)).fetchall()
+        latest=flow.latest(c,source['id'])
+    assert len(rows)==(2 if new_setup else 1)
+    assert (str(latest['id'])!=setup_id)==new_setup
+    assert client.get('/api/sources').json()[0]['ui_preparation']['status']==('queued' if new_setup else 'app_selection')
+
+
 def test_generic_source_conversation_pins_generic_prompt_and_native_basis(client,setup,monkeypatch):
     from test_business_planning import publish
     from test_source_planning import source_body

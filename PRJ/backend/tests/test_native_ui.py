@@ -209,6 +209,7 @@ def test_new_check_keeps_completed_bundle_but_blocks_until_republished(client,me
     fixed=ready(mes)
     monkeypatch.setattr('app.source_api.planning_context',lambda *a,**kw:{'snapshot_id':snapshot})
     publication,_=publish(client,source,snapshot)
+    monkeypatch.setattr('app.source_api.resolve',lambda src:('c'*40,False))
     result=client.post(f'/api/sources/{source}/analyze',json={})
     assert result.status_code==200
     assert result.json()['ui_preparation']['status']=='queued'
@@ -222,6 +223,21 @@ def test_new_check_keeps_completed_bundle_but_blocks_until_republished(client,me
         with pytest.raises(Exception) as error:native_ui.require_ready(c,src,snapshot,pub)
         assert error.value.status_code==409
     assert (root/str(fixed['id'])/'index.html').is_file()
+
+
+def test_check_with_unchanged_commit_keeps_published_preparation(client,mes,monkeypatch):
+    source,snapshot,_=mes
+    fixed=ready(mes)
+    monkeypatch.setattr('app.source_api.planning_context',lambda *a,**kw:{'snapshot_id':snapshot})
+    publication,_=publish(client,source,snapshot)
+    monkeypatch.setattr('app.source_api.resolve',lambda src:('a'*40,False))
+    assert client.post(f'/api/sources/{source}/check',json={}).json()=={'scheduled':True}
+    with connect() as c:
+        assert c.execute('SELECT count(*) AS n FROM studio_ui_preparations WHERE source_id=%s',(source,)).fetchone()['n']==1
+        src=c.execute('SELECT * FROM studio_sources WHERE id=%s',(source,)).fetchone()
+        pub=c.execute('SELECT * FROM studio_source_publications WHERE id=%s',(publication['id'],)).fetchone()
+        assert native_ui.require_ready(c,src,snapshot,pub)['id']==fixed['id']
+    assert client.get('/api/sources').json()[0]['ui_preparation']['status']=='ready'
 
 
 
