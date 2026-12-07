@@ -16,6 +16,8 @@ Strategies (add one by registering a function in STRATEGIES):
   hybrid_tests_fb_keyword, hybrid_tests_fb_keyword_graph
                  the product default's fallbacks: no knowledge index (keyword) and no request vector (keyword_graph)
   ai_perf_keyword  feat/ai-perf-retrieval planning_context (ai_perf_keyword.py) with the knowledge graph
+  tune_kw{1|0.5|0}_gw{0.5|1}_d{20|40}
+                 hybrid_tests with the keyword vote weight, GRAPH_WEIGHT and RRF_DEPTH set (tuning grid)
   hybrid_aiperf[_fb_keyword|_fb_keyword_graph]
                  hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
 recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle); ndcg@10 uses
@@ -292,6 +294,29 @@ def fallback_variant(scoring, expect):
     return strategy
 
 
+def tuned(keyword_weight, graph_weight, rrf_depth):
+    """hybrid_tests with KEYWORD_WEIGHT (0 drops the vote), GRAPH_WEIGHT and RRF_DEPTH patched only for the call."""
+    def strategy(ctx, request):
+        from app import repositories
+        from app.config import settings
+        settings().source_hybrid_retrieval = True
+        names = "KEYWORD_WEIGHT", "GRAPH_WEIGHT", "RRF_DEPTH", "FUSE_KEYWORD", "DEMOTE_TESTS"
+        saved = [getattr(repositories, name) for name in names]
+        for name, value in zip(names, (keyword_weight, graph_weight, rrf_depth, keyword_weight > 0, True)):
+            setattr(repositories, name, value)
+        try:
+            return hybrid(ctx, request)
+        finally:
+            for name, value in zip(names, saved):
+                setattr(repositories, name, value)
+    return strategy
+
+
+# docs/retrieval-tuning-llm-compare-preregistration.md: tune_kw1_gw0.5_d20 was the product default until 2026-12-07;
+# the grid chose tune_kw0.5_gw0.5_d20, now hybrid_tests (KEYWORD_WEIGHT 0.5)
+TUNING = {f"tune_kw{kw}_gw{gw}_d{depth}": tuned(kw, gw, depth)
+          for kw in (1, 0.5, 0) for gw in (0.5, 1) for depth in (20, 40)}
+
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
     # the knowledge search API on the knowledge-v4 snapshot; its related paths should match vector_graph (v3)
@@ -309,10 +334,11 @@ STRATEGIES = {
     "hybrid_aiperf": fallback_variant("ai_perf", "hybrid"),
     "hybrid_aiperf_fb_keyword": fallback_variant("ai_perf", "keyword"),
     "hybrid_aiperf_fb_keyword_graph": fallback_variant("ai_perf", "keyword_graph"),
+    **TUNING,
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
 HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "vector", "hybrid_tests_nograph", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
-          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph"}
+          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING}
 
 
 # ---------- isolated setup ----------

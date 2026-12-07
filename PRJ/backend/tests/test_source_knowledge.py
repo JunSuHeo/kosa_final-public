@@ -209,6 +209,8 @@ def test_hybrid_planning_context_records_retrieval_and_rule_share(monkeypatch):
     monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded=(): {"src/other.py": 0})
     hybrid = repositories.planning_context(source, snapshot, "order", FakeConnection(graph))
     assert hybrid["retrieval"] == "hybrid" and "src/other.py" in [item["path"] for item in hybrid["evidence"][:6]]
+    # KEYWORD_WEIGHT halves the keyword vote only when a vector hit exists: the tied vector hit now leads.
+    assert hybrid["evidence"][0]["path"] == "src/other.py"
     # A caller holding locks passes a precomputed vector, or None to skip vector search; neither embeds here.
     monkeypatch.setattr(source_knowledge, "embed", offline)
     assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]") == hybrid
