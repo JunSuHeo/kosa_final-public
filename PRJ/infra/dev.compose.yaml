@@ -13,5 +13,7 @@ services:
     ports: !override ["127.0.0.1:${STUDIO_API_PORT:-}:8000"]
   worker:
     <<: *knowledge
+  ui-builder:
+    <<: *knowledge
   web:
     ports: !override ["127.0.0.1:${STUDIO_WEB_PORT:-}:80"]

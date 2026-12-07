@@ -2,7 +2,7 @@
 import fs from 'node:fs';import path from 'node:path';import http from 'node:http';
 import {createRequire}from'node:module';const require=createRequire(import.meta.url),{chromium}=require('/opt/ui-check/node_modules/playwright');
 const {PNG}=require('/opt/ui-check/node_modules/playwright-core/lib/utilsBundle.js');
-function labelPixelsEqual(before,after){
+function pixelsEqual(before,after){
  if(before.equals(after))return true;
  const a=PNG.sync.read(before),b=PNG.sync.read(after);if(a.width!==b.width||a.height!==b.height)return false;
  let rounding=0;
@@ -29,8 +29,9 @@ const server=http.createServer((req,res)=>{
  res.setHeader('Content-Type',type);res.end(fs.readFileSync(file));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://localhost:'+server.address().port;
-const browser=await chromium.launch({headless:true});const failures=[],comparisons=[];let verified=0;
-const page=await browser.newPage({viewport:{width:1920,height:1080},locale:'ko-KR',timezoneId:'Asia/Seoul'});
+// Fix software rendering and glyph positioning for both captures, including antialiased edges.
+const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--disable-font-subpixel-positioning']});const failures=[],comparisons=[];let verified=0;
+const page=await browser.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:2,locale:'ko-KR',timezoneId:'Asia/Seoul',reducedMotion:'reduce'});
 const errors=[];page.on('pageerror',e=>errors.push(String(e.message)));
 page.on('console',message=>{if(message.type()==='error'&&!message.text().includes('favicon'))errors.push(message.text());});
 async function open(file){
@@ -51,11 +52,11 @@ try{
   const entry=catalog.screens[index];errors.length=0;
   try{
    const original=await open('/baseline.html');await original.evaluate(entry=>window.__studioMountOriginal(entry),entry);await settle(original);
-   if(!await original.getByText(entry.expected_text,{exact:false}).count())throw Error('원본 화면 제목/요소가 없습니다.');
+   if(!await original.getByText(entry.expected_text,{exact:false}).evaluateAll(nodes=>nodes.some(node=>node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden')))throw Error('원본 화면에 표시된 제목/요소가 없습니다.');
    if(entry.kind==='inline_dialog')await original.locator('[role=dialog],[role=alertdialog],dialog,.fixed.inset-0').first().waitFor({timeout:4000});
-   const heading=original.locator('h1');
+   const heading=original.locator('h1:visible');
    if(await heading.count()===1&&await heading.evaluate(node=>node.children.length===0)){
-    const connected=await original.evaluate(entry=>entry.elements.some(e=>e.operations.includes('label')&&document.querySelector(e.selector)===document.querySelector('h1')),entry);
+    const connected=await heading.evaluate((node,entry)=>entry.elements.some(e=>e.operations.includes('label')&&document.querySelector(e.selector)===node),entry);
     if(!connected)throw Error('원본 제목의 라벨 변경 연결이 누락됐습니다.');
    }
    const originalShape=await shape(original),originalPixels=await page.screenshot({path:path.join(reports,'original-'+index+'.png'),animations:'disabled',caret:'hide'});
@@ -75,9 +76,10 @@ try{
    const controlShapes=new Map();for(const control of controls)controlShapes.set(control.id,await shape(original,control.selector+', [data-studio-control]'));
    const native=await open('/index.html');
    await send(entry);await settle(native);
-   if(JSON.stringify(originalShape)!==JSON.stringify(await shape(native)))throw Error('변경 없는 원본 DOM이 일치하지 않습니다.');
+   const nativeShape=await shape(native);
+   if(JSON.stringify(originalShape)!==JSON.stringify(nativeShape))throw Error('변경 없는 원본 DOM이 일치하지 않습니다: '+mismatch(originalShape,nativeShape));
    const nativePixels=await page.screenshot({path:path.join(reports,'native-'+index+'.png'),animations:'disabled',caret:'hide'});
-   if(!originalPixels.equals(nativePixels))throw Error('변경 없는 원본 픽셀이 일치하지 않습니다.');
+   if(!pixelsEqual(originalPixels,nativePixels))throw Error('변경 없는 원본 픽셀이 일치하지 않습니다.');
    for(const {element:changed,masks,outside}of labelEvidence){
     const label=changed.label.length>1?changed.label.slice(0,-1)+changed.label[0]:(/[가-힣]/.test(changed.label)?'가':changed.label==='A'?'B':'A');
     await send(entry,[{element_id:changed.id,operation:'label',label}]);await settle(native);
@@ -85,23 +87,26 @@ try{
     const actualOutside=await shape(native,changed.selector);
     if(JSON.stringify(outside)!==JSON.stringify(actualOutside))throw Error('요청한 라벨 외 DOM·배치가 바뀌었습니다: '+changed.id+' '+mismatch(outside,actualOutside));
     const changedPixels=await page.screenshot({mask:[native.locator(changed.selector)],animations:'disabled',caret:'hide'});
-    if(!labelPixelsEqual(masks,changedPixels)){
+    if(!pixelsEqual(masks,changedPixels)){
      fs.writeFileSync(path.join(reports,'label-expected-'+index+'.png'),masks);fs.writeFileSync(path.join(reports,'label-actual-'+index+'.png'),changedPixels);
      throw Error('요청한 라벨 외 픽셀이 바뀌었습니다: '+changed.id);
     }
    }
    for(const control of controls){
+    // Each independent input check starts with its own original fixture/session.
+    const native=await open('/index.html');
     const changes=[{element_id:control.id,operation:'control',control:'select'},{element_id:control.id,operation:'options',options:['일반','긴급']}];
     if(control.operations.includes('required'))changes.push({element_id:control.id,operation:'required',required:true});
     await send(entry,changes);await settle(native);
     const select=native.locator('[data-studio-control="'+control.id+'"]');
-    if(JSON.stringify(controlShapes.get(control.id))!==JSON.stringify(await shape(native,control.selector+', [data-studio-control]')))throw Error('입력 변경 외 원본 필드·배치가 달라졌습니다.');
+    const actual=await shape(native,control.selector+', [data-studio-control]');
+    if(JSON.stringify(controlShapes.get(control.id))!==JSON.stringify(actual))throw Error('입력 변경 외 원본 필드·배치가 달라졌습니다: '+control.id+' '+mismatch(controlShapes.get(control.id),actual));
     await select.selectOption('긴급');await page.waitForTimeout(100);
     if(await native.locator(control.selector).inputValue()!=='긴급')throw Error('선택 목록이 원본 입력 상태와 연결되지 않았습니다.');
    }
    if(errors.length)throw Error(errors.join('\n').slice(0,1500));
    verified++;comparisons.push({id:entry.id,source_path:entry.path,original_pixels:true,label_preserved:!!labels.length,labels_checked:labels.length,controls_checked:controls.length,original_image:'original-'+index+'.png',native_image:'native-'+index+'.png'});
-  }catch(error){failures.push({id:entry.id,path:entry.path,errors:[String(error.message).slice(0,1500)]});}
+  }catch(error){const message=String(error.message).slice(0,1500);failures.push({id:entry.id,path:entry.path,errors:[message]});console.log('Failure '+entry.id+': '+message);}
   const temporary=path.join(reports,'progress.tmp');fs.writeFileSync(temporary,JSON.stringify({total:catalog.screens.length,verified}));fs.renameSync(temporary,path.join(reports,'progress.json'));
   console.log(verified+'/'+catalog.screens.length+': '+entry.path);
  }

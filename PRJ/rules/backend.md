@@ -154,7 +154,7 @@ live smoke는 호출 비용과 데이터를 발생시킨다. 실행 환경과 �
 
 ## GitHub 저장소 연결
 
-`github_connection.py`에서 GitHub App 사용자 승인과 저장소 목록을 처리한다. state는 등록을 시작한 H‑PlanIT 계정에 묶이고 PKCE로 코드를 교환한다. 토큰은 `008_github_connections.sql` 테이블에 암호화하며, API와 worker는 저장소 소유자 기준으로 토큰을 조회하고 갱신한다. GitHub 분석 버전 `git-text.v2`는 전체 60초 제한 없이 commit, tree, blob을 읽고 파일 수·크기 상한과 GitHub 요청별 타임아웃을 적용한다. 같은 커밋의 기존 분석 버전은 보존한다.
+`github_connection.py`에서 GitHub App 사용자 승인과 저장소 목록을 처리한다. state는 등록을 시작한 H‑PlanIT 계정에 묶이고 PKCE로 코드를 교환한다. 토큰은 `008_github_connections.sql` 테이블에 암호화하며, API와 worker는 저장소 소유자 기준으로 토큰을 조회하고 갱신한다. GitHub 분석 버전 `git-text.v2`는 전체 60초 제한 없이 commit, tree, blob을 읽고 분석 파일 수·크기 상한과 GitHub 요청별 타임아웃을 적용한다. `repositories.github_get`의 메타데이터·트리·이력·원문 응답에는 다운로드 바이트 상한을 두지 않으며, 응답 전체를 메모리에 누적한다. 인증/읽기 한도·명시적 deadline·blob 해시·분석/모델 입력량과 원본 UI archive의 별도 상한은 유지한다. 다운로드 변경만으로 분석 버전을 바꾸지 않으며 실패한 분석은 기존 재시도 API를 사용한다. 같은 커밋의 기존 분석 버전은 보존한다.
 
 현업 대화 프로젝트에서 초안 또는 수정안 생성 요청이 최근 사용자 메시지와 같으면 그 메시지를 다시 저장하지 않는다. 생성 작업은 기존 요청과 대화 이력을 읽어 실행한다.
 
@@ -238,3 +238,11 @@ worker가 기획의 고정 code_snapshot_id 분석본에서 repository_ui.py로 
 ## 저장소 공통 원본 UI 활성화
 
 ui_activation.py는 소유자 IT API·준비/검토 상태·승인·capability를, ui_sources.py는 전체 고정 트리 수집·앱/참조 검증을, ui_setup_worker.py는 고정 모델 어댑터 초안·캐시·격리 실행 체크포인트를 담당한다. migration 015의 공통 준비는 기존 014 불변 번들과 연결한다. native.source.v1과 review.native.source.v1은 MES와 별도 버전이다. [공통 원본 UI 계약](../docs/spec/repository-native-ui.md).
+
+신규 공통 준비의 어댑터 지침은 `ui.adapter.v2`를 enqueue에서 명시하며 DB 기본값과 기존 행의 고정 버전은 유지한다. 바닐라 앱은 소유한 가상 브라우저로 일회 초기화·원본 popstate 라우팅을 사용한다. 실행 도구 내용 해시에는 browser helper가 포함돼 이전 성공 캐시와 구분된다. 기존 v1 재개·MES 전용 경로는 변경하지 않는다.
+
+원본 UI 준비 worker는 어댑터 작성·빌드·검증 재개 시 작업 볼륨의 `source.tar`가 없으면 같은 고정 커밋에서 원본을 다시 수집한다. 파일 목록(경로·크기·SHA-256)과 앱 목록이 저장된 체크포인트와 모두 일치해야 복구본을 사용한다.
+
+같은 커밋·앱의 검토 대기 초안도 원본 파일 목록·앱 목록과 고정 모델·프롬프트·검사기 및 결과 해시가 일치하면 초안 코드만 이어받는다. 새 작업에서 번들을 다시 빌드하고 전체 화면을 재검증한 뒤 IT 검토를 받는다. 거절된 초안과 수정 피드백이 있는 재시도에는 이 경로를 사용하지 않는다.
+
+준비 worker는 초안 저장 직후 동일한 준비 큐 잠금과 작업 볼륨에서 그 작업의 빌드·검증을 이어간다. 재시작은 저장된 building 체크포인트를 사용한다. 실패 로그에는 작업 ID·단계·예외 종류·OS 오류 번호만 기록한다.

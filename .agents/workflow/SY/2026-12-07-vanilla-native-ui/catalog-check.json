@@ -1,0 +1,852 @@
+{
+  "commit": "3bc3b957db60ba71332f2757fc3fd75e905ba683",
+  "source_archive_sha256": "a694762c29c745c1a8c77b21536c259bbe293ba9265c469a587600d3e8659a3e",
+  "source_files": 16,
+  "original_router_branches": 17,
+  "home": true,
+  "developer_refined_from_model_candidate": true,
+  "screens": [
+    {
+      "id": "home",
+      "path": "src/main.js",
+      "route": "/",
+      "title": "그리팅 건강마켓",
+      "expected_text": "그리팅 건강마켓"
+    },
+    {
+      "id": "home-category",
+      "path": "src/main.js",
+      "route": "/?_fixture=category",
+      "title": "그리팅 건강마켓",
+      "expected_text": "카테고리"
+    },
+    {
+      "id": "shop-all",
+      "path": "src/shop-view.js",
+      "route": "/shop",
+      "title": "전체 상품",
+      "expected_text": "전체 상품"
+    },
+    {
+      "id": "shop-best",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=best",
+      "title": "베스트",
+      "expected_text": "베스트"
+    },
+    {
+      "id": "shop-new",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=new",
+      "title": "신상품",
+      "expected_text": "신상품"
+    },
+    {
+      "id": "shop-sale",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=sale",
+      "title": "특가",
+      "expected_text": "특가"
+    },
+    {
+      "id": "shop-side",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=side",
+      "title": "메인요리/반찬",
+      "expected_text": "메인요리/반찬"
+    },
+    {
+      "id": "shop-soup",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=soup",
+      "title": "국/탕/찌개",
+      "expected_text": "국/탕/찌개"
+    },
+    {
+      "id": "shop-lunch",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=lunch",
+      "title": "맞춤도시락",
+      "expected_text": "맞춤도시락"
+    },
+    {
+      "id": "shop-rice",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=rice",
+      "title": "밥/면/죽",
+      "expected_text": "밥/면/죽"
+    },
+    {
+      "id": "shop-salad",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=salad",
+      "title": "샐러드/디저트/분식",
+      "expected_text": "샐러드/디저트/분식"
+    },
+    {
+      "id": "shop-ingredients",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=ingredients",
+      "title": "식재료",
+      "expected_text": "식재료"
+    },
+    {
+      "id": "shop-kids",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=kids",
+      "title": "키즈",
+      "expected_text": "키즈"
+    },
+    {
+      "id": "shop-senior",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=senior",
+      "title": "시니어",
+      "expected_text": "시니어"
+    },
+    {
+      "id": "shop-wellness",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=wellness",
+      "title": "절밥 한 끼",
+      "expected_text": "절밥 한 끼"
+    },
+    {
+      "id": "shop-nutrition",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=nutrition",
+      "title": "건강식품",
+      "expected_text": "건강식품"
+    },
+    {
+      "id": "shop-kitchen",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=kitchen",
+      "title": "주방용품",
+      "expected_text": "주방용품"
+    },
+    {
+      "id": "shop-subscription",
+      "path": "src/shop-view.js",
+      "route": "/shop?group=subscription",
+      "title": "반찬 정기구독",
+      "expected_text": "반찬 정기구독"
+    },
+    {
+      "id": "shop-search",
+      "path": "src/shop-view.js",
+      "route": "/shop?q=%EB%8B%AD%EA%B3%A0%EA%B8%B0",
+      "title": "“닭고기” 검색 결과",
+      "expected_text": "“닭고기” 검색 결과"
+    },
+    {
+      "id": "shop-no-results",
+      "path": "src/shop-view.js",
+      "route": "/shop?q=fixture-no-results",
+      "title": "“fixture-no-results” 검색 결과",
+      "expected_text": "상품이 없습니다."
+    },
+    {
+      "id": "shop-stock-sort",
+      "path": "src/shop-view.js",
+      "route": "/shop?stock=1&sort=price-low",
+      "title": "전체 상품",
+      "expected_text": "전체 상품"
+    },
+    {
+      "id": "shop-page",
+      "path": "src/shop-view.js",
+      "route": "/shop?page=2",
+      "title": "전체 상품",
+      "expected_text": "전체 상품"
+    },
+    {
+      "id": "product-intro",
+      "path": "src/shop-view.js",
+      "route": "/product/1",
+      "title": "매콤 그릴드 닭고기 한 끼",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "product-reviews",
+      "path": "src/shop-view.js",
+      "route": "/product/1?tab=reviews",
+      "title": "매콤 그릴드 닭고기 한 끼",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "product-questions",
+      "path": "src/shop-view.js",
+      "route": "/product/1?tab=questions",
+      "title": "매콤 그릴드 닭고기 한 끼",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "product-delivery",
+      "path": "src/shop-view.js",
+      "route": "/product/1?tab=delivery",
+      "title": "매콤 그릴드 닭고기 한 끼",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "product-reviews-filled",
+      "path": "src/shop-view.js",
+      "route": "/product/1?tab=reviews&_fixture=filled",
+      "title": "매콤 그릴드 닭고기 한 끼",
+      "expected_text": "합성 후기 내용"
+    },
+    {
+      "id": "product-questions-filled",
+      "path": "src/shop-view.js",
+      "route": "/product/1?tab=questions&_fixture=filled",
+      "title": "매콤 그릴드 닭고기 한 끼",
+      "expected_text": "합성 상품 문의"
+    },
+    {
+      "id": "product-sold",
+      "path": "src/shop-view.js",
+      "route": "/product/29",
+      "title": "채소 곁들인 집밥 한 상",
+      "expected_text": "채소 곁들인 집밥 한 상"
+    },
+    {
+      "id": "product-missing",
+      "path": "src/shop-view.js",
+      "route": "/product/unknown",
+      "title": "상품을 찾을 수 없습니다",
+      "expected_text": "상품을 찾을 수 없습니다"
+    },
+    {
+      "id": "product-subscription",
+      "path": "src/shop-view.js",
+      "route": "/product/12",
+      "title": "라이트 집밥 패키지",
+      "expected_text": "라이트 집밥 패키지"
+    },
+    {
+      "id": "cart-normal-empty",
+      "path": "src/shop-view.js",
+      "route": "/cart",
+      "title": "장바구니",
+      "expected_text": "장바구니에 담긴 상품이 없습니다."
+    },
+    {
+      "id": "cart-normal-filled",
+      "path": "src/shop-view.js",
+      "route": "/cart?_fixture=filled",
+      "title": "장바구니",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "checkout-normal-empty",
+      "path": "src/shop-view.js",
+      "route": "/checkout",
+      "title": "주문서",
+      "expected_text": "주문할 상품을 먼저 선택해 주세요."
+    },
+    {
+      "id": "checkout-normal-filled",
+      "path": "src/shop-view.js",
+      "route": "/checkout?_fixture=filled",
+      "title": "주문서",
+      "expected_text": "데모 주문하기"
+    },
+    {
+      "id": "cart-gift-empty",
+      "path": "src/shop-view.js",
+      "route": "/cart?tab=gift",
+      "title": "장바구니",
+      "expected_text": "장바구니에 담긴 상품이 없습니다."
+    },
+    {
+      "id": "cart-gift-filled",
+      "path": "src/shop-view.js",
+      "route": "/cart?tab=gift&_fixture=filled",
+      "title": "장바구니",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "checkout-gift-empty",
+      "path": "src/shop-view.js",
+      "route": "/checkout?tab=gift",
+      "title": "주문서",
+      "expected_text": "주문할 상품을 먼저 선택해 주세요."
+    },
+    {
+      "id": "checkout-gift-filled",
+      "path": "src/shop-view.js",
+      "route": "/checkout?tab=gift&_fixture=filled",
+      "title": "주문서",
+      "expected_text": "데모 주문하기"
+    },
+    {
+      "id": "cart-brand-empty",
+      "path": "src/shop-view.js",
+      "route": "/cart?tab=brand",
+      "title": "장바구니",
+      "expected_text": "장바구니에 담긴 상품이 없습니다."
+    },
+    {
+      "id": "cart-brand-filled",
+      "path": "src/shop-view.js",
+      "route": "/cart?tab=brand&_fixture=filled",
+      "title": "장바구니",
+      "expected_text": "자연의 맛 참기름 세트"
+    },
+    {
+      "id": "checkout-brand-empty",
+      "path": "src/shop-view.js",
+      "route": "/checkout?tab=brand",
+      "title": "주문서",
+      "expected_text": "주문할 상품을 먼저 선택해 주세요."
+    },
+    {
+      "id": "checkout-brand-filled",
+      "path": "src/shop-view.js",
+      "route": "/checkout?tab=brand&_fixture=filled",
+      "title": "주문서",
+      "expected_text": "데모 주문하기"
+    },
+    {
+      "id": "checkout-coupon-address",
+      "path": "src/shop-view.js",
+      "route": "/checkout?_fixture=coupon-address",
+      "title": "주문서",
+      "expected_text": "저장한 샘플 배송지"
+    },
+    {
+      "id": "care",
+      "path": "src/shop-view.js",
+      "route": "/care",
+      "title": "내 몸을 위한 추천 식단",
+      "expected_text": "내 몸을 위한 추천 식단"
+    },
+    {
+      "id": "care-disease",
+      "path": "src/shop-view.js",
+      "route": "/care/disease",
+      "title": "질환맞춤",
+      "expected_text": "질환맞춤"
+    },
+    {
+      "id": "care-disease-plan-0",
+      "path": "src/shop-view.js",
+      "route": "/care/disease?plan=%EB%8B%B9%EB%87%A8%EC%8B%9D%EB%8B%A8",
+      "title": "질환맞춤",
+      "expected_text": "당뇨식단"
+    },
+    {
+      "id": "care-disease-plan-1",
+      "path": "src/shop-view.js",
+      "route": "/care/disease?plan=%EA%B3%A0%ED%98%88%EC%95%95%EC%8B%9D%EB%8B%A8",
+      "title": "질환맞춤",
+      "expected_text": "고혈압식단"
+    },
+    {
+      "id": "care-disease-plan-2",
+      "path": "src/shop-view.js",
+      "route": "/care/disease?plan=%EC%95%94%ED%99%98%EC%9E%90%EC%8B%9D%EB%8B%A8",
+      "title": "질환맞춤",
+      "expected_text": "암환자식단"
+    },
+    {
+      "id": "care-disease-plan-3",
+      "path": "src/shop-view.js",
+      "route": "/care/disease?plan=%EC%8B%A0%EC%9E%A5%EC%A7%88%ED%99%98%EC%8B%9D%EB%8B%A8(%ED%88%AC%EC%84%9D%ED%99%98%EC%9E%90%EC%9A%A9)",
+      "title": "질환맞춤",
+      "expected_text": "신장질환식단(투석환자용)"
+    },
+    {
+      "id": "care-disease-plan-4",
+      "path": "src/shop-view.js",
+      "route": "/care/disease?plan=%EC%8B%A0%EC%9E%A5%EC%A7%88%ED%99%98%EC%8B%9D%EB%8B%A8(%EB%B9%84%ED%88%AC%EC%84%9D%ED%99%98%EC%9E%90%EC%9A%A9)",
+      "title": "질환맞춤",
+      "expected_text": "신장질환식단(비투석환자용)"
+    },
+    {
+      "id": "care-healthy",
+      "path": "src/shop-view.js",
+      "route": "/care/healthy",
+      "title": "건강식단",
+      "expected_text": "건강식단"
+    },
+    {
+      "id": "care-healthy-plan-0",
+      "path": "src/shop-view.js",
+      "route": "/care/healthy?plan=%EB%8B%A8%EB%B0%B1%EC%A7%88%EC%8B%9D%EB%8B%A8",
+      "title": "건강식단",
+      "expected_text": "단백질식단"
+    },
+    {
+      "id": "care-healthy-plan-1",
+      "path": "src/shop-view.js",
+      "route": "/care/healthy?plan=%EC%B9%BC%EB%A1%9C%EB%A6%AC%EC%8B%9D%EB%8B%A8",
+      "title": "건강식단",
+      "expected_text": "칼로리식단"
+    },
+    {
+      "id": "care-healthy-plan-2",
+      "path": "src/shop-view.js",
+      "route": "/care/healthy?plan=%EC%A0%80%EB%8B%B9%EC%8B%9D%EB%8B%A8",
+      "title": "건강식단",
+      "expected_text": "저당식단"
+    },
+    {
+      "id": "care-healthy-plan-3",
+      "path": "src/shop-view.js",
+      "route": "/care/healthy?plan=%ED%8E%B8%EC%95%88%ED%95%9C%20%ED%95%9C%20%EB%81%BC",
+      "title": "건강식단",
+      "expected_text": "편안한 한 끼"
+    },
+    {
+      "id": "care-easy",
+      "path": "src/shop-view.js",
+      "route": "/care/easy",
+      "title": "간편식단(냉동)",
+      "expected_text": "간편식단(냉동)"
+    },
+    {
+      "id": "care-easy-plan-0",
+      "path": "src/shop-view.js",
+      "route": "/care/easy?plan=%EB%8B%A8%EB%B0%B1%EC%A7%88%20%EB%8F%84%EC%8B%9C%EB%9D%BD",
+      "title": "간편식단(냉동)",
+      "expected_text": "단백질 도시락"
+    },
+    {
+      "id": "care-easy-plan-1",
+      "path": "src/shop-view.js",
+      "route": "/care/easy?plan=%EA%B0%80%EB%B2%BC%EC%9A%B4%20%EB%8F%84%EC%8B%9C%EB%9D%BD",
+      "title": "간편식단(냉동)",
+      "expected_text": "가벼운 도시락"
+    },
+    {
+      "id": "care-easy-plan-2",
+      "path": "src/shop-view.js",
+      "route": "/care/easy?plan=%EC%A7%91%EB%B0%A5%20%ED%95%9C%20%EB%81%BC",
+      "title": "간편식단(냉동)",
+      "expected_text": "집밥 한 끼"
+    },
+    {
+      "id": "nutrition",
+      "path": "src/shop-view.js",
+      "route": "/nutrition",
+      "title": "맞춤 식단 추천",
+      "expected_text": "맞춤 식단 추천"
+    },
+    {
+      "id": "nutrition-result",
+      "path": "src/shop-view.js",
+      "route": "/nutrition?result=1",
+      "title": "맞춤 식단 추천 결과",
+      "expected_text": "합성 식단 취향"
+    },
+    {
+      "id": "login-guest",
+      "path": "src/shop-view.js",
+      "route": "/login",
+      "title": "데모 로그인",
+      "expected_text": "데모 로그인"
+    },
+    {
+      "id": "login-auth",
+      "path": "src/shop-view.js",
+      "route": "/login?_fixture=auth",
+      "title": "데모 로그인",
+      "expected_text": "합성 체험 고객"
+    },
+    {
+      "id": "join-guest",
+      "path": "src/shop-view.js",
+      "route": "/join",
+      "title": "데모 회원가입",
+      "expected_text": "데모 회원가입"
+    },
+    {
+      "id": "join-auth",
+      "path": "src/shop-view.js",
+      "route": "/join?_fixture=auth",
+      "title": "데모 회원가입",
+      "expected_text": "합성 체험 고객"
+    },
+    {
+      "id": "account-guest",
+      "path": "src/shop-view.js",
+      "route": "/account",
+      "title": "마이페이지",
+      "expected_text": "마이페이지"
+    },
+    {
+      "id": "account-auth",
+      "path": "src/shop-view.js",
+      "route": "/account?_fixture=auth",
+      "title": "마이페이지",
+      "expected_text": "합성 체험 고객"
+    },
+    {
+      "id": "orders-empty",
+      "path": "src/shop-view.js",
+      "route": "/account/orders",
+      "title": "주문 내역",
+      "expected_text": "표시할 로컬 주문이 없습니다."
+    },
+    {
+      "id": "orders-filled",
+      "path": "src/shop-view.js",
+      "route": "/account/orders?_fixture=filled",
+      "title": "주문 내역",
+      "expected_text": "GT-FIXTURE"
+    },
+    {
+      "id": "order-detail",
+      "path": "src/shop-view.js",
+      "route": "/account/orders?id=GT-FIXTURE",
+      "title": "주문 내역",
+      "expected_text": "GT-FIXTURE"
+    },
+    {
+      "id": "order-cancelled",
+      "path": "src/shop-view.js",
+      "route": "/account/orders?id=GT-FIXTURE&_fixture=cancelled",
+      "title": "주문 내역",
+      "expected_text": "취소됨"
+    },
+    {
+      "id": "address-empty",
+      "path": "src/shop-view.js",
+      "route": "/account/address",
+      "title": "배송지",
+      "expected_text": "배송지"
+    },
+    {
+      "id": "address-filled",
+      "path": "src/shop-view.js",
+      "route": "/account/address?_fixture=filled",
+      "title": "배송지",
+      "expected_text": "합성 배송지"
+    },
+    {
+      "id": "coupon-empty",
+      "path": "src/shop-view.js",
+      "route": "/coupon",
+      "title": "쿠폰등록",
+      "expected_text": "사용 가능한 쿠폰이 없습니다."
+    },
+    {
+      "id": "coupon-filled",
+      "path": "src/shop-view.js",
+      "route": "/coupon?_fixture=filled",
+      "title": "쿠폰등록",
+      "expected_text": "그리팅 로컬 3,000원 쿠폰"
+    },
+    {
+      "id": "scrap-empty",
+      "path": "src/shop-view.js",
+      "route": "/scrap",
+      "title": "스크랩·찜",
+      "expected_text": "스크랩한 콘텐츠가 없습니다."
+    },
+    {
+      "id": "saved-filled",
+      "path": "src/shop-view.js",
+      "route": "/scrap?_fixture=saved",
+      "title": "스크랩·찜",
+      "expected_text": "매콤 그릴드 닭고기 한 끼"
+    },
+    {
+      "id": "scrap-filled",
+      "path": "src/shop-view.js",
+      "route": "/scrap?_fixture=scrap",
+      "title": "스크랩·찜",
+      "expected_text": "그리팅 레시피"
+    },
+    {
+      "id": "reviews-empty",
+      "path": "src/shop-view.js",
+      "route": "/reviews",
+      "title": "BEST 리뷰 라운지",
+      "expected_text": "로컬 상품 후기를 남기면 여기에도 표시됩니다."
+    },
+    {
+      "id": "reviews-filled",
+      "path": "src/shop-view.js",
+      "route": "/reviews?_fixture=filled",
+      "title": "BEST 리뷰 라운지",
+      "expected_text": "합성 후기 내용"
+    },
+    {
+      "id": "events",
+      "path": "src/shop-view.js",
+      "route": "/events",
+      "title": "기획전/이벤트",
+      "expected_text": "기획전/이벤트"
+    },
+    {
+      "id": "event-welcome",
+      "path": "src/shop-view.js",
+      "route": "/events/welcome",
+      "title": "첫 장보기 혜택",
+      "expected_text": "첫 장보기 혜택"
+    },
+    {
+      "id": "event-low-sugar",
+      "path": "src/shop-view.js",
+      "route": "/events/low-sugar",
+      "title": "맛있게 즐기는 저당 한 끼",
+      "expected_text": "맛있게 즐기는 저당 한 끼"
+    },
+    {
+      "id": "event-home-meal",
+      "path": "src/shop-view.js",
+      "route": "/events/home-meal",
+      "title": "반찬, 이제 정기구독 하세요",
+      "expected_text": "반찬, 이제 정기구독 하세요"
+    },
+    {
+      "id": "lounge",
+      "path": "src/shop-view.js",
+      "route": "/lounge",
+      "title": "그리팅 라운지",
+      "expected_text": "그리팅 라운지"
+    },
+    {
+      "id": "lounge-recipe",
+      "path": "src/shop-view.js",
+      "route": "/lounge/recipe",
+      "title": "그리팅 레시피",
+      "expected_text": "그리팅 레시피"
+    },
+    {
+      "id": "lounge-magazine",
+      "path": "src/shop-view.js",
+      "route": "/lounge/magazine",
+      "title": "그리팅 매거진",
+      "expected_text": "그리팅 매거진"
+    },
+    {
+      "id": "lounge-brand",
+      "path": "src/shop-view.js",
+      "route": "/lounge/brand",
+      "title": "브랜드 소개",
+      "expected_text": "브랜드 소개"
+    },
+    {
+      "id": "lounge-tv",
+      "path": "src/shop-view.js",
+      "route": "/lounge/tv",
+      "title": "그리팅 TV",
+      "expected_text": "그리팅 TV"
+    },
+    {
+      "id": "lounge-lab",
+      "path": "src/shop-view.js",
+      "route": "/lounge/lab",
+      "title": "식단연구소",
+      "expected_text": "식단연구소"
+    },
+    {
+      "id": "lounge-letter",
+      "path": "src/shop-view.js",
+      "route": "/lounge/letter",
+      "title": "웰니스레터",
+      "expected_text": "웰니스레터"
+    },
+    {
+      "id": "brands",
+      "path": "src/shop-view.js",
+      "route": "/brands",
+      "title": "브랜드직송관",
+      "expected_text": "브랜드직송관"
+    },
+    {
+      "id": "brand-93",
+      "path": "src/shop-view.js",
+      "route": "/brands?name=%EB%AA%85%EC%9D%B8%EB%AA%85%EC%B4%8C",
+      "title": "명인명촌",
+      "expected_text": "명인명촌"
+    },
+    {
+      "id": "brand-94",
+      "path": "src/shop-view.js",
+      "route": "/brands?name=%EC%98%81%EC%A4%80%EB%AA%A9%EC%9E%A5",
+      "title": "영준목장",
+      "expected_text": "영준목장"
+    },
+    {
+      "id": "brand-95",
+      "path": "src/shop-view.js",
+      "route": "/brands?name=%EC%B0%A9%ED%95%9C%EC%8A%B5%EA%B4%80",
+      "title": "착한습관",
+      "expected_text": "착한습관"
+    },
+    {
+      "id": "brand-96",
+      "path": "src/shop-view.js",
+      "route": "/brands?name=%EA%B2%8C%EB%9F%B0%ED%8B%B0%EB%93%9C",
+      "title": "게런티드",
+      "expected_text": "게런티드"
+    },
+    {
+      "id": "help",
+      "path": "src/shop-view.js",
+      "route": "/help",
+      "title": "고객센터",
+      "expected_text": "고객센터"
+    },
+    {
+      "id": "help-notice",
+      "path": "src/shop-view.js",
+      "route": "/help/notice",
+      "title": "공지사항",
+      "expected_text": "공지사항"
+    },
+    {
+      "id": "help-faq",
+      "path": "src/shop-view.js",
+      "route": "/help/faq",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "help-inquiry",
+      "path": "src/shop-view.js",
+      "route": "/help/inquiry",
+      "title": "1:1 문의",
+      "expected_text": "1:1 문의"
+    },
+    {
+      "id": "help-feedback",
+      "path": "src/shop-view.js",
+      "route": "/help/feedback",
+      "title": "고객의 소리",
+      "expected_text": "고객의 소리"
+    },
+    {
+      "id": "help-partners",
+      "path": "src/shop-view.js",
+      "route": "/help/partners",
+      "title": "제휴 문의",
+      "expected_text": "제휴 문의"
+    },
+    {
+      "id": "faq-topic-103",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?topic=%EB%B0%B0%EC%86%A1",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "faq-topic-104",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?topic=%EC%A3%BC%EB%AC%B8",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "faq-topic-105",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?topic=%ED%9A%8C%EC%9B%90",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "faq-topic-106",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?topic=%ED%98%9C%ED%83%9D",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "faq-topic-107",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?topic=%EC%83%81%ED%92%88",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "faq-search",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?q=%EB%B0%B0%EC%86%A1",
+      "title": "자주 하는 질문",
+      "expected_text": "자주 하는 질문"
+    },
+    {
+      "id": "faq-no-results",
+      "path": "src/shop-view.js",
+      "route": "/help/faq?q=fixture-no-results",
+      "title": "자주 하는 질문",
+      "expected_text": "일치하는 질문이 없습니다."
+    },
+    {
+      "id": "help-inquiry-filled",
+      "path": "src/shop-view.js",
+      "route": "/help/inquiry?_fixture=filled",
+      "title": "1:1 문의",
+      "expected_text": "합성 접수 제목"
+    },
+    {
+      "id": "help-feedback-filled",
+      "path": "src/shop-view.js",
+      "route": "/help/feedback?_fixture=filled",
+      "title": "고객의 소리",
+      "expected_text": "합성 접수 제목"
+    },
+    {
+      "id": "help-partners-filled",
+      "path": "src/shop-view.js",
+      "route": "/help/partners?_fixture=filled",
+      "title": "제휴 문의",
+      "expected_text": "합성 접수 제목"
+    },
+    {
+      "id": "shipping",
+      "path": "src/shop-view.js",
+      "route": "/shipping",
+      "title": "새벽·택배 배송안내",
+      "expected_text": "새벽·택배 배송안내"
+    },
+    {
+      "id": "shipping-06000",
+      "path": "src/shop-view.js",
+      "route": "/shipping?_fixture=06000",
+      "title": "새벽·택배 배송안내",
+      "expected_text": "06000"
+    },
+    {
+      "id": "shipping-60000",
+      "path": "src/shop-view.js",
+      "route": "/shipping?_fixture=60000",
+      "title": "새벽·택배 배송안내",
+      "expected_text": "60000"
+    },
+    {
+      "id": "cart-normal-tab-empty",
+      "path": "src/shop-view.js",
+      "route": "/cart?tab=normal",
+      "title": "장바구니",
+      "expected_text": "장바구니에 담긴 상품이 없습니다."
+    },
+    {
+      "id": "checkout-normal-tab-empty",
+      "path": "src/shop-view.js",
+      "route": "/checkout?tab=normal",
+      "title": "주문서",
+      "expected_text": "주문할 상품을 먼저 선택해 주세요."
+    }
+  ],
+  "source_view_counts": {
+    "home": 2,
+    "listing": 20,
+    "product": 9,
+    "cart": 6,
+    "checkout": 7,
+    "care": 16,
+    "nutritionPage": 2,
+    "account": 17,
+    "content": 18,
+    "support": 16,
+    "shipping": 3
+  },
+  "elements": 189,
+  "screen_count": 118,
+  "element_count": 191
+}

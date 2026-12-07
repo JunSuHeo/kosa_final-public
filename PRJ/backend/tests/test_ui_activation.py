@@ -99,8 +99,66 @@ def test_model_consent_app_selection_and_single_draft_checkpoint(client,setup):
     row=choose(client,setup);worker.process(row)
     with connect() as c:fixed=flow.latest(c,source['id'])
     assert fixed['status']=='building' and fixed['adapter_hash']
-    assert fixed['prompt_version']=='ui.adapter.v1'
+    assert fixed['prompt_version']=='ui.adapter.v2'
     assert client.post(f"/api/sources/{source['id']}/ui-activation/select-app",json={**bad,'consent':True}).status_code==409
+
+
+@pytest.mark.parametrize('stage',['drafting','building','validating'])
+def test_resume_with_missing_source_archive(client,setup,monkeypatch,stage):
+    source,_,_,work=setup
+    row=choose(client,setup)
+    if stage!='drafting':
+        worker.process(row)
+        with connect() as c:row=flow.latest(c,source['id'])
+        if stage=='validating':worker.update(row,stage)
+    (work/'complete.json').write_text(json.dumps({'success':False,'reason':'fixture build result'}))
+
+    archive=work/'source.tar'
+    original=archive.read_bytes()
+    archive.unlink()
+    def recollect(src,snapshot,directory):
+        assert str(src['id'])==source['id'] and snapshot['id']==row['snapshot_id']
+        (directory/'source.tar').write_bytes(original)
+        return row['inventory'],row['apps']
+    monkeypatch.setattr(worker,'collect',recollect)
+    worker.tick()
+    with connect() as c:resumed=flow.latest(c,source['id'])
+    assert archive.read_bytes()==original
+    assert resumed['status']=='failed' and resumed['error']=='fixture build result'
+    assert (work/'generic-request.json').is_file()
+    if stage=='drafting':
+        assert resumed['adapter_hash']
+    else:
+        assert resumed['adapter_hash']==row['adapter_hash']
+
+
+def test_missing_archive_with_different_inventory_fails_before_draft(client,setup,monkeypatch):
+    _,_,_,work=setup
+    row=choose(client,setup)
+    (work/'source.tar').unlink()
+    def recollect(src,snapshot,directory):
+        (directory/'source.tar').write_bytes(b'changed')
+        return [{**row['inventory'][0],'sha256':'0'*64}],row['apps']
+    monkeypatch.setattr(worker,'collect',recollect)
+    worker.tick()
+    with connect() as c:failed=flow.latest(c,row['source_id'])
+    assert failed['status']=='failed' and '원본 파일 목록' in failed['error']
+    assert not (work/'source.tar').exists() and failed['adapter_hash'] is None
+
+
+def test_legacy_adapter_prompt_stays_pinned_when_new_setups_use_v2(setup):
+    source,_,setup_id,work=setup
+    legacy=uuid4()
+    with connect() as c:
+        row=c.execute("INSERT INTO studio_ui_setups(id,source_id,owner_id,snapshot_id,app_path,status,apps,inventory,provider,model,ai_mode,prompt_version) SELECT %s,source_id,owner_id,snapshot_id,'.','drafting',apps,inventory,provider,model,ai_mode,'ui.adapter.v1' FROM studio_ui_setups WHERE id=%s RETURNING *",(legacy,setup_id)).fetchone()
+    legacy_work=work.parent/str(legacy);legacy_work.mkdir()
+    (legacy_work/'source.tar').write_bytes((work/'source.tar').read_bytes())
+    worker.process(row)
+    with connect() as c:
+        old=c.execute('SELECT * FROM studio_ui_setups WHERE id=%s',(legacy,)).fetchone()
+        new=c.execute('SELECT * FROM studio_ui_setups WHERE id=%s',(setup_id,)).fetchone()
+    assert old['status']=='building' and old['prompt_version']=='ui.adapter.v1'
+    assert new['prompt_version']=='ui.adapter.v2' and new['status']=='app_selection'
 
 
 def test_review_requires_exact_basis_and_activation_is_immutable(client,setup,monkeypatch):
@@ -204,9 +262,11 @@ def test_historic_non_mes_revision_keeps_its_original_renderer(setup,monkeypatch
         assert project_runtime(c,{'source_id':source['id'],'code_snapshot_id':snapshot},{}) is None
 
 
-def test_same_commit_reanalysis_reuses_approved_adapter_without_model(client,setup,monkeypatch):
+@pytest.mark.parametrize('approved',[True,False])
+def test_same_commit_reanalysis_reuses_adapter_without_model(client,setup,monkeypatch,approved):
     source,_,setup_id,work=setup;decision=reviewable(setup)
-    assert client.post(f"/api/sources/{source['id']}/ui-activation/approve",json=decision).status_code==200
+    if approved:
+        assert client.post(f"/api/sources/{source['id']}/ui-activation/approve",json=decision).status_code==200
     new_snapshot=uuid4()
     with connect() as c:
         c.execute("INSERT INTO studio_code_snapshots(id,source_id,commit_sha,analysis_version,status,analysis) VALUES(%s,%s,%s,'fixture-reanalysis','ready',%s)",(new_snapshot,source['id'],'a'*40,Jsonb({'manifest':[],'files':{},'excluded':{},'bytes_read':0})))
@@ -218,12 +278,22 @@ def test_same_commit_reanalysis_reuses_approved_adapter_without_model(client,set
     current=(source,str(new_snapshot),str(row['id']),flow.work_root()/str(row['id']))
     row=choose(client,current)
     monkeypatch.setattr(worker,'validator_version',lambda:'source.catalog.v1+fixture')
-    monkeypatch.setattr('app.ui_adapter_mock.draft',lambda *a:pytest.fail('approved same-code adapter must be reused'))
+    monkeypatch.setattr('app.ui_adapter_mock.draft',lambda *a:pytest.fail('verified same-code adapter must be reused'))
+    if not approved:
+        for changes in ({'feedback':'새 초안'}, {'inventory':[]}, {'apps':[]}, {'model':'different-model'}):
+            assert not worker.reuse_adapter({**row,**changes},{'commit_sha':'a'*40},current[3])
     worker.process(row)
     with connect() as c:cached=flow.latest(c,source['id'])
-    assert cached['status']=='review' and cached['usage']['mode']=='cache'
     assert cached['adapter_hash']==decision['adapter_hash']
-    assert client.get('/api/sources').json()[0]['ui_preparation']['status']=='review'
+    assert cached['usage']['source_setup_id']==setup_id
+    if approved:
+        assert cached['status']=='review' and cached['usage']['mode']=='cache'
+        assert client.get('/api/sources').json()[0]['ui_preparation']['status']=='review'
+    else:
+        assert cached['status']=='building' and cached['usage']['mode']=='revalidate'
+        assert cached['validation'] is None and cached['preparation_id'] is None
+        assert not (current[3]/'complete.json').exists()
+        assert client.post(f"/api/sources/{source['id']}/ui-activation/approve",json={**decision,'setup_id':str(row['id'])}).status_code==409
 
 
 def test_generic_source_conversation_pins_generic_prompt_and_native_basis(client,setup,monkeypatch):

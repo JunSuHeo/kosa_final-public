@@ -53,10 +53,10 @@ def prepare_output(dist,adapter,app):
     catalog={'app':app,'version':hashlib.sha256(json.dumps(adapter['screens'],sort_keys=True).encode()).hexdigest(),'screens':adapter['screens']}
     (dist/'catalog.json').write_text(json.dumps(catalog,ensure_ascii=False))
     (dist/'catalog.js').write_text('export default '+json.dumps(catalog)+';')
-    for filename in ('guard.js','runtime.js'):shutil.copyfile(HERE/filename,dist/('studio-'+filename))
+    for filename in ('guard.js','browser.js','runtime.js'):shutil.copyfile(HERE/filename,dist/('studio-'+filename))
     for name in ('index.html','baseline.html'):
         target=dist/name;parser=Scripts(dist);parser.feed(target.read_text());text=''.join(parser.parts)
-        guard='<script src="./studio-guard.js"></script>'
+        guard='<script src="./studio-guard.js"></script><script src="./studio-browser.js"></script>'
         text=text.replace('<head>','<head>'+guard,1) if '<head>' in text else guard+text
         if name=='index.html':text=text.replace('</body>','<script type="module" src="./studio-runtime.js"></script></body>')
         target.write_text(text)

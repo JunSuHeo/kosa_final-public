@@ -18,7 +18,7 @@ from .schema import StrictModel
 router=APIRouter()
 User=Annotated[str,Depends(current_user)]
 ACTIVE=('queued','resolving','analyzing','drafting','building','validating')
-PROMPT='ui.adapter.v1'
+PROMPT='ui.adapter.v2'
 PROTOCOL='native.source.v1'
 
 
@@ -38,8 +38,8 @@ def enqueue(c,source,*,retry=False,resolve_new=False,feedback=''):
     old=latest(c,source['id'])
     if old and (old['status'] in ACTIVE or (not retry and not resolve_new and old['snapshot_id']==source.get('current_snapshot_id'))):return old
     s=settings()
-    return c.execute("INSERT INTO studio_ui_setups(id,source_id,owner_id,snapshot_id,status,provider,model,ai_mode,feedback) VALUES(%s,%s,%s,%s,'queued',%s,%s,%s,%s) RETURNING *",
-                     (uuid4(),source['id'],source['owner_id'],None if resolve_new else source.get('current_snapshot_id'),s.llm_provider,s.model,s.ai_mode,feedback)).fetchone()
+    return c.execute("INSERT INTO studio_ui_setups(id,source_id,owner_id,snapshot_id,status,provider,model,ai_mode,feedback,prompt_version) VALUES(%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s) RETURNING *",
+                     (uuid4(),source['id'],source['owner_id'],None if resolve_new else source.get('current_snapshot_id'),s.llm_provider,s.model,s.ai_mode,feedback,PROMPT)).fetchone()
 
 
 def summary(c,source,snapshot_id=None):

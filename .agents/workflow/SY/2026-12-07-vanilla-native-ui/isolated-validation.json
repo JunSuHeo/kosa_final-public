@@ -1,0 +1,38 @@
+{
+  "setup_id": "add144a3-fd04-44c7-a8f3-e76b000a9aa3",
+  "status_before_test_approval": "review",
+  "passed": true,
+  "total": 118,
+  "verified": 118,
+  "failures": [],
+  "labels_checked": 154,
+  "controls_checked": 37,
+  "source_archive_sha256": "a694762c29c745c1a8c77b21536c259bbe293ba9265c469a587600d3e8659a3e",
+  "producer": "developer_refinement",
+  "original_model_candidate_id": "5cb0ab0a-b5de-40f9-96d5-cd7936803d7f",
+  "original_model_usage": {
+    "model": "gpt-6-luna",
+    "stage": "ui_adapter",
+    "tokens": {
+      "input_tokens": 35899,
+      "total_tokens": 44706,
+      "output_tokens": 8807,
+      "input_tokens_details": {
+        "cached_tokens": 0,
+        "cache_write_tokens": 35896,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 35896
+        }
+      },
+      "output_tokens_details": {
+        "reasoning_tokens": 405
+      }
+    },
+    "provider": "openai",
+    "response_id": "resp_0028cbd0c7a330bf016b160878fa1c87d0a03f6e0dc9fc4c78",
+    "prompt_version": "ui.adapter.v2",
+    "elapsed_seconds": 38.298
+  },
+  "seconds": 827.88
+}
