@@ -1,5 +1,6 @@
 """Mock-only tests for downstream_eval/make_llm_doc.py. 네트워크·DB 없음."""
 import argparse
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -216,8 +217,8 @@ def test_studio_waits_for_snapshot_made_by_ui_preparation(tmp_path, monkeypatch)
             return 200, {"id": "snap-1", "status": "ready", "commit_sha": "c0ffee", "analysis_version": "v",
                          "error": None, "analysis": {"manifest": []},
                          "ui_preparation": {"status": "unsupported", "error": "앱 없음"}}
-        if path.endswith("/preview"):
-            return 409, '{"detail":"원본 UI 준비와 admin(IT) 검토·승인을 완료한 뒤 업무를 게시해 주세요."}'
+        if path == "/api/sources/src/ui-activation":
+            return 200, {"status": "unsupported", "error": "앱 없음", "workflow_id": "w"}
         raise AssertionError(path)
 
     health = {"auth_mode": "mock", "ai_mode": "live", "provider": "openai", "model": "gpt-6-luna"}
@@ -235,4 +236,104 @@ def test_studio_waits_for_snapshot_made_by_ui_preparation(tmp_path, monkeypatch)
     assert record["snapshot"]["status"] == "ready"
     assert record["ui_preparation"] == {"status": "unsupported", "error": "앱 없음"}
     assert "analyze_to_ready_snapshot_seconds" in record["timings"]
-    assert record["error"].startswith("RuntimeError: HTTP 409")
+    assert record["error"] == "RuntimeError: 원본 UI 준비 unsupported: 앱 없음"
+
+
+class FakeStudio:
+    """74fd60e 의 실제 흐름을 흉내 내는 API. 받은 요청을 calls 에 남긴다."""
+
+    def __init__(self, passed=True):
+        self.calls, self.passed = [], passed
+        self.ui = iter(["app_selection", "drafting", "review", "ready"])
+        self.ui_status = next(self.ui)
+        self.jobs = iter([{"id": "j1", "kind": "discuss", "status": "completed", "partial": {
+            "discussion": {"questions": [{"title": "되묻기"}]}}, "usage": [{"stage": "discuss"}]},
+            {"id": "j2", "status": "awaiting_answers", "partial": {"critical_questions": True, "question_round": "r1"},
+             "questions": [{"key": "k", "title": "정책", "options": ["첫째", "둘째"]}]},
+            {"id": "j2", "status": "waiting_review", "partial": {"pipeline_version": "planning.v1"}, "usage": []}])
+        self.job = next(self.jobs)
+
+    def __call__(self, api, method, path, body=None, raw=False):
+        self.calls.append((method, path, body))
+        ui = "/api/sources/src/ui-activation"
+        if (method, path) == ("GET", "/api/sources"):
+            return 200, [{"id": "src", "kind": "local", "repository": "jpetstore", "ref": "HEAD", "can_manage": True,
+                          "current_snapshot_id": "snap-1"}]
+        if path == "/api/sources/src/analyze":
+            return 200, {"id": "snap-1", "status": "queued"}
+        if path == "/api/sources/src/snapshots/snap-1":
+            return 200, {"id": "snap-1", "status": "ready", "commit_sha": "c0ffee", "analysis": {"manifest": []}}
+        if path == ui:
+            if self.ui_status == "drafting":
+                self.ui_status = next(self.ui)
+            return 200, {"status": self.ui_status, "workflow_id": "w", "app_path": None,
+                         "apps": [{"path": "web"}, {"path": "admin"}], "model": {"provider": "openai", "model": "m"},
+                         "validation": {"passed": self.passed, "total": 2, "verified": 2 if self.passed else 1},
+                         "adapter_hash": "ah", "validation_hash": "vh"}
+        if path in (ui + "/select-app", ui + "/approve"):
+            self.ui_status = next(self.ui)
+            return 200, {}
+        if path.endswith("/publication-preview"):
+            return 200, {"design_profile": {"d": 1}, "fingerprint": "f" * 64, "consent_scope": "scope",
+                         "model": {"provider": "openai", "model": "m"}, "context": {"retrieval": "hybrid", "evidence": [1]}}
+        if path == "/api/sources/src/publish":
+            return 200, {"id": "pub", "snapshot_id": "snap-1"}
+        if (method, path) == ("POST", "/api/projects"):
+            return 201, {"id": "p"}
+        if path == "/api/projects/p":
+            proposal = {"id": "prop", "issues": [{"severity": "warning"}]} if self.job["status"] == "waiting_review" else None
+            return 200, {"project": {"idea": "요청 문장", "conversation_brief": {"problem": "x"}}, "job": self.job,
+                         "proposal": proposal, "messages": [{"role": "user", "content": "요청 문장"},
+                                                            {"role": "assistant", "content": "되묻기"}]}
+        if path in ("/api/projects/p/jobs", "/api/projects/p/jobs/j2/answers"):
+            self.job = next(self.jobs)
+            return 201, self.job
+        if path.endswith("/approve"):
+            return 200, {"version": 1}
+        if "/export" in path:
+            return 200, "# 기획"
+        raise AssertionError(path)
+
+
+def run_fake(tmp_path, monkeypatch, fake):
+    import io
+    import json
+    import make_studio_doc as s
+
+    golden(tmp_path, "c0ffee")
+    health = {"auth_mode": "mock", "ai_mode": "live", "provider": "openai", "model": "gpt-6-luna"}
+    monkeypatch.setattr(s.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(health).encode()))
+    monkeypatch.setattr(s, "request", fake)
+    monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
+    out = tmp_path / "c1" / "studio.md"
+    args = argparse.Namespace(api="http://x", task_id="t-1", repository="jpetstore", out=str(out), stop_worker="",
+                              golden=str(tmp_path / "golden.json"), confirm_live=True)
+    code = s.run(args)
+    sent = {path: body for method, path, body in fake.calls if method == "POST"}
+    return code, out, json.loads(out.with_suffix(".calls.json").read_text()), sent
+
+
+def test_studio_plays_admin_and_planner_through_conversation_flow(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    code, out, record, sent = run_fake(tmp_path, monkeypatch, FakeStudio())
+    assert code == 0 and out.read_text(encoding="utf-8") == "# 기획"
+    ui = "/api/sources/src/ui-activation"
+    assert sent[ui + "/select-app"] == {"setup_id": "w", "app_path": "web", "provider": "openai", "model": "m", "consent": True}
+    assert sent[ui + "/approve"] == {"setup_id": "w", "adapter_hash": "ah", "validation_hash": "vh", "confirmed_original": True}
+    assert sent["/api/sources/src/publish"]["fingerprint"] == "f" * 64
+    assert sent["/api/projects"]["start_mode"] == "conversation" and sent["/api/projects"]["source_publication_id"] == "pub"
+    assert sent["/api/projects/p/jobs"] == {"base_version": 0, "kind": "generate", "request": "요청 문장",
+                                            "target_id": None, "base_proposal_id": None}
+    assert sent["/api/projects/p/jobs/j2/answers"] == {"base_version": 0, "answers": {"k": "첫째"}, "question_round": "r1"}
+    assert [s["step"] for s in record["ui_activation"]["automated_admin_steps"]] == ["select_app", "approve"]
+    assert record["discuss"]["questions"] == ["되묻기"] and record["issues"] == {"blocking": 0, "warning": 1}
+    assert json.loads(out.with_suffix(".project.json").read_text())["messages"][0]["content"] == "요청 문장"
+
+
+def test_studio_does_not_approve_unverified_adapter(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    code, out, record, sent = run_fake(tmp_path, monkeypatch, FakeStudio(passed=False))
+    assert code == 1 and not out.exists()
+    assert "/api/sources/src/ui-activation/approve" not in sent and "/api/projects" not in sent
+    assert record["ui_activation"]["validation"] == {"passed": False, "total": 2, "verified": 1}
+    assert record["error"].startswith("RuntimeError: 원본 UI 준비 review")

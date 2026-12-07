@@ -1,4 +1,4 @@
-"""A군(Studio) 변경 기획 문서를 격리된 Studio API로 만든다. 사람이 끼어들지 않는다.
+"""A군(Studio) 변경 기획 문서를 격리된 Studio API로 만든다. 사람 대신 고정 규칙으로 답하고 승인한다.
 
 격리 스택(서비스와 다른 Compose 프로젝트, AUTH_MODE=mock, AI_MODE=live)의 API 주소를 받는다.
 실제 모델 호출이 생긴다. --confirm-live 가 없으면 health 만 확인한다.
@@ -6,10 +6,22 @@
   python scripts/downstream_eval/make_studio_doc.py --api http://127.0.0.1:8031 --task-id petstore-06 \
       --repository jpetstore --out .research/downstream-eval/pilot/petstore-06/studio.md --confirm-live
 
-순서: 소스 등록(같은 저장소가 이미 있으면 재사용) → analyze → 스냅샷 ready(live 에서는 ui-builder 가 만든 스냅샷을 기다림) → preview → 프로젝트 생성 → 질문 처리 → 수정안 승인 → export.
-질문 규칙: 일반 질문은 모든 key 에 빈 답("AI가 가정하고 바로 진행"), 중요 정책 질문은 각 질문의 첫 선택지.
+순서(74fd60e 의 실제 흐름): 소스 등록(같은 저장소가 이미 있으면 재사용) → analyze → 스냅샷 ready(live 에서는
+ui-builder 가 만든 스냅샷을 기다림) → 원본 UI 준비(앱 선택 → 어댑터 작성·격리 검증 → 승인) → 업무 게시 →
+업무 대화 시작(start_mode=conversation, 첫 대화 job) → "상세 기획 만들기"(generate job) → 질문 처리 → 수정안 승인 → export.
+이미 준비·게시된 소스는 원본 UI 준비를 다시 하지 않는다(ui-activation 이 ready 면 건너뜀).
+
+사람 단계마다 규칙 하나(모두 제품 API 로, 같은 mock 사용자가 admin 이자 기획자다):
+- 앱 선택(admin): ui-activation 이 이미 고른 app_path, 없으면 후보 목록의 첫 앱(화면 기본값). 고정된 공급자·모델 그대로 전송 동의.
+- 원본 UI 승인(admin): 검증 결과 passed 이면 어댑터 코드와 비교 이미지를 읽지 않고 승인. passed 가 아니면 승인하지 않고 실패.
+- 업무 게시(admin): 추출된 디자인 설정을 바꾸지 않고 publication-preview 로 확인한 값 그대로 게시.
+- 업무 대화: 요청 문장을 첫 메시지로 보낸다(업무 목적 기본값 improve). 대화 job 의 되묻기에는 답하지 않고,
+  대화 요약(conversation_brief)이 생기면 바로 "상세 기획 만들기"(마지막 사용자 메시지로 generate job)를 누른다.
+- 질문: 일반 질문은 모든 key 에 빈 답("AI가 가정하고 바로 진행"), 중요 정책 질문은 각 질문의 첫 선택지.
+- 수정안 승인: 경고 확인(acknowledge_warnings)하고 승인. blocking 이 있으면 제품이 거부하므로 실패로 남는다.
 질문 회차가 MAX_ROUNDS 를 넘거나 job 실패·blocking 이면 고치지 않고 실패로 기록한다.
-승인 전에 --stop-worker 명령(예: docker compose ... stop worker)을 실행해 승인 후 API 명세 job 이 돌지 않게 한다.
+--stop-worker 명령이 있으면 승인 직전에 실행해 승인 후 API 명세 job 이 돌지 않게 한다.
+끝나면 성공·실패와 관계없이 프로젝트 상태(GET /api/projects/{id}: 대화·job·수정안 issues)를 .project.json 에 남긴다.
 """
 
 import argparse
@@ -29,6 +41,7 @@ from make_llm_doc import GOLDEN, REPO_ID, Refused, load_task  # noqa: E402
 
 TOKEN = "Bearer local:downstream-eval"
 MAX_ROUNDS = 3
+UI_ACTIVE = ("queued", "resolving", "analyzing", "drafting", "building", "validating")
 EXPECTED = {"auth_mode": "mock", "ai_mode": "live", "provider": "openai", "model": "gpt-6-luna"}
 
 
@@ -83,6 +96,50 @@ def wait(fn, done, timeout, interval=5):
         time.sleep(interval)
 
 
+def prepare_ui(api, source_id, record):
+    """원본 UI 준비를 admin 규칙(모듈 docstring)으로 끝낸다. 이미 ready 면 아무것도 바꾸지 않는다."""
+    path = f"/api/sources/{source_id}/ui-activation"
+    info = record["ui_activation"] = {"automated_admin_steps": [], "timings": {}}
+    started = time.monotonic()
+    detail = wait(lambda: must(request(api, "GET", path)), lambda d: d["status"] not in UI_ACTIVE, 1800)
+    info["timings"]["snapshot_to_settled_seconds"] = round(time.monotonic() - started, 1)
+    if detail["status"] == "app_selection":
+        app = detail["app_path"] or next((a["path"] for a in detail["apps"]), None)
+        must(request(api, "POST", path + "/select-app", {
+            "setup_id": detail["workflow_id"], "app_path": app, "provider": detail["model"]["provider"],
+            "model": detail["model"]["model"], "consent": True}))
+        info["automated_admin_steps"].append({"step": "select_app", "app_path": app,
+                                              "apps": [a["path"] for a in detail["apps"]]})
+        selected = time.monotonic()
+        detail = wait(lambda: must(request(api, "GET", path)), lambda d: d["status"] not in UI_ACTIVE, 3600)
+        info["timings"]["app_selection_to_review_seconds"] = round(time.monotonic() - selected, 1)
+    info["validation"] = {k: (detail.get("validation") or {}).get(k) for k in ("passed", "total", "verified")}
+    if detail["status"] == "review" and info["validation"]["passed"]:
+        must(request(api, "POST", path + "/approve", {
+            "setup_id": detail["workflow_id"], "adapter_hash": detail["adapter_hash"],
+            "validation_hash": detail["validation_hash"], "confirmed_original": True}))
+        info["automated_admin_steps"].append({"step": "approve", "adapter_hash": detail["adapter_hash"]})
+        detail = must(request(api, "GET", path))
+    info.update(final_status=detail["status"], error=detail.get("error"), setup_id=detail.get("workflow_id"))
+    if detail["status"] != "ready":
+        raise RuntimeError(f"원본 UI 준비 {detail['status']}: {detail.get('error')}")
+
+
+def publish(api, source_id, snapshot_id, record):
+    """게시 규칙: 추출된 디자인 설정을 바꾸지 않고 확인한 값 그대로 게시한다."""
+    path = f"/api/sources/{source_id}/snapshots/{snapshot_id}/publication-preview"
+    shown = must(request(api, "POST", path, {}))
+    confirmed = must(request(api, "POST", path, {"design_profile": shown["design_profile"]}))
+    publication = must(request(api, "POST", f"/api/sources/{source_id}/publish", {
+        "snapshot_id": snapshot_id, "fingerprint": confirmed["fingerprint"],
+        "design_profile": confirmed["design_profile"], "consent_scope": confirmed["consent_scope"],
+        "model": confirmed["model"]}))
+    record["publication"] = {"id": publication["id"], "consent_scope": confirmed["consent_scope"],
+                             "model": confirmed["model"], "retrieval": confirmed["context"].get("retrieval"),
+                             "evidence": len(confirmed["context"].get("evidence", []))}
+    return publication
+
+
 def run(args):
     request_text, commit = load_task(args.task_id, args.golden)
     api = args.api.rstrip("/")
@@ -122,18 +179,34 @@ def run(args):
         record["timings"]["analyze_to_ready_snapshot_seconds"] = round(time.monotonic() - analyze_started, 1)
         if snapshot["status"] != "ready" or snapshot["commit_sha"] != commit:
             raise RuntimeError(f"스냅샷 {snapshot['status']} {snapshot['commit_sha']}")
-        preview = must(request(api, "POST", path + "/preview", {"idea": request_text}))
-        record["preview"] = {"retrieval": preview["context"].get("retrieval"), "model": preview["model"],
-                             "consent_scope": preview["consent_scope"],
-                             "evidence": len(preview["context"].get("evidence", []))}
+        prepare_ui(api, source["id"], record)
+        publication = publish(api, source["id"], snapshot["id"], record)
         project = must(request(api, "POST", "/api/projects", {
-            "idea": request_text, "source_id": source["id"], "code_snapshot_id": snapshot["id"],
-            "code_consent": preview["fingerprint"], "consent_scope": preview["consent_scope"]}))
-        pid, generation_started = project["id"], time.monotonic()
+            "idea": request_text, "source_id": source["id"], "code_snapshot_id": publication["snapshot_id"],
+            "source_publication_id": publication["id"], "start_mode": "conversation", "planning_intent": "improve"}))
+        pid, discuss_started = project["id"], time.monotonic()
         record["project_id"] = pid
+        record["turns"] = [{"kind": "message", "text": request_text}]
+        load = lambda: must(request(api, "GET", f"/api/projects/{pid}"))
+        settled = lambda s: s["job"]["status"] not in ("queued", "running")
+        state = wait(load, settled, 3600)
+        discuss = state["job"]
+        record["discuss"] = {"status": discuss["status"], "error": discuss.get("error"), "usage": discuss.get("usage"),
+                             "prompt_version": discuss.get("prompt_version"),
+                             "questions": [q.get("title") for q in
+                                           (discuss["partial"].get("discussion") or {}).get("questions", [])]}
+        record["timings"]["discuss_seconds"] = round(time.monotonic() - discuss_started, 1)
+        if discuss["status"] != "completed" or not state["project"].get("conversation_brief"):
+            raise RuntimeError(f"대화 job {discuss['status']}: {discuss.get('error')}")
+        users = [m["content"] for m in state["messages"] if m["role"] == "user"]
+        draft_request = users[-1] if users else state["project"]["idea"]
+        must(request(api, "POST", f"/api/projects/{pid}/jobs", {
+            "base_version": 0, "kind": "generate", "request": draft_request, "target_id": None,
+            "base_proposal_id": (state["proposal"] or {}).get("id")}))
+        record["turns"].append({"kind": "generate", "request": draft_request})
+        generation_started = time.monotonic()
         while True:
-            state = wait(lambda: must(request(api, "GET", f"/api/projects/{pid}")),
-                         lambda s: s["job"]["status"] not in ("queued", "running"), 3600)
+            state = wait(load, settled, 3600)
             job = state["job"]
             if job["status"] == "awaiting_answers":
                 if len(record["rounds"]) >= MAX_ROUNDS:
@@ -150,7 +223,8 @@ def run(args):
                 continue
             break
         record["job"] = {"status": job["status"], "stage": job.get("stage"), "error": job.get("error"),
-                         "usage": job.get("usage")}
+                         "usage": job.get("usage"), "prompt_version": job.get("prompt_version"),
+                         "pipeline_version": job["partial"].get("pipeline_version")}
         record["timings"]["generation_seconds"] = round(time.monotonic() - generation_started, 1)
         proposal = state["proposal"]
         if job["status"] != "waiting_review" or not proposal:
@@ -177,6 +251,9 @@ def run(args):
         record.update(status="ok", version=version, length=len(text))
     except Exception as error:  # 실패도 기록한다
         record["error"] = type(error).__name__ + ": " + str(error)[:500]
+    if record.get("project_id"):
+        status, bundle = request(api, "GET", f"/api/projects/{record['project_id']}")
+        out.with_suffix(".project.json").write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     record["timings"]["total_seconds"] = round(time.monotonic() - started, 1)
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{record['status']} {args.task_id} length={record.get('length')} error={record['error']}")
