@@ -8,6 +8,8 @@ SW가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [2027-01-26 발표 자료에 GitHub Runner 등록 추가](2027-01-26-presentation-runner/README.md)
+- [2026-12-07 발표 자료의 spec-first 설명 보강](2026-12-07-presentation-spec-first/README.md)
 - [2026-12-06 초안 이후 AI 수정 1회 제한](2026-12-06-single-draft-revision/README.md)
 - [2026-11-23 Issue 분석 sensitive_content 오탐 수정](2026-11-23-sensitive-content-analysis/README.md)
 - [2026-11-23 macOS 임시 검증 경로의 path_violation 수정](2026-11-23-macos-validation-path/README.md)
