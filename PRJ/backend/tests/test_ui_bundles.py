@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from psycopg.types.json import Jsonb
 
-from app import native_ui, ui_bundles
+from app import manage, native_ui, ui_bundles
 from app.config import settings
 from app.db import connect
 from app.ui_build_worker import bundle_digest
@@ -39,8 +39,14 @@ def published(client, mes, monkeypatch):  # noqa: F811
 
 def exported():
     out = io.BytesIO()
-    manifest = ui_bundles.export_bundles(out)
-    return manifest, out.getvalue()
+    entries = ui_bundles.export_bundles(out)
+    return entries, out.getvalue()
+
+
+def archived_names(data):
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        manifest = json.load(tar.extractfile('manifest.json'))
+        return manifest, {name.split('/')[0] for name in tar.getnames()} - {'manifest.json'}
 
 
 def archive(manifest, files=(), links=()):
@@ -65,8 +71,9 @@ def use_dir(monkeypatch, path):
 
 def test_round_trip_into_empty_dir_and_rerun_is_noop(published, tmp_path, monkeypatch):
     pid, checksum, _ = published
-    manifest, data = exported()
-    assert manifest == [{'preparation_id': pid, 'source_name': 'MES', 'bundle_hash': checksum}]
+    entries, data = exported()
+    assert entries == [{'preparation_id': pid, 'source_name': 'MES', 'bundle_hash': checksum, 'outcome': 'exported'}]
+    assert archived_names(data) == ([{'preparation_id': pid, 'source_name': 'MES', 'bundle_hash': checksum}], {pid})
     target = use_dir(monkeypatch, tmp_path / 'other-machine')
     assert [o for _, o in ui_bundles.import_bundles(io.BytesIO(data))] == ['imported']
     assert bundle_digest(target / pid) == checksum
@@ -93,6 +100,33 @@ def test_hash_mismatch_missing_row_and_existing_bundle(published, tmp_path, monk
     (target / pid / 'index.html').write_text('different')
     assert [o for _, o in ui_bundles.import_bundles(io.BytesIO(data))][0].startswith('refused')
     assert (target / pid / 'index.html').read_text() == 'different'
+
+
+def test_export_reports_missing_bundle_and_leaves_it_out(published):
+    pid, _, root = published
+    for path in sorted((root / pid).rglob('*'), reverse=True):
+        path.rmdir() if path.is_dir() else path.unlink()
+    entries, data = exported()
+    assert [e['outcome'] for e in entries] == ['missing']
+    assert archived_names(data) == ([], set())
+
+
+def test_export_reports_bundle_with_wrong_digest_and_leaves_it_out(published):
+    pid, _, root = published
+    (root / pid / 'assets' / 'app.js').write_text('changed()')
+    entries, data = exported()
+    assert [e['outcome'] for e in entries] == ['invalid']
+    assert archived_names(data) == ([], set())
+
+
+def test_export_command_exits_1_when_any_bundle_is_missing(published, monkeypatch, capsysbinary):
+    pid, _, root = published
+    (root / pid / 'index.html').unlink()
+    monkeypatch.setattr('sys.argv', ['manage', 'export-ui-bundles'])
+    with pytest.raises(SystemExit) as exit_info:
+        manage.main()
+    assert exit_info.value.code == 1
+    assert ('missing ' + pid).encode() in capsysbinary.readouterr().err
 
 
 @pytest.mark.parametrize('name', ['../evil', '/abs/evil', '{pid}/../../evil', 'other/evil'])

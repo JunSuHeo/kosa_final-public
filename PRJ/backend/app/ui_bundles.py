@@ -22,12 +22,19 @@ class ArchiveError(ValueError):
 
 
 def export_bundles(out):
-    """Writes manifest.json and each published, ready bundle directory as a tar.gz stream."""
+    """Writes manifest.json and each published, ready bundle whose files match bundle_hash as a tar.gz stream.
+
+    Returns every selected preparation with outcome exported, missing (no local bundle) or invalid (digest differs)."""
     root = Path(settings().native_ui_dir)
     with connect() as c:
         rows = c.execute(PUBLISHED).fetchall()
-    manifest = [{"preparation_id": str(r["id"]), "source_name": r["name"], "bundle_hash": r["bundle_hash"]}
-                for r in rows if (root / str(r["id"]) / "index.html").is_file()]
+    entries = []
+    for r in rows:
+        path = root / str(r["id"])
+        found = digest(path)
+        outcome = "missing" if not (path / "index.html").is_file() else "exported" if found == r["bundle_hash"] else "invalid"
+        entries.append({"preparation_id": str(r["id"]), "source_name": r["name"], "bundle_hash": r["bundle_hash"], "outcome": outcome})
+    manifest = [{k: e[k] for k in ("preparation_id", "source_name", "bundle_hash")} for e in entries if e["outcome"] == "exported"]
     data = json.dumps(manifest, ensure_ascii=False, indent=1).encode()
     with tarfile.open(fileobj=out, mode="w|gz") as tar:
         info = tarfile.TarInfo("manifest.json")
@@ -35,7 +42,7 @@ def export_bundles(out):
         tar.addfile(info, io.BytesIO(data))
         for entry in manifest:
             tar.add(root / entry["preparation_id"], arcname=entry["preparation_id"])
-    return manifest
+    return entries
 
 
 def import_bundles(stream):

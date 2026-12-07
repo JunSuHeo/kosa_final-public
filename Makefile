@@ -46,7 +46,8 @@ e2e:
 
 ui-bundles-export:
 	@test -n "$(FILE)" || { echo 'FILE=<path> is required' >&2; exit 2; }
-	cd PRJ && $(DEV) exec -T ui-builder python -m app.manage export-ui-bundles > "$(abspath $(FILE)).part"
+	cd PRJ && $(DEV) exec -T ui-builder python -m app.manage export-ui-bundles > "$(abspath $(FILE)).part" \
+		|| { echo 'export incomplete: missing or invalid bundles above; partial archive left at $(abspath $(FILE)).part' >&2; exit 1; }
 	mv "$(abspath $(FILE)).part" "$(abspath $(FILE))"
 
 ui-bundles-import:

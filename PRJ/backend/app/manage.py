@@ -123,8 +123,11 @@ def main():
     elif args.command == 'export-ui-bundles':
         from .ui_bundles import export_bundles
         # stdout carries the archive; the summary goes to stderr.
-        for entry in export_bundles(sys.stdout.buffer):
-            print('exported', entry['preparation_id'], entry['source_name'], file=sys.stderr)
+        entries = export_bundles(sys.stdout.buffer)
+        for entry in entries:
+            print(entry['outcome'], entry['preparation_id'], entry['source_name'], file=sys.stderr)
+        if any(entry['outcome'] != 'exported' for entry in entries):
+            raise SystemExit(1)
     elif args.command == 'import-ui-bundles':
         from .ui_bundles import ArchiveError, import_bundles
         try:

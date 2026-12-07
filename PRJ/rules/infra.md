@@ -196,7 +196,7 @@ Environment="OLLAMA_HOST=172.17.0.1:11434"
 
 `infra/native-ui.compose.yaml`은 ui-builder(단일 빌드 lane·4GB·2 CPU·15분 제한), 별도 origin의 native-ui nginx와 `studio-native-ui` 영속 볼륨을 추가한다. API는 번들을 읽기 전용, 빌드 worker는 쓰기로 사용한다. Makefile의 Supabase 개발 실행에 포함되며 legacy UI_RUNTIME_HOST_DIR와 독립이다. migration 014를 명시적으로 적용한 뒤 실행한다. [원본 UI 계약](../docs/spec/native-ui.md)과 [README](../README.md)의 적용·백업 안내를 따른다.
 
-팀원 간 번들 공유: 번들이 있는 기기에서 `make ui-bundles-export FILE=...`, 받는 기기에서 `make ui-bundles-import FILE=...`. 실행 중인 `ui-builder`에서 `app.manage export-ui-bundles`/`import-ui-bundles`(`app/ui_bundles.py`)를 stdout/stdin으로 실행한다. DB 행(ready·같은 bundle_hash)과 해시가 맞는 게시본 번들만 설치하고 기존 디렉터리는 덮어쓰지 않으므로 다시 빌드하거나 모델을 호출하지 않는다.
+팀원 간 번들 공유: 번들이 있는 기기에서 `make ui-bundles-export FILE=...`, 받는 기기에서 `make ui-bundles-import FILE=...`. 내보내기는 로컬 번들이 없거나(missing) 해시가 DB와 다른(invalid) 대상을 넣지 않고 stderr에 표시한 뒤 exit 1로 끝나며 `FILE.part`만 남긴다. 실행 중인 `ui-builder`에서 `app.manage export-ui-bundles`/`import-ui-bundles`(`app/ui_bundles.py`)를 stdout/stdin으로 실행한다. DB 행(ready·같은 bundle_hash)과 해시가 맞는 게시본 번들만 설치하고 기존 디렉터리는 덮어쓰지 않으므로 다시 빌드하거나 모델을 호출하지 않는다.
 
 
 ## 저장소 공통 원본 UI 활성화
