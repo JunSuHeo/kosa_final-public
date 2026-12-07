@@ -3,6 +3,7 @@ import argparse
 from getpass import getpass
 import json
 import os
+import sys
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 import psycopg
@@ -75,6 +76,8 @@ def main():
     transfer = commands.add_parser('transfer')
     transfer.add_argument('--transfer-id', required=True, type=UUID)
     transfer.add_argument('--apply', action='store_true')
+    commands.add_parser('export-ui-bundles')
+    commands.add_parser('import-ui-bundles')
     args = parser.parse_args()
     config = settings()
     migration_url = config.migration_database_url or config.database_url
@@ -117,6 +120,22 @@ def main():
                 c.execute("UPDATE studio_accounts SET active=true,provisioning_status='ready' WHERE id=%s", (row[0],))
             result = provision(Reset(operation_id=uuid5(NAMESPACE_URL, 'hplanit:recover-admin:' + os.urandom(16).hex()), password=secret), 'operator', account_id=row[0], bootstrap=True)
         print(json.dumps({'id': result['id'], 'loginId': result['loginId'], 'active': result['active']}))
+    elif args.command == 'export-ui-bundles':
+        from .ui_bundles import export_bundles
+        # stdout carries the archive; the summary goes to stderr.
+        for entry in export_bundles(sys.stdout.buffer):
+            print('exported', entry['preparation_id'], entry['source_name'], file=sys.stderr)
+    elif args.command == 'import-ui-bundles':
+        from .ui_bundles import ArchiveError, import_bundles
+        try:
+            results = import_bundles(sys.stdin.buffer)
+        except ArchiveError as error:
+            print('archive rejected:', error, file=sys.stderr)
+            raise SystemExit(1) from None
+        for entry, outcome in results:
+            print(entry['preparation_id'], entry.get('source_name', ''), outcome)
+        if any(outcome not in ('imported', 'unchanged') for _, outcome in results):
+            raise SystemExit(1)
     else:
         from .transfer import transfer
         source = os.environ.get('SOURCE_DATABASE_URL', '')
@@ -133,5 +152,5 @@ if __name__ == '__main__':
         main()
     except Exception:
         # Driver/provider exceptions may contain connection strings or sensitive inputs.
-        print('작업을 완료하지 못했습니다. 연결·권한·진행 중 작업·대상 데이터와 명령 전제를 확인해 주세요.')
+        print('작업을 완료하지 못했습니다. 연결·권한·진행 중 작업·대상 데이터와 명령 전제를 확인해 주세요.', file=sys.stderr)
         raise SystemExit(1) from None

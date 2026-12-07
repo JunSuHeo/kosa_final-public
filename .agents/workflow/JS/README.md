@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [원본 UI 번들 내보내기·가져오기](2026-12-07-native-ui-bundle-transfer/README.md)
 - [코드 그래프 시각화 탭](2026-12-07-code-graph-view/README.md)
 - [로그인 버튼 빨간색 변경 원복](2026-12-07-revert-login-button-red/README.md)
 - [화면 시안을 원본 저장소 UI로 렌더링](2026-12-06-source-ui-runtime/README.md)

@@ -312,6 +312,8 @@ StandardMES 관리자 웹 `mes_fe`는 원본 준비 완료와 새 업무 게시 
 
 백업은 쓰기·worker·빌드 실행기를 멈추고 DB와 `studio-native-ui`를 같은 시점으로 보관한다. DB 이전 목록에 `studio_ui_preparations`를 포함하며 파일 볼륨은 별도로 복사한다. 복원 시 preparation UUID 디렉터리와 bundle/catalog hash를 보존한다. 볼륨 없이 DB만 복원하면 기존 원본 시안은 명시적 오류로 표시하고 게시/새 대화를 막는다. 작업 볼륨은 미완료 준비를 재개하려면 함께 복원하고, 완료 번들의 열람만 복원할 때는 필요하지 않다. 기존 번들·승인 revision을 지우거나 새 기준으로 덮어쓰지 않는다.
 
+같은 공유 DB를 쓰는 팀원은 게시된 업무(greating·StandardMES 등)의 원본 UI를 다시 빌드하지 않고 번들 파일로 받는다. 번들이 있는 기기에서 `make ui-bundles-export FILE=native-ui-bundles.tgz`로 내보내 파일을 공유하고, 받는 기기에서 `make up` 후 `make ui-bundles-import FILE=native-ui-bundles.tgz`를 실행한다. 대상은 게시본의 준비 완료(`ready`) 번들이며 manifest의 preparation UUID·bundle_hash가 DB 행과 같고 압축 해제 결과의 해시도 같을 때만 설치한다. 이미 있는 디렉터리는 해시가 같으면 건너뛰고 다르면 거부하며 덮어쓰지 않는다. 재실행해도 결과가 같다.
+
 
 ## 모든 저장소의 원본 UI 준비
 

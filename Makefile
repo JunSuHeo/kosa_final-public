@@ -6,7 +6,7 @@ export UI_RUNTIME_HOST_DIR
 UI_RUNTIME := $(if $(wildcard $(UI_RUNTIME_HOST_DIR)),-f infra/ui-runtime.compose.yaml --profile ui-runtime)
 DEV := NATIVE_UI_AUTH_MODE=supabase STUDIO_DEFAULT_PROJECT=$(DEV_PROJECT) docker compose --env-file .env --env-file .env.supabase -f compose.yaml -f infra/supabase.compose.yaml -f infra/dev.compose.yaml -f infra/native-ui.compose.yaml $(UI_RUNTIME)
 
-.PHONY: help up ps logs down test e2e
+.PHONY: help up ps logs down test e2e ui-bundles-export ui-bundles-import
 
 help:
 	@printf '%s\n' 'make up    Start Supabase Studio and print its addresses' \
@@ -14,7 +14,9 @@ help:
 		'make logs  Follow local service logs' \
 		'make down  Stop local services and keep their data' \
 		'make test  Run backend tests with an isolated PostgreSQL' \
-		'make e2e   Run browser tests with an isolated Studio'
+		'make e2e   Run browser tests with an isolated Studio' \
+		'make ui-bundles-export FILE=...  Save verified original UI bundles to a file' \
+		'make ui-bundles-import FILE=...  Install bundles from that file (never overwrites)'
 
 up:
 	cd PRJ && $(DEV) run --build --rm --no-deps -T worker python -m app.prepare_embedding
@@ -41,3 +43,12 @@ test:
 
 e2e:
 	cd PRJ && sh scripts/e2e.sh
+
+ui-bundles-export:
+	@test -n "$(FILE)" || { echo 'FILE=<path> is required' >&2; exit 2; }
+	cd PRJ && $(DEV) exec -T ui-builder python -m app.manage export-ui-bundles > "$(abspath $(FILE)).part"
+	mv "$(abspath $(FILE)).part" "$(abspath $(FILE))"
+
+ui-bundles-import:
+	@test -f "$(FILE)" || { echo 'FILE=<existing path> is required' >&2; exit 2; }
+	cd PRJ && $(DEV) exec -T ui-builder python -m app.manage import-ui-bundles < "$(abspath $(FILE))"
