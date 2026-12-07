@@ -1,0 +1,3364 @@
+[
+ {
+  "id": "fe-a-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LabelPrintDialog.tsx 59-79행 @page 100mm×60mm·카드 96×56mm·QR 50mm가 인쇄 크기를 정함"
+ },
+ {
+  "id": "fe-a-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "incomingPrepHelpers.ts 68행 validateInboundQty의 existingTotal+inboundQty>orderQty 판정만 바꾸면 입력·저장(useIncomingPrepEntry 108·154행) 모두 반영"
+ },
+ {
+  "id": "fe-a-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "purchaseOrderEntryCalc.ts 27행 recomputeLineAmounts가 ceilMoney(올림)로 공급가액 계산"
+ },
+ {
+  "id": "fe-a-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LotTracePage.tsx 146-193행 handleExcel이 LOT추적 시트만 만들고 state salesRefs(101행)는 미포함"
+ },
+ {
+  "id": "fe-a-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "traceUi.tsx 129-133행 DeviationText가 v>0이면 빨간색, 구매·제조 상세가 공통 사용"
+ },
+ {
+  "id": "fe-a-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StockAdjustDialog.tsx 114행 {ib.inboundQty}만 포맷 없이 출력(진입 호출 부재는 별개 결함)"
+ },
+ {
+  "id": "fe-a-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "defectBoardHelpers.tsx 11-18행 SORTABLE_FIELD_KEYS에 inspectNo·inspectorName 없음"
+ },
+ {
+  "id": "fe-a-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useConsumptionMatrix.ts 51행 yearChoices length 5"
+ },
+ {
+  "id": "fe-a-09",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "receiptListColumns.ts 7·13행이 packingQty·passedQty에 format:\"number\"를 이미 지정하고 ListTable.tsx 147·355행이 콤마+우측정렬 적용",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-a-10",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "useStockHistory.ts 11행 초기값 50 변경 시 ServerPagination 기본 옵션[50,100,200,300](23행)에 20이 없어 StockHistorySection.tsx 114행에서 sizeOptions 전달 필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/material/inventory/useStockHistory.ts",
+   "mes_fe/src/app/pages/material/inventory/StockHistorySection.tsx"
+  ]
+ },
+ {
+  "id": "fe-a-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "defectBoardExcel.ts 14행 String() 변환, mapDefectRow(defectBoardHelpers 51행)가 defectQty를 문자열로 만들고 타입(defect.interface 13행)도 string"
+ },
+ {
+  "id": "fe-a-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "화면 입력(Page)·확정조건(useDefectBoard 66행)·composeSearchParams(helpers 60행) 연결, DefectListSearchParams에 dateFrom/dateTo 기존재(api 166행)"
+ },
+ {
+  "id": "fe-a-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DefectListItem(api 148행)·MaterialDefectData·mapDefectRow·MATERIAL_DEFECT_COLUMNS 모두 거래처명 없음"
+ },
+ {
+  "id": "fe-a-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MATERIAL_INVENTORY_COLUMNS(purchase.ts 66행)·toStockRow(stockListColumns 48행)·MaterialInventoryData에 부족수량 추가 필요"
+ },
+ {
+  "id": "fe-a-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "검색 UI(Page 49행)·composeBaseParams(useStockList 35행)·useAccountTypes matchRaw/matchSub(19-20행) 사용"
+ },
+ {
+  "id": "fe-a-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "onRefreshHistory(Page 27행)가 같은 selectedItem·page 0으로 재설정해 useStockHistory 51행 의존성이 바뀌지 않아 재조회 안 됨"
+ },
+ {
+  "id": "fe-a-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useStockAdjust.ts save(48행)에 currentQty 비교, StockAdjustDialog 161행 비활성 조건이 기존 이중 검증 패턴, currentQty는 inventory.interface 13행"
+ },
+ {
+  "id": "fe-a-18",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "재고이력 상태는 useStockHistory를 호출하는 MaterialStockListPage(23·83-96행)가 StockHistorySection에 props로 전달하므로 페이지 수정 필수",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/material/inventory/StockHistorySection.tsx",
+   "mes_fe/src/app/pages/material/inventory/useStockHistory.ts",
+   "mes_fe/src/app/api/preReceivingApi.ts",
+   "mes_fe/src/app/pages/material/inventory/MaterialStockListPage.tsx"
+  ]
+ },
+ {
+  "id": "fe-a-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "IncomingPrepEntryPage 78-85행 검색영역, reloadOrders(useIncomingPrepEntry 51행), loadPurchaseOrders customerSq 파라미터(purchaseOrderApi 9행)"
+ },
+ {
+  "id": "fe-a-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useIncomingPrepEntry.ts submitAdjust(205행)에서 adjustTarget.inboundQty 비교, PrepAdjustDialog 82행 비활성 조건 동반"
+ },
+ {
+  "id": "fe-a-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "IncomingPrepEntryPage 140행이 row.inReqDate 표시, 값은 buildAvailableOrders 42행·AvailableOrderItem 18행"
+ },
+ {
+  "id": "fe-a-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "usePurchaseOrderBoard.ts 39-46행 filteredRows와 세션 검색 상태, Page 102-104행 입력"
+ },
+ {
+  "id": "fe-a-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "purchaseOrderBoardColumns.tsx 41행 String() 변환, 숫자 컬럼은 purchaseOrderViewModel 5-7행 상수"
+ },
+ {
+  "id": "fe-a-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "usePurchaseOrderEntryForm 230-231행 taxApplyYn:false·taxRate:0 고정, recomputeLineAmounts 31행 vatAmt \"0\", Page에 선택 UI 없음"
+ },
+ {
+  "id": "fe-a-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ViewPage 194-228행 품목표, toDetailRows(viewModel 27행), usePurchaseOrderRecord가 상세만 조회, loadInbounds(preReceivingApi 55행)의 orderDtlSq·inboundQty 사용"
+ },
+ {
+  "id": "fe-a-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "purchaseOrderListColumns(purchase.ts 6행)·flattenOrderToListRows baseFields(viewModel 47행)·PurchaseOrderListItem(타입 52행)에 inReqDate 없음"
+ },
+ {
+  "id": "fe-a-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderEntryPage 327행 filterAccountType=matchRaw||matchSub, useAccountTypes 7-11행에 상품 분류 없음"
+ },
+ {
+  "id": "fe-a-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ConsumptionMatrixTab 입력·useConsumptionMatrix 60행 loadUsageMatrix 호출, UsageStatusReq.itemCode 기존재(plcRawApi 30행)"
+ },
+ {
+  "id": "fe-a-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useConsumptionDetail.ts 165행 _rate=회차 내 비중, 182행 평균, ConsumptionDetailTab 229·246행이 표시"
+ },
+ {
+  "id": "fe-a-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useConsumptionDetail.ts 81-85행 PLC 조회를 targetDate 하루로 고정, workStartTime/workEndTime(WorkOrderRes)·dateFrom/dateTo(plcRawApi 6-7행)"
+ },
+ {
+  "id": "fe-a-31",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ConsumptionAnalysisTab 78행 조회 버튼 옆 엑셀 버튼, analysisRows/Columns(useConsumptionAnalysis 69-92행), buildExcelFileName 표준(excelDownload 57행)"
+ },
+ {
+  "id": "fe-a-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialReceiptListPage 45-57행 검색 필드, useReceiptList 24-57행 상태, applyReceiptFilters(helpers 63행)에 창고 조건 추가"
+ },
+ {
+  "id": "fe-a-33",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useReceiptList 60행 tableRows no를 필터 후 재부여하는데 95행 selectedRows는 allRows(toReceiptRow 35행 원본 번호)로 조회, Page 66행 rowKey=row.no"
+ },
+ {
+  "id": "fe-a-34",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LabelItem(LabelPrintDialog 12행)·표시/QR(114-123행), buildLabelTargets(helpers 101행), ReceivingData inboundDate·passedQty"
+ },
+ {
+  "id": "fe-a-35",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LotTracePage buildParams(54행)·검색표(270-309행), LotTraceSearchReq에 customerName·dateFrom·dateTo 기존재, lotTraceApi로 전달"
+ },
+ {
+  "id": "fe-a-36",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseLotDetail info(traceDetailScreens 74행)와 PurchaseLotDetailRes(타입 69행)에 입고검사 LOT 필드 없음"
+ },
+ {
+  "id": "fe-a-37",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "selectVisibleInbounds(helpers 24-28행)가 PASS·null만 남김, ReceivingData·RECEIVING_LIST_COLUMNS에 검사상태 없음"
+ },
+ {
+  "id": "fe-a-38",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "writerId \"admin\" 고정: useStockAdjust 70행, useIncomingPrepEntry 179·223행, usePurchaseOrderEntryForm 232행, UserContext 3-9·44행 userInfo"
+ },
+ {
+  "id": "fe-a-39",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "parseInt: useIncomingPrepEntry 177·207행, validateInboundQty 61-63행, step=\"1\": IncomingPrepEntryPage 148행, PrepAdjustDialog 63·82행"
+ },
+ {
+  "id": "fe-a-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useReceiptList 34행 loadInbounds({}) 전체 조회, loadInbounds dateFrom/dateTo/keyword(preReceivingApi 55-60행), 화면 필터 applyReceiptFilters, 검색은 Page 45행 reload"
+ },
+ {
+  "id": "fe-a-41",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Page 검색영역·composeBaseParams(useStockList 35행)·InventorySearchParams(api 113행), 상태값 ENOUGH/SHORT는 stockListColumns 15행·MaterialInventoryData.stockStatus"
+ },
+ {
+  "id": "fe-a-42",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "submit(useIncomingPrepEntry 143행) 후 라벨 다이얼로그, LabelItem(LabelPrintDialog 12행) 입력, InboundRes purchaseLotNo·storageLocation, PreReceivingTableItem.purchaseLotNoPreview"
+ },
+ {
+  "id": "fe-a-43",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "목록(purchaseOrderBoardColumns 22행)·상세(ViewPage 66행)는 formatCurrency=\"₩ \"+toLocaleString(numberFormat 43-46행), 등록은 toCurrencyLabel=\"₩ \"+toLocaleString(EntryCalc 6-10행)으로 이미 같은 표기",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-a-44",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "등록(EntryPage 243·275행)·상세(ViewPage 194·218행)가 purchase.ts 22행 purchaseOrderItemColumns를 함께 순회하므로 요청일 열 정의 추가 필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/material/purchase-order/PurchaseOrderEntryPage.tsx",
+   "mes_fe/src/app/pages/material/purchase-order/usePurchaseOrderEntryForm.ts",
+   "mes_fe/src/types/material/purchaseorder.intergace.ts",
+   "mes_fe/src/app/api/purchaseOrderApi.ts",
+   "mes_fe/src/app/pages/material/purchase-order/purchaseOrderEntryCalc.ts",
+   "mes_fe/src/app/pages/material/purchase-order/purchaseOrderViewModel.ts",
+   "mes_fe/src/app/pages/material/purchase-order/PurchaseOrderViewPage.tsx",
+   "mes_fe/src/app/constants/purchase.ts"
+  ]
+ },
+ {
+  "id": "fe-a-45",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "openDetail(LotTracePage 217-220행)에 ship 분기 없음, 상세 컴포넌트·API·타입 필요; traceUi는 기존 상세 화면이 이미 쓰는 재사용 컴포넌트라 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/lot/LotTracePage.tsx",
+   "mes_fe/src/app/pages/lot/traceDetailScreens.tsx",
+   "mes_fe/src/app/api/lotTraceApi.ts",
+   "mes_fe/src/types/lot/lot-trace.interface.ts"
+  ]
+ },
+ {
+  "id": "fe-a-46",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UNITS.weight(unitConvert 14행), 현재재고 라벨(purchase.ts 74행), traceDetailScreens 107·127·267행 투입량·현재고, toStockRow currentQty, StockHistorySection 수량"
+ },
+ {
+  "id": "fe-a-47",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JS 표본 판정: 페이지가 이미 옵션 훅을 쓰고 두 훅이 그 타입을 쓴다. 경계선 판단."
+ },
+ {
+  "id": "fe-a-48",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Page ListTable(76행) 행 클릭, mapDefectRow lotNo(helpers 55행), App.tsx 493행 LotTracePage 무props, LotTracePage 368행 초기 검색 없음"
+ },
+ {
+  "id": "fe-a-49",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialSelectDialog 86-88행 단가 등록 품목만 남김, Page 320-328행 호출, materialsToOrderItems 58행 단가 기본값, validate(usePurchaseOrderEntryForm 208행)"
+ },
+ {
+  "id": "fe-a-50",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "buildExcelFileName이 conditions 인자를 이미 지원(excelDownload 57-60행), 호출부 useReceiptList 84행·useConsumptionMatrix 113행·exportPurchaseOrders 52행·BoardPage 77행"
+ },
+ {
+  "id": "fe-b-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "RunStatusTrendChart.tsx:14-15 OPERATING_COLOR/DOWNTIME_COLOR 상수가 두 선 stroke(56,65행)를 결정"
+ },
+ {
+  "id": "fe-b-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "trendChartHelpers.ts:24-29 toCanonicalLineKey가 괄호·대소문자만 정규화하고 buildTrendMatrix(64,71행)가 양쪽에 적용"
+ },
+ {
+  "id": "fe-b-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "workOrderBoardHelpers.ts:27-28 describeWorkStatus의 STOPPED→\"작업중지\" 분기만 바꾸면 됨"
+ },
+ {
+  "id": "fe-b-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "usePlanForm.ts:7-12 deriveEstimatedTime가 toFixed(2) 반환, 등록·수정 공용"
+ },
+ {
+  "id": "fe-b-05",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "workOrderEntryHelpers.ts:43 composeLotNo padStart(2) 외에 useWorkOrderEntryForm.ts:72 조회 실패 폴백이 buildLotPrefix+\"01\"로 2자리 순번을 직접 만들어 함께 바꿔야 함",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/work-order/workOrderEntryHelpers.ts",
+   "mes_fe/src/app/pages/production/work-order/useWorkOrderEntryForm.ts"
+  ]
+ },
+ {
+  "id": "fe-b-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionPlanBoardPage.tsx:129 품명 입력이 value=\"\"·빈 onChange로 고정"
+ },
+ {
+  "id": "fe-b-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "eqipment.ts:178-184 HISTORY_CARD_COLUMNS가 화면 표 머리글(EquipmentHistoryCardPage.tsx:316) 정의; 인쇄 HTML(79-81행)은 요청 범위 밖"
+ },
+ {
+  "id": "fe-b-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionAnalysisPage.tsx:9-16 TABS 순서와 useState(\"defect\") 기본값"
+ },
+ {
+  "id": "fe-b-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DailyInspectionPage.tsx:19,35 isVisualMethod가 범위 검증 생략을 결정(등록 화면 FacilityInspectionRegisterPage는 매니페스트 밖)"
+ },
+ {
+  "id": "fe-b-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SparePartsPage.tsx:67-73 클라이언트 필터에 조건 추가, storageLoc은 spare.interface.ts:30에 이미 존재"
+ },
+ {
+  "id": "fe-b-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "runStatusHelpers.ts:204-223 summarizeByDate 일자 집계에 건수 추가, RunStatusTrendChart.tsx:52-69에 계열 추가"
+ },
+ {
+  "id": "fe-b-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "runStatusHelpers.ts:8-18, downtimeBoardHelpers.ts:9-25 두 별칭표·기본유형에 \"공압\" 없음; 각 화면이 별도 표 사용"
+ },
+ {
+  "id": "fe-b-13",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "JS 표본 판정: 유형별 값은 downtimeBoardHelpers 집계(116행)에서 만들어지고 0분 기록은 유형이 버려진다.",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/non-operation/useDowntimeStatusBoard.ts",
+   "mes_fe/src/app/pages/production/non-operation/DowntimeStatusBoardPage.tsx",
+   "mes_fe/src/app/pages/production/non-operation/downtimeBoardHelpers.ts"
+  ]
+ },
+ {
+  "id": "fe-b-14",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "useProductionTrend.ts에서 월평균을 계산하면 ProductionTrendChartPage.tsx:14-39,76-82가 훅 반환값을 표·엑셀에 직접 전달하므로 페이지도 수정 필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/production-trend/useProductionTrend.ts",
+   "mes_fe/src/app/pages/production/production-trend/TrendDataTable.tsx",
+   "mes_fe/src/app/pages/production/production-trend/trendChartExport.ts",
+   "mes_fe/src/app/pages/production/production-trend/ProductionTrendChartPage.tsx"
+  ]
+ },
+ {
+  "id": "fe-b-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "trendChartHelpers.ts:10 SERIES_PALETTE 8색, TrendLineChart.tsx:66 idx % length 순환이 반복을 결정"
+ },
+ {
+  "id": "fe-b-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionTrendChartPage.tsx:46 title=\"생산분석\", trendChartExport.ts:7 SHEET_TITLE=\"생산분석\""
+ },
+ {
+  "id": "fe-b-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionPlanEntryPage.tsx:82-91 stageCurrentForm 가드에 라인·수량 없음, ProductionPlanUpdatePage.tsx:116 라인만 검사"
+ },
+ {
+  "id": "fe-b-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "workOrderEntryHelpers.ts:154-177 validateMasterWeights에 비율 검사 추가, useWorkOrderEntryForm.ts:402-406 경고 시 즉시 return이라 확인 후 진행 처리 필요"
+ },
+ {
+  "id": "fe-b-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SparePartsRegisterPage.tsx·SparePartsEditPage.tsx:69-70 저장 전 검증에 수량·구입일자 검사 없음"
+ },
+ {
+  "id": "fe-b-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentHistoryTabsPage.tsx:16 useState(\"info\"), EquipmentInspectionTabsPage.tsx:20 useState(\"definition\")"
+ },
+ {
+  "id": "fe-b-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "downtimeBoardHelpers.ts:123-130 투입·비가동 합계 보유, nonoperation.interface.ts:9-22 행 타입, DowntimeStatusBoardPage.tsx:17-41,65-79 컬럼·엑셀"
+ },
+ {
+  "id": "fe-b-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useFacilityRunStatus.ts:51 조건 없이 조회, workResult.interface.ts:68-72 DowntimeSearchParams에 기간·라인명 없음, workResultApi.ts:43-44가 params를 그대로 전송"
+ },
+ {
+  "id": "fe-b-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useDefectBoard.ts:37-42 lineName 누락, workResult.interface.ts:15 lineName 필드 확인"
+ },
+ {
+  "id": "fe-b-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "defectBoardHelpers.ts:29 mapSummaryRowToDefectData, defect.interface.ts:9-24 행 모델, defectBoardExport.ts:15,49 컬럼·엑셀 정의"
+ },
+ {
+  "id": "fe-b-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useProductionTrend.ts:41 카탈로그 빈 경우 조회 중단·68-75 activeLines 카탈로그 기준, trendChartHelpers.ts:72-73 카탈로그 외 라인 버림, workResultApi.ts:53 응답 형태"
+ },
+ {
+  "id": "fe-b-26",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "usePlanBoard.ts:15 조건 없이 조회·29 클라이언트 페이징이므로 훅에서 필터하면 됨; 서버 PlanSearchReq(ProductionDto.java:27-31)는 품번·품명을 받지 않아 productionPlanApi.ts 타입 추가는 무의미",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/plan/ProductionPlanBoardPage.tsx",
+   "mes_fe/src/app/pages/production/plan/usePlanBoard.ts"
+  ]
+ },
+ {
+  "id": "fe-b-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionPlanViewPage.tsx:52-58 값 적재·131-132 표 행, unitConvert.ts:10,28 UNITS·withUnit 라벨 키 확인 필요"
+ },
+ {
+  "id": "fe-b-28",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "ProductionPlanEntryPage.tsx:69-72가 규격값을 비우고, 고쳐도 productionPlanApi.ts:116-133 mapToServer가 폭·길이·평량을 보내지 않아 계획에 남지 않음; ItemSpecSelectDialog는 ForPlan 다이얼로그(36-47행)가 이미 매핑해 읽을 필요 없음",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/plan/ProductionPlanEntryPage.tsx",
+   "mes_fe/src/app/components/features/production/ProductionItemSelectDialogForPlan.tsx",
+   "mes_fe/src/app/api/productionPlanApi.ts"
+  ]
+ },
+ {
+  "id": "fe-b-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useWorkOrderBoard.ts:56-64 서버 페이징 조건, workOrderApi.ts:13-20 검색 타입에 상태 없음, workOrderBoardHelpers.ts:18-32 상태 코드·라벨"
+ },
+ {
+  "id": "fe-b-30",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "useWorkOrderEntryForm.ts:152-161 loadPlanRows에서 정렬·필터 후 no 부여하면 됨; ProductionPlanPicker.tsx:71-85는 받은 행을 그대로 렌더해 수정·확인 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/work-order/useWorkOrderEntryForm.ts",
+   "mes_fe/src/app/api/productionPlanApi.ts"
+  ]
+ },
+ {
+  "id": "fe-b-31",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DailyInspectionResultPage.tsx:93 checkDate만 비교, facilityDailyCheckApi.ts:19 checkTime 제공"
+ },
+ {
+  "id": "fe-b-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "facilityCheckItemApi.ts:33 checkCycle 응답, DailyInspectionPage.tsx:46-62 변환·346 렌더, eqipment.ts:20 DAILY_INSPECTION_COLUMNS, dailyinspection.interface 타입"
+ },
+ {
+  "id": "fe-b-33",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "PeriodicInspectionEditPage.tsx:55 fetchEmployeeList() 기본 조건 호출, StaffService.java:45-46·StaffRepository.java:42가 includeRetired 기본 false로 퇴사자 제외",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-b-34",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "PeriodicInspectionPage.tsx:108-114가 삭제(null) 시 saveFacilities를 호출하고 FacilityService.applyUpdate→Facility.java:139가 imgPaths를 null로 무조건 덮어써 사진이 지워짐",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-b-35",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentHistoryPage.tsx:50 fetchHistoryList() 조건 없음, facilityHistoryApi.ts:5-10 dateFrom·dateTo 지원"
+ },
+ {
+  "id": "fe-b-36",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "미래일 검사는 Register/Edit 페이지에서 todayYmd(dateToday.ts:26)와 비교하면 됨; dateGuard.ts:17-31 ensureDateOrder는 날짜 간 순서 메시지라 필요 없음",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/equipment/equipment-history/EquipmentHistoryRegisterPage.tsx",
+   "mes_fe/src/app/pages/equipment/equipment-history/EquipmentHistoryEditPage.tsx",
+   "mes_fe/src/app/utils/dateToday.ts"
+  ]
+ },
+ {
+  "id": "fe-b-37",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "EquipmentHistoryCardPage.tsx:11,37,346이 이미 formatCurrency를 import·사용해 합계 행도 같은 호출로 표시; numberFormat.ts는 열 필요 없음",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/equipment/equipment-history-card/EquipmentHistoryCardPage.tsx"
+  ]
+ },
+ {
+  "id": "fe-b-38",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useFacilityCommonInfo.ts:63-68 linesForType 미지정 시 전체 라인 반환, Register/Edit 페이지 52-53·186·217행 라인 선택 사용처"
+ },
+ {
+  "id": "fe-b-39",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentInfoDetailPage.tsx:48 유일한 삭제 호출, facilityHistoryApi.ts:6 facilitySq 조회 조건"
+ },
+ {
+  "id": "fe-b-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SparePartsPage.tsx:67-73 filteredData, excelDownload.ts:57 buildExcelFileName, eqipment.ts:187-199 SPARE_PARTS_COLUMNS 머리글"
+ },
+ {
+  "id": "fe-b-41",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "productionPlanApi.ts:89-112 mapToClient에 planStatus 누락·planBoardHelpers.ts:12-34 정규화, production.ts:35 공용 컬럼을 Board(28-37행)와 Picker(79-85행)가 키로 그대로 렌더하므로 BoardPage 수정 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/api/productionPlanApi.ts",
+   "mes_fe/src/types/production/plan.interface.ts",
+   "mes_fe/src/app/pages/production/plan/planBoardHelpers.ts",
+   "mes_fe/src/app/constants/production.ts"
+  ]
+ },
+ {
+  "id": "fe-b-42",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WorkOrderDetailTable.tsx:4,20 컬럼·입력, workOrderEntryHelpers.ts:114-124 buildDetailReqs, workOrderBoardHelpers.ts:81-96 toEditSubItems, workOrderApi.ts:49-59,88-95 상세 타입"
+ },
+ {
+  "id": "fe-b-43",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useDefectBoard.ts:57, useDowntimeStatusBoard.ts:34, useFacilityRunStatus.ts:32가 공통정보 라인구분 사용; facilityApi.ts:33 설비 목록, info.interface lineNm"
+ },
+ {
+  "id": "fe-b-44",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "workOrderApi.ts:82-83 workStartTime/EndTime, workOrderBoardHelpers.ts:99 toEntryInitialData, workOrderEntryHelpers.ts:73-97 normalizeInitialForm가 필드를 명시 선택, WorkOrderMasterForm 상세 표시"
+ },
+ {
+  "id": "fe-b-45",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useWorkOrderEntryForm.ts:237-250 계획 선택 시 manageWeight 미설정, productionPlanApi.ts:104 manageWeight 매핑, workOrderEntryHelpers.ts:195-197 스냅샷 우선 중량 결정, WorkOrderMasterForm.tsx:236-241 입력칸"
+ },
+ {
+  "id": "fe-b-46",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "ImageUploadBox.tsx:126-131 파일 선택 검사는 공용이라 설비·예비품 사용처에서만 제한을 넘겨야 하는데 설비사진을 올리는 EquipmentInfoEditPage.tsx:260·PeriodicInspectionEditPage.tsx:126이 빠짐; imageUploadApi는 선택 단계 검사에 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/components/common/ImageUploadBox.tsx",
+   "mes_fe/src/app/pages/equipment/equipment-info/EquipmentInfoRegisterPage.tsx",
+   "mes_fe/src/app/pages/equipment/equipment-info/EquipmentInfoEditPage.tsx",
+   "mes_fe/src/app/pages/equipment/spare-parts/SparePartsRegisterPage.tsx",
+   "mes_fe/src/app/pages/equipment/spare-parts/SparePartsEditPage.tsx",
+   "mes_fe/src/app/pages/equipment/periodic-inspection/PeriodicInspectionEditPage.tsx"
+  ]
+ },
+ {
+  "id": "fe-b-47",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "history.interface.ts:9 lineNm 존재, periodic.interface.ts:46-50 행에 라인 없음→facilitySq로 facilityApi 설비 목록 연결, 두 페이지 filteredData에 조건 추가"
+ },
+ {
+  "id": "fe-b-48",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "info.interface.ts:31 disposeDate, EquipmentHistoryRegisterPage.tsx:87·EquipmentHistoryCardPage.tsx:122·DailyInspectionResultPage.tsx:76이 fetchFacilityList 사용"
+ },
+ {
+  "id": "fe-b-49",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "Detail(14-17)·Edit(19-22)·Register(21-24)의 자체 formatCurrency는 이미 쉼표만 표시; 원화 기호는 EquipmentInfoPage.tsx:31이 쓰는 numberFormat.ts:43-46 formatCurrency에서만 붙음",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/equipment/equipment-info/EquipmentInfoPage.tsx",
+   "mes_fe/src/app/utils/numberFormat.ts"
+  ]
+ },
+ {
+  "id": "fe-b-50",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PeriodicInspectionPage.tsx:101-115 수정 시 설비 사진 저장, Edit·Detail 페이지 imgPaths 사용, facilityRegularCheckApi 저장 요청과 periodic.interface.ts:8 사진 필드"
+ },
+ {
+  "id": "fe-c-01",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "useSessionTimeout.ts:3 상수만 바꾸면 App.tsx:233 자동 로그아웃 안내 \"30분간 활동이 없어…\"가 틀린 값으로 남아 App도 고쳐야 함",
+  "fixed_paths": [
+   "mes_fe/src/app/hooks/useSessionTimeout.ts",
+   "mes_fe/src/app/App.tsx"
+  ]
+ },
+ {
+  "id": "fe-c-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LoginPage.tsx:189-190 하단 안내 두 줄이 직접 렌더링됨"
+ },
+ {
+  "id": "fe-c-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "calibrationCardPrint.ts:49 @page { size: portrait } 지정"
+ },
+ {
+  "id": "fe-c-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "calibrationCardPrint.ts:30 buildHistoryRows가 historyList를 정렬 없이 쓰고 같은 파일 113행 sortHistoryDescending은 화면(CalibrationCardView.tsx:118)만 사용"
+ },
+ {
+  "id": "fe-c-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "measuring.ts:40-44 HISTORY_TYPE_OPTIONS를 등록 폼이 그대로 렌더링"
+ },
+ {
+  "id": "fe-c-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Sidebar.tsx:213 userId 표시, UserContext의 staffNo는 LoginPage.tsx:76에서 채워짐"
+ },
+ {
+  "id": "fe-c-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseTrendTable.tsx:72 sizeOptions=[6,12,24,36], usePurchaseTrend는 임의 크기 처리"
+ },
+ {
+  "id": "fe-c-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "excelDownload.ts:57-67 buildExcelFileName이 메뉴명을 마지막 구간으로 조립하며 모든 다운로드가 이 빌더 사용"
+ },
+ {
+  "id": "fe-c-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MainLayout.tsx:80-96 헤더의 breadcrumb 영역"
+ },
+ {
+  "id": "fe-c-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "receivablesCalc.ts:21 Math.ceil(runningSales / 1.1)"
+ },
+ {
+  "id": "fe-c-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "salesStatusApi.ts:26 fetchSalesRecordsFlat + useSalesLedgerList.ts composeBaseParams + excelDownload 빌더 + sales.interface 행 필드로 구현, 페이지에 버튼 추가"
+ },
+ {
+  "id": "fe-c-12",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "서버 CollectionService.getList(49행)가 날짜만 써서 거래처 조건을 무시하므로 collectionApi.ts 검색 타입 변경은 효과 없음, useReceivablesList에서 거래처명으로 걸러야 함",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/management/collection/ReceivablesListPage.tsx",
+   "mes_fe/src/app/pages/management/collection/useReceivablesList.ts",
+   "mes_fe/src/app/hooks/useSessionState.ts",
+   "mes_fe/src/app/components/common/InputWithLabel.tsx"
+  ]
+ },
+ {
+  "id": "fe-c-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useCalibrationLogWorkspace.ts:57-61 조회 파라미터에 기간 없음, instrumentApi.ts:53 HistorySearchParams.dateFrom/dateTo를 서버가 occurDate로 필터, dateToday.daysAgoYmd 사용"
+ },
+ {
+  "id": "fe-c-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "calibrationForm.helpers.ts 폼 상태·assembleDraftRow·toSaveDataList에 workerNm 없음, history.interface HistoryFormRecord에 미포함, ViewPage·measuring.ts 목록 컬럼에 담당자 없음, 등록 훅 handleFormFieldChange 경로 확인"
+ },
+ {
+  "id": "fe-c-15",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "서버 InstrumentHistoryService.saveHistories(172-181행)가 \"교정\" 이력만 모아 syncCalibToMaster로 최근 교정일·차기 교정일을 이미 갱신함",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-c-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "activityLogApi.ts:9 menuCode 검색 필드와 서버 SearchReq.menuCode 존재, useActivityLogFeed 필터·엑셀 요청에 미전달, 페이지 필터에 선택칸 없음"
+ },
+ {
+  "id": "fe-c-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useSessionTimeout.ts:3 고정 상수, App.tsx:237 호출부, SystemConfigContext 기본값·SystemConfigPage CATALOG에 키 추가, systemConfigApi.ts:13 화이트리스트 무시 동작 확인"
+ },
+ {
+  "id": "fe-c-18",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "확인은 Sidebar.tsx:217 onLogout 또는 App.tsx:297 handleLogout 앞에 넣으면 되고 activityLogApi.logout 호출 순서는 바뀌지 않아 읽을 필요 없음",
+  "fixed_paths": [
+   "mes_fe/src/app/components/layout/Sidebar.tsx",
+   "mes_fe/src/app/components/layout/MainLayout.tsx",
+   "mes_fe/src/app/App.tsx",
+   "mes_fe/src/app/utils/confirm.tsx"
+  ]
+ },
+ {
+  "id": "fe-c-19",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "SalesTrendChart.tsx:32,55·PurchaseTrendChart.tsx:49,71에도 \"₩\" 하드코딩이 있어 빠짐, 반면 numberFormat.formatCurrency는 관리 화면에서 쓰이지 않아 바꾸면 계측기 등 요청 밖 화면만 바뀜",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/management/salesLedgerHelpers.ts",
+   "mes_fe/src/app/pages/management/purchaseLedgerHelpers.ts",
+   "mes_fe/src/app/pages/management/collection/receivablesFormat.ts",
+   "mes_fe/src/app/pages/management/SalesTrendTable.tsx",
+   "mes_fe/src/app/pages/management/PurchaseTrendTable.tsx",
+   "mes_fe/src/app/pages/management/SalesTrendChart.tsx",
+   "mes_fe/src/app/pages/management/PurchaseTrendChart.tsx"
+  ]
+ },
+ {
+  "id": "fe-c-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesDetailDialog.tsx:7-11 onClose만 있음, SalesLedgerListPage 인쇄 단계가 ledger.pickedGroup/pickedItems(useSalesLedgerList)에 묶여 있고 팝업 데이터는 useSalesDetailPopup이 보유, composeTradeStatementDraft 재사용"
+ },
+ {
+  "id": "fe-c-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentCalibrationLogPage.tsx PageHeader에 helpKey 없음, HelpButton은 pageKey 없으면 문맥 키 사용, help-content.part2.ts:203 instrument-history-management 항목 존재"
+ },
+ {
+  "id": "fe-c-22",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "거래처에는 결제조건이 없음: Customer 엔티티(31-95행)·스키마 거래처 테이블·ClientRes 모두 결제조건 필드가 없어 \"거래처에 등록된 결제조건\"이 존재하지 않음",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-c-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ReceivablesFormPage.tsx:37 useDraggableModal의 reset을 꺼내지 않고 151행 openShipPicker만 호출, useDraggableModal.ts reset 제공"
+ },
+ {
+  "id": "fe-c-24",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "main.tsx에 StrictMode가 없고 React 18.3에서 usePurchaseLedger.ts toggleOrder의 setOrderField 갱신 함수는 한 번만 실행돼 같은 칸 재클릭 시 방향이 정상 토글됨",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-c-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useInstrumentEntryForm.ts:94 handleAddRow에 필수 검사 없음, InstrumentRegistryUpdatePage.tsx:101-102 경고 규칙"
+ },
+ {
+  "id": "fe-c-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useInstrumentCardSearch.ts loadCard가 result.find(instrumentNo === no) 완전일치만 취하고 실패 안내 없음, 카드 API keyword 동작 확인"
+ },
+ {
+  "id": "fe-c-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "usePurchaseLedger.ts setPageIndex·toggleOrder가 activeGroup을 비우지 않음, PurchaseLedgerListPage.tsx:78-82 activeGroup으로 발행"
+ },
+ {
+  "id": "fe-c-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "calibrationCardPrint.ts:116-117·useCalibrationLogWorkspace.ts:63-66 모두 regDt 우선 비교, CalibrationCardView.tsx:118이 같은 함수 사용"
+ },
+ {
+  "id": "fe-c-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "App.tsx:496 instrument-management 렌더에 모듈 확인 없음, SystemConfigContext.isModuleEnabled, Sidebar.tsx:16-19 그룹-플래그 대응"
+ },
+ {
+  "id": "fe-c-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useSalesLedgerList.ts 옵션 재조회 effect가 draftCustomer/activeFilter.customerCode를 정리하지 않음, SalesSearchBar가 값 그대로 표시"
+ },
+ {
+  "id": "fe-c-31",
+  "verdict": "틀림",
+  "kind": "unclear",
+  "reason": "거래처구분은 단일값(options.ts:4-8 고객사/공급사/기타)이고 서버도 partnerKind 완전일치라 \"겸업 거래처\"가 어떤 값으로 저장되는지 코드로 정할 수 없음",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-c-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentCalibrationCardPage.tsx 제목 h1에 도움말 버튼 없음, help-content.part2.ts:214 항목에 표 단계 없음, CalibrationCardView.tsx:128 data-help=\"instrument-history-card-table\" 앵커"
+ },
+ {
+  "id": "fe-c-33",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "management.ts:4-12 COLLECTION_LIST_COLUMNS에 잔액 없음, collection.interface balance 필드, receivablesColumns 원화 렌더 분기 추가"
+ },
+ {
+  "id": "fe-c-34",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useInstrumentCardSearch.ts 후보 풀과 find가 instrumentNo만 사용, InstrumentNoSearchBar 라벨 \"계측기번호\", 카드 응답·계측기 타입의 manageNo 확인"
+ },
+ {
+  "id": "fe-c-35",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LoginPage.tsx 아이디 상태 초기값과 체크 영역 추가, usePersistedState로 로컬 저장"
+ },
+ {
+  "id": "fe-c-36",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useItemSearch.ts:5,79-82 검색 필드가 itemCode/itemName뿐, 두 모달 SelectItem에 규격 없음, item.interface.ts:12 spec"
+ },
+ {
+  "id": "fe-c-37",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useSalesLedgerList.ts:26-31 draft와 EMPTY_FILTER 날짜가 빈 값, dateToday 유틸로 월초·오늘 계산"
+ },
+ {
+  "id": "fe-c-38",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useInstrumentRegistry.ts:143·useCalibrationLogWorkspace.ts:148 window confirm 사용, confirm.tsx showConfirm"
+ },
+ {
+  "id": "fe-c-39",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentCalibrationLogViewPage.tsx:112,132 withThousandSeparators(helpers) 사용, numberFormat.formatCurrency로 대체"
+ },
+ {
+  "id": "fe-c-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "activityLogExcel.ts:36 buildExcelFileName에 조건 없음, useActivityLogFeed.ts:113 호출에 기간 미전달"
+ },
+ {
+  "id": "fe-c-41",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useActivityLogFeed.ts:8 AUTO_REFRESH_MS=5000, UserActivityAuditPage.tsx:72 \"(5초)\" 문구"
+ },
+ {
+  "id": "fe-c-42",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SystemConfigPage.tsx:145,147 alert 사용, utils/toast.ts 공통 알림"
+ },
+ {
+  "id": "fe-c-43",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MainLayout은 sessionTimer 문자열만 받고 App.tsx:237이 displayTime만 전달, useSessionTimeout이 remainingMs 반환"
+ },
+ {
+  "id": "fe-c-44",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useReceivablesList.ts:12-13 useSessionState 기본값 \"\", useSessionState 저장값 우선 동작 확인, dateToday로 월초 계산"
+ },
+ {
+  "id": "fe-c-45",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useReceivableForm.ts submit validate가 거래처만 검사, receivablesCalc가 행별 salesAccum/collectionAccum 계산, useCrudForm.ts:43-45 검증 실패 경고 흐름"
+ },
+ {
+  "id": "fe-c-46",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "ReceivablesFormPage.tsx:60,65 목록 버튼이 onBack을 직접 호출하므로 여기서 showConfirm만 걸면 되고 요청은 변경 여부 판단을 요구하지 않아 useReceivableForm은 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/management/collection/ReceivablesFormPage.tsx",
+   "mes_fe/src/app/utils/confirm.tsx"
+  ]
+ },
+ {
+  "id": "fe-c-47",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "salesLedgerHelpers.ts:32·purchaseLedgerHelpers.ts:44의 ceilMoney(supply*0.1)를 절사로 바꾸면 되며 numberFormat.ts:7 주석대로 거래명세서 세액 정책은 이 파일 범위 밖이라 수정·참조 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/management/salesLedgerHelpers.ts",
+   "mes_fe/src/app/pages/management/purchaseLedgerHelpers.ts"
+  ]
+ },
+ {
+  "id": "fe-c-48",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "등록·수정 화면이 공용으로 쓰는 CalibrationDetailForm.tsx:47이 이미 validateUploadFile(picked, ALLOWED_EXTENSIONS.DOCUMENT)로 확장자를 검사한 뒤에만 업로드 콜백을 호출함",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-c-49",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "SystemConfigPage.tsx:137 handleSave에서 module.erp=EXTERNAL이고 erp.external.url이 비면 막으면 되며 Sidebar.tsx:165-170 메뉴 경고는 결과에 영향 없음",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/admin/system-config/SystemConfigPage.tsx"
+  ]
+ },
+ {
+  "id": "fe-c-50",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommonCodeCombobox.tsx:58,105-110 신규 등록 분기에 권한 조건 없음, UserContext.tsx:33 isAdmin 제공"
+ },
+ {
+  "id": "be-a-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityRepository.java:35-37 키워드 조건이 manage_no·facility_name만 LIKE 비교하므로 같은 조건에 모델명 부분일치를 추가하면 됨"
+ },
+ {
+  "id": "be-a-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityCheckItemService.java:96 minOverMax가 min > max라 같은 값을 통과시킴. 비교식 수정으로 해결"
+ },
+ {
+  "id": "be-a-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentHistoryService.java:40 CYCLE_TOKEN이 일|주|달|년만 받아 \"6개월\"이 해석되지 않고 255행에서 기존 차기교정일이 유지됨"
+ },
+ {
+  "id": "be-a-04",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "MeasuringInstrumentService.java:135-140이 음수 잔여일을 만듦. 0으로 고정하면 부호로 지연을 알 수 없으므로 MeasuringInstrumentDto.java:113 Res에 지연 여부 필드 추가가 필요함",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/instrument/service/MeasuringInstrumentService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/instrument/dto/MeasuringInstrumentDto.java"
+  ]
+ },
+ {
+  "id": "be-a-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "QualityService.java:87 getNcrList의 기간 미지정 기본값이 minusYears(1)이라 여기서 3개월로 바꾸면 됨"
+ },
+ {
+  "id": "be-a-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WorkOrder.java:207-212 resetToPending이 productionLotNo를 null로 비움. WorkOrderService.java:373은 LOT가 있으면 재채번하지 않음"
+ },
+ {
+  "id": "be-a-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DowntimeService.java:129-132 작업지시 단건 조회에서는 appendSyntheticRows를 건너뛰므로 같은 서비스에서 해당 작업지시용 0분 행을 만들면 됨"
+ },
+ {
+  "id": "be-a-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ErrorCode.java:38 FAC-001 문구가 서버 측 안내 문구임. 화면(manifest 밖)에도 같은 문구가 있으나 manifest 안에서는 이 파일이 수정 대상"
+ },
+ {
+  "id": "be-a-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityRegularCheckService.java:95-113 guardCheckDates가 설비 등록일만 비교하므로 신규·수정이 함께 쓰는 이 검증에 계획일·실시일 비교를 추가하면 됨"
+ },
+ {
+  "id": "be-a-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentOrderDetailRepository.java:43-44가 판정과 무관하게 검사 이력이 있으면 제외함. 같은 파일 79행에 judgeCode NG 비교 예시가 있음"
+ },
+ {
+  "id": "be-a-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentInspectRepository.java:42 문자열 MAX(lotNo)와 QualityService.java:661-668 %02d 접미사 해석이 함께 100번 이후 채번을 결정함"
+ },
+ {
+  "id": "be-a-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityHistoryDto.java:56-66 CardRes에 구분·라인이 없고 FacilityHistoryService.java:127-136 buildCard에서 채워야 함. 설치 라인이 lineNm인지 installPlace인지 Facility.java:61-66에서 확인해야 함"
+ },
+ {
+  "id": "be-a-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityRegularCheckService.java:151-156은 설비 마스터에서 관리번호·이름만 매핑함. 라인·공정 필드는 Facility.java:64-65에서 확인하고 Dto Res에 추가해야 함"
+ },
+ {
+  "id": "be-a-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityCheckItemRepository.java:20-26 쿼리가 항목 useYn만 봄. Facility.java:81·94 useYn/markAsUnused를 확인해 서비스 조회 경로(FacilityCheckItemService.java:40)나 쿼리에서 걸러야 함"
+ },
+ {
+  "id": "be-a-15",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "FacilityRegularCheckService.java:108-112가 이미 COMMON_INVALID_PARAMETER와 상세 메시지로 날짜 규칙을 거부함. 같은 방식으로 Facility.isDisposed(89행)를 검사하면 되므로 ErrorCode.java는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/facility/service/FacilityRegularCheckService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/facility/entity/Facility.java"
+  ]
+ },
+ {
+  "id": "be-a-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilitySparePartRepository.java:27-42 검색 쿼리와 Dto SearchReq(73-79행)에 재고 조건이 없음. FacilitySparePart.java:107-111 isBelowSafetyStock이 기준을 정의함"
+ },
+ {
+  "id": "be-a-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityDto.java Res(25행~)에 managerTel·purchaseManager·asManager가 없고 SaveReq(86-93행)에만 있음. FacilityService 응답 매핑에 추가해야 함"
+ },
+ {
+  "id": "be-a-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentHistoryService.java:227-232 deleteHistories가 이력만 지우고 마스터를 재계산하지 않음. 남은 교정 이력 조회(Repository)와 MeasuringInstrument.java:124 recordCalibration이 필요함"
+ },
+ {
+  "id": "be-a-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MeasuringInstrumentRepository.java:41-52 검색 쿼리와 Dto SearchReq에 차기교정일 조건이 없어 세 파일에 조건을 연결해야 함"
+ },
+ {
+  "id": "be-a-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentHistoryDto.java:72-84 SearchReq에 historyType이 없고 InstrumentHistoryService.java:53 → InstrumentHistoryRepository.findBySearchCondition에 조건을 추가하는 것이 자연스러운 경로"
+ },
+ {
+  "id": "be-a-21",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "InstrumentHistoryService.java:125·244가 이미 상속 메서드 instrumentRepository.findById를 사용함. MeasuringInstrumentRepository.java에는 수정·확인할 메서드가 없음",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/instrument/service/InstrumentHistoryService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/instrument/entity/MeasuringInstrument.java"
+  ]
+ },
+ {
+  "id": "be-a-22",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "InspectStandardRepository.java:35-46 쿼리에 Item 조인 조건을 넣거나 InspectStandardService.java:50-61의 기존 itemsBySq로 거르면 됨. ItemRepository.java는 수정·확인 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/inspect/service/InspectStandardService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/inspect/repository/InspectStandardRepository.java"
+  ]
+ },
+ {
+  "id": "be-a-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InspectStandardService.java:88-121 save에 중복 검사가 없고 InspectStandardRepository.java:27 findByInspectTypeAndStdNo가 있음. 서비스에 중복 오류 코드 사용 예가 없어 ErrorCode.java:29 COMMON_INFO_DUPLICATE 등을 골라야 함"
+ },
+ {
+  "id": "be-a-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProcessInspectResultController.java:32 getProgressList가 요청 본문을 받지 않고 서비스 46행이 전체 작업지시를 조회함. ProductionWorkOrderRepository.java:35-49 기간·라인 쿼리를 사용해야 함"
+ },
+ {
+  "id": "be-a-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProcessInspectProgressDto.java:27-36 HeaderRes의 progressStatus는 검사 진척이며 작업 상태 필드가 없음. WorkOrder.java:39-41·113 workStatus를 매핑해야 함"
+ },
+ {
+  "id": "be-a-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "QualityService.java:196·230-233 조치 입력 시 담당자 검증 없이 DONE 처리됨. Ncr.java:88-93 updateAction이 담당자 덮어쓰기와 DONE 전환을 결정함"
+ },
+ {
+  "id": "be-a-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "QualityDto NcrSearchReq·QualityService.java:86-88·NcrRepository.java:37-47에 조치상태 조건이 없음. NcrActionStatus.java가 미조치를 WAIT로 정의함"
+ },
+ {
+  "id": "be-a-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DowntimeDto.java:21-24 SearchReq에 lineSq·workDate가 있으나 DowntimeService.java:112-114는 workOrderSq만 쓰고 DowntimeRepository.java에는 해당 조회가 없음"
+ },
+ {
+  "id": "be-a-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Downtime.java:104는 null 비고를 건너뛰지만 111-113 endDowntime이 remark를 그대로 덮고 DowntimeService.java:88-90이 req.getRemark()를 넘김"
+ },
+ {
+  "id": "be-a-30",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "WorkOrderService.java:400-406 delete만 고치면 됨. 같은 파일 266-267에 \"PENDING\" 비교와 COMMON_BAD_REQUEST 상세 메시지 예가 있어 WorkOrder.java·ErrorCode.java는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkOrderService.java"
+  ]
+ },
+ {
+  "id": "be-a-31",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "WorkOrderService.java:348 충돌 회피만 %02d이고 339행 일반 채번은 %03d임. 서비스 한 줄 수정이며 existsByLotNo(343행)는 그대로 쓰므로 ProductionWorkOrderDetailRepository.java는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkOrderService.java"
+  ]
+ },
+ {
+  "id": "be-a-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionDto.java:27-31 PlanSearchReq와 ProductionPlanRepository.java:57-67 쿼리에 품목·상태 조건이 없음. ProductionService.java:279-281에서 연결해야 함"
+ },
+ {
+  "id": "be-a-33",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "ProductionService.java:243 minusMonths(3)과 259행 /3.0만 바꾸면 됨. sumShippedQtyGroupByItem(268행)은 from/to를 받는 범용 합계라 ShipmentResultRepository.java는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/ProductionService.java"
+  ]
+ },
+ {
+  "id": "be-a-34",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "WorkResultService.java:157·246이 이미 workOrderRepo.findById를 사용하고 WorkOrder.java:237 isCompleted로 판정하면 됨. ProductionWorkOrderRepository.java는 수정·확인 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkResultService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/entity/WorkOrder.java"
+  ]
+ },
+ {
+  "id": "be-a-35",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "WorkResultService.java:155-159가 수동 입력이 없을 때 목표수량을 롤 길이 합보다 우선함. 서비스만 고치면 되고 WorkResultDto.java는 수정·확인 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkResultService.java"
+  ]
+ },
+ {
+  "id": "be-a-36",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WorkResultController.java:74-80 기간별 불량현황은 WorkResultService.java:519-523 → ProductionWorkResultRepository.java:111-129 경로이며 SearchReq(WorkResultDto.java:29-48)에 불량유형 조건이 없음"
+ },
+ {
+  "id": "be-a-37",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionWorkResultRepository.java:498-516 sumProdLengthGroupByLineAndMonth가 판정 조건 없이 합산함. WorkResultService.java:503-504가 호출 경로"
+ },
+ {
+  "id": "be-a-38",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "ProductionMaterialInputService.java:278·327 remaining을 MaterialInputRecord(330-343행)에 저장하면 됨. 응답 노출은 요청 범위가 아니라 production/dto/MaterialInputDto.java는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/ProductionMaterialInputService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/entity/MaterialInputRecord.java"
+  ]
+ },
+ {
+  "id": "be-a-39",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardQualityService.java:56-57이 findInPeriod 결과 전체를 고장으로 셈. FacilityHistoryRepository.java:43-55 기간 쿼리나 서비스 루프에서 정기점검 이력을 제외해야 함"
+ },
+ {
+  "id": "be-a-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityDailyCheckService.java:71-73 기존행 갱신에 writerId가 빠지고 FacilityDailyCheck.java:78-85 updateResult에 checkerId 인자가 없음"
+ },
+ {
+  "id": "be-a-41",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "FacilityDailyCheckService.java:61-74에서 NG면 FacilityHistory를 만들어 저장하면 됨. 항목명은 이미 쓰는 checkItemRepo(94행)로, NG 판정은 이미 쓰는 InspectionResult(80-85행)로 처리되어 Dto·CheckItemRepository·InspectionResult는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/facility/service/FacilityDailyCheckService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/facility/repository/FacilityHistoryRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/facility/entity/FacilityHistory.java"
+  ]
+ },
+ {
+  "id": "be-a-42",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "DashboardQualityService.java:52-160에 비용 집계가 없음. 비용을 내려도 mes_dashboard FacilityReliabilityBoard.tsx·dashboardClient.ts:135 타입이 그리지 않음. findInPeriod는 그대로 쓰므로 FacilityHistoryRepository·DashboardSupport는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardQualityService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/dto/DashboardDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/facility/entity/FacilityHistory.java",
+   "mes_dashboard/src/views/FacilityReliabilityBoard.tsx",
+   "mes_dashboard/src/api/dashboardClient.ts"
+  ]
+ },
+ {
+  "id": "be-a-43",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "ProcessInspectResultService.java:266-274 종품 저장에서 NCR을 만들면 됨. Ncr.java:59-62가 WAIT를 기본값으로 두고 서비스 126행이 이미 workOrderRepository.findById를 써서 NcrActionStatus·ProductionWorkOrderRepository는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/inspect/service/ProcessInspectResultService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/inspect/dto/ProcessInspectResultDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/entity/Ncr.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/repository/NcrRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/entity/WorkOrder.java"
+  ]
+ },
+ {
+  "id": "be-a-44",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "WorkResultService.java:105-118이 이미 \"NG\" 문자열로 롤 판정을 처리함. Ncr.java:59-62가 WAIT 기본값을 두므로 NcrActionStatus·InspectionResult는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkResultService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/dto/WorkResultDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/entity/Ncr.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/repository/NcrRepository.java"
+  ]
+ },
+ {
+  "id": "be-a-45",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityService.java:68-76 deleteFacilities가 설비 useYn만 내림. 두 하위 엔티티(useYn 68·85행)와 저장소에 설비 기준 일괄 중지가 필요함"
+ },
+ {
+  "id": "be-a-46",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "QualityService.java:525-529에서 x1과 상·하한(630-639행 판정식)으로 판정을 확정해 저장과 syncNcrForInspect(579-614행)에 넘기면 됨. ShipmentInspect·InspectionResult·Ncr은 수정·확인 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/service/QualityService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/dto/QualityDto.java"
+  ]
+ },
+ {
+  "id": "be-a-47",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DowntimeService.java:69-71·88-90 종료 경로에 이력 생성이 없음. faultEquipment(Downtime.java:56-57)로 FacilityRepository.java:55 findByManageNo 조회 후 FacilityHistory 저장이 필요함"
+ },
+ {
+  "id": "be-a-48",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "WorkOrderService.java:367-370 PENDING 분기에 세 저장소의 작업지시 기준 조회로 검사를 넣으면 됨. 같은 파일 266-267에 COMMON_BAD_REQUEST 상세 메시지 예가 있어 ErrorCode.java는 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkOrderService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/inspect/repository/ProcessInspectResultRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/repository/DowntimeRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/repository/ProductionWorkResultRepository.java"
+  ]
+ },
+ {
+  "id": "be-a-49",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InspectStandardService.java:99-102가 항목을 모두 clear하고 orphanRemoval로 지움. InspectStandard·InspectItem·Dto의 itemDtlSq와 ProcessInspectResultRepository 결과 확인이 필요함"
+ },
+ {
+  "id": "be-a-50",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "FacilityHistoryService.java:127-145 buildCard에 점검 조회가 없음. 정기·일상점검 저장소와 엔티티로 최근 결과를 조회해 FacilityHistoryDto CardRes에 담아야 함"
+ },
+ {
+  "id": "be-b-01",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "CustomerRepository.java:25 검색 JPQL에 담당자·전화 필드명(chargerName·phoneNo)을 쓰려면 Customer.java:59,63 필드를 열어 확인해야 함",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/customer/repository/CustomerRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/customer/entity/Customer.java"
+  ]
+ },
+ {
+  "id": "be-b-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesOrderService.java:81,83 채번 파싱(끝 3자리)·%03d 포맷만 바꾸면 됨. 배포 월 3/4자리 혼재 시 SalesOrderRepository:58 문자열 MAX 문제는 과도기 한정"
+ },
+ {
+  "id": "be-b-03",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "UnitPriceHistoryPage.tsx:73-75,93 단가 이력 화면이 이미 changeDate 내림차순(byNewest)으로 정렬해 표시함; 저장소 정렬(UnitPriceRepository:44)은 화면 순서에 영향 없음",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-b-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentResultService.java:59 WIDTH_TOLERANCE=1.0, :209 검증에서 사용 — 상수 변경으로 충분(태블릿 화면은 manifest 밖)"
+ },
+ {
+  "id": "be-b-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseStatusService.java:226-227 isAccepted와 :247 네이티브 SQL 조건이 PASS만 집계 — 같은 파일에서 무검사(inspectStatus null) 포함으로 수정"
+ },
+ {
+  "id": "be-b-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInboundService.java:259 updateInbound가 WAIT만 허용; 무검사는 :247 inspectStatus null — 같은 파일 조건 수정"
+ },
+ {
+  "id": "be-b-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInboundService.java:133-145 엑셀 컬럼 목록에 getOptimalStock·getCurrentQty가 이미 있어 부족수량 컬럼 추가 가능"
+ },
+ {
+  "id": "be-b-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CustomerService.java:32 useYn 미지정 시 TRUE로 바꾸는 기본값을 전체(null)로 변경"
+ },
+ {
+  "id": "be-b-09",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "TradeStatementService.java:192-202 composeProductName이 품목 spec 사용; 출하 폭·길이는 ShipmentOrderDetail.java:60-61 필드로 서비스에서 미참조라 엔티티 확인 필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/shipment/service/TradeStatementService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentOrderDetail.java"
+  ]
+ },
+ {
+  "id": "be-b-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderService.java:159 공급가 setScale(0, CEILING)을 HALF_UP으로 변경"
+ },
+ {
+  "id": "be-b-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CollectionService.java:182-185 수주단가 없으면 0원; SalesStatusService.java:306,371,384 대체단가 규칙을 UnitPriceRepository·UnitPrice·PriceType으로 맞춰야 함"
+ },
+ {
+  "id": "be-b-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Customer에 업태·종목 없음(Customer.java 필드), TradeStatementService.java:142-150 fillBuyer와 TradeStatementDto InitRes(:133-138)에 buyerBizType·buyerBizItem 없음 — 5개 파일 모두 수정"
+ },
+ {
+  "id": "be-b-13",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "SalesOrderService.java:164 상세 단가 검증에 UnitPriceRepository:25 결과의 price·width·length를 비교해야 하나 서비스가 UnitPrice를 쓰지 않아 UnitPrice.java:39-60 확인 필요; ErrorCode는 코드 선택용으로 유효",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/service/SalesOrderService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/dto/SalesOrderDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/unitprice/repository/UnitPriceRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java",
+   "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/UnitPrice.java"
+  ]
+ },
+ {
+  "id": "be-b-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardLogisticsService.java:101-135 월별 자재 집계에 불합격 계열 없음; MaterialInboundRepository 쿼리·DashboardDto·dashboardClient·MaterialFlowBoard까지 연결 필요"
+ },
+ {
+  "id": "be-b-15",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "DashboardLogisticsService.java:186 품목별 재고(m)에 판매단가를 곱하려면 UnitPriceRepository가 돌려주는 UnitPrice의 price·priceUnit·폭(UnitPrice.java:39-53)과 PriceType.SALE을 확인해야 함 — 대시보드는 단가 도메인을 미참조",
+  "fixed_paths": [
+   "mes_dashboard/src/views/StockTurnoverBoard.tsx",
+   "mes_dashboard/src/api/dashboardClient.ts",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardLogisticsService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/dto/DashboardDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/unitprice/repository/UnitPriceRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/stock/repository/ProductStockRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/UnitPrice.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java"
+  ]
+ },
+ {
+  "id": "be-b-16",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "DashboardLogisticsService.java:58-81 현황판은 계획·실적 두 계열(달성률)인데 계획 금액은 ShipmentPlanRepository:41 경로와 수주상세 단가(SalesOrderDetail)가 필요 — 실적 저장소만으로는 금액 기준 계획이 안 나옴",
+  "fixed_paths": [
+   "mes_dashboard/src/views/ShipmentBoard.tsx",
+   "mes_dashboard/src/api/dashboardClient.ts",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardLogisticsService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/dto/DashboardDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentResultRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentPlanRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/entity/SalesOrderDetail.java"
+  ]
+ },
+ {
+  "id": "be-b-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentResultService.java:304-319 SHIPMENT_RESULT refSq로 LOT별 실차감 이력 기록 → ProductStockHistoryRepository 조회 추가, ProductStockRepository 잠금·ProductStock.updateStock 복원, ShipmentOrderDetail.updateShipStatus(WAIT)"
+ },
+ {
+  "id": "be-b-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentPlan.java:64·ShipmentOrderDetail.java:56 거래처명 스냅샷; ShipmentPlanRepository에 거래처별 조회 없음(:41-69) — 6개 파일 필요"
+ },
+ {
+  "id": "be-b-19",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "Collection.java:38-64에 partnerCode·partnerName·outstanding이 있어 CollectionService.java:249-273처럼 거래처명 표시 가능 — 이력 없는 거래처 표시는 요청 밖이라 CustomerRepository 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/collection/controller/CollectionController.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/collection/service/CollectionService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/collection/repository/CollectionRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/collection/dto/CollectionDto.java"
+  ]
+ },
+ {
+  "id": "be-b-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInboundService.java:217 createInbound에 orderDtlRepo(:59)로 발주상세 조회 후 PurchaseOrderDetail.java:44 itemSq 비교; ErrorCode는 오류코드 선택용 must-read"
+ },
+ {
+  "id": "be-b-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CollectionService.java:108-125 후보가 전체 실적을 반환; CollectionDetail.java:31 shipmentResultSeq로 CollectionDetailRepository 조회 추가해 제외"
+ },
+ {
+  "id": "be-b-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentService.java:307-309 deletePlan 검사 없음; ShipmentOrderDetailRepository.java:18 findByPlanSq 사용. 서비스는 IllegalStateException 관례(:224)라 ErrorCode 불요"
+ },
+ {
+  "id": "be-b-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CustomerService.java:85-86 코드 중복만 검사(COMMON_INFO_DUPLICATE 재사용 가능); CustomerRepository에 사업자번호 exists 추가"
+ },
+ {
+  "id": "be-b-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UnitPriceService.java:75-94 getActiveList가 시작일만 거름; UnitPriceDto Res의 endDate로 종료 행 제외"
+ },
+ {
+  "id": "be-b-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UnitPriceService.java:153-156 신규 저장 시 이전 단가 미조정; UnitPriceRepository.java:31 묶음 조회, UnitPrice.java:89 updateInfo 외 종료일 변경 메서드 필요"
+ },
+ {
+  "id": "be-b-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesOrder.deliveryReqDate 존재(SalesOrder.java:61); SalesOrderDto 검색요청·SalesOrderService·SalesOrderRepository(:22-50) 목록·카운트 쿼리에 범위 조건 추가"
+ },
+ {
+  "id": "be-b-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesStatusService.java:114-140 getSalesTrend가 monthKey로만 합산; SalesStatusDto SearchReq·TrendRes(yearMonth)에 단위·기간 표기 필요"
+ },
+ {
+  "id": "be-b-28",
+  "verdict": "틀림",
+  "kind": "unclear",
+  "reason": "\"자재 재고 목록\"이 mes_fe 자재재고현황(preReceivingApi.ts:129 → /material/inbound/inventory-list-paged, MaterialInboundService.java:402-419 창고 구성)인지 MaterialStock 목록(/material/stock/list, mes_op api.ts:225 LOT 선택)인지 요청만으로 정해지지 않음",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-b-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JS 표본 판정: customerSq로 고르려면 저장소·서비스 수정이 필요하고 DTO는 읽어야 한다."
+ },
+ {
+  "id": "be-b-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "TradeStatementService.java:179 intValue 절삭, TradeStatementDto.java:72,122,148 Integer, TradeStatementItem.java:55 Integer — 3개 파일 모두 수정"
+ },
+ {
+  "id": "be-b-31",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CollectionController.java:39-41 후보 API에 기간 없음, CollectionService.java:109-110 고정 기간; ShipmentResultRepository.java:56 findBySearchCondition(from,to) 사용"
+ },
+ {
+  "id": "be-b-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CollectionService.java:64-70 save에 합계 검증 없음; CollectionDto 저장요청 금액 필드 사용, ErrorCode는 서비스가 ENTITY_NOT_FOUND만 써서 코드 선택용 must-read"
+ },
+ {
+  "id": "be-b-33",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "CustomerService.java:69-74 삭제 검사 추가 시 사용중 코드(COMMON_INFO_IN_USE)는 서비스 미사용이라 ErrorCode 확인 필요, 진행중 판정은 SalesOrder.java:80-82·PurchaseOrder.java:48 orderStatus 필드 확인 필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/customer/service/CustomerService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/repository/SalesOrderRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/purchase/repository/PurchaseOrderRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/entity/SalesOrder.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/purchase/entity/PurchaseOrder.java"
+  ]
+ },
+ {
+  "id": "be-b-34",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "TradeStatementService.java:142-150 fillBuyer가 customerCode로 조회; 상세→ShipmentOrder(customerSq, ShipmentOrder.java:50)→CustomerRepository 식별자 조회로 변경"
+ },
+ {
+  "id": "be-b-35",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UnitPriceService.java:101-131 판매가능 품목 생성; ProductStockRepository.java:32 findByItemSqIn·:87 품목별 집계로 재고 합산, UnitPriceDto SalableItemRes 필드 추가"
+ },
+ {
+  "id": "be-b-36",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesStatusService.java:45 VAT_RATE·:202 고정 0.1; 수주 헤더 taxApplyYn·taxRate(SalesOrder) 컬럼과 SalesOrderDetail 헤더 참조로 조인 필요"
+ },
+ {
+  "id": "be-b-37",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesOrderService 삭제에 계획 검사 없음; ShipmentPlanRepository.java:31-32 수주상세별 조회 활용, 서비스는 ENTITY_NOT_FOUND만 써서 ErrorCode(COMMON_INFO_IN_USE) 확인 필요"
+ },
+ {
+  "id": "be-b-38",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "잔량=주문량−출하실적 합계라 SalesOrderService.java:287 plannedQty(ShipmentPlanRepository:31)는 이미 쓰이고 새 계산에 불필요 — 서비스·DTO·ShipmentResultRepository로 충분",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/service/SalesOrderService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/sales/dto/SalesOrderDto.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentResultRepository.java"
+  ]
+ },
+ {
+  "id": "be-b-39",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesStatusDto.java:33-46 SearchReq에 품목 조건 없음; SalesStatusService 행·그룹·카운트 쿼리에 반영"
+ },
+ {
+  "id": "be-b-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseStatusService.java:41 VAT_RATE·:263 고정 0.1; PurchaseOrder.java:68-73 taxApplyYn·taxRate, 상세→헤더 참조로 적용"
+ },
+ {
+  "id": "be-b-41",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderService 응답 매핑에 입고량 없음; MaterialInboundRepository에 orderDtlSq별 합계 추가, PurchaseOrderDto 상세 필드 추가"
+ },
+ {
+  "id": "be-b-42",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderService.java:132-145 refreshMaster가 검사 없이 상세 clear; :188-193 usedByInbound·MaterialInboundRepository.java:33 existsByOrderDtlSqIn 재사용"
+ },
+ {
+  "id": "be-b-43",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInboundService.java:266-270 삭제 검사 없음; MaterialInspectLotRepository.java:23,32 분할 LOT 조회, MaterialInbound.inspectStatus 확인"
+ },
+ {
+  "id": "be-b-44",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInboundService.java:157-169 재고 이력 생성; :520-528 발주상세·거래처 일괄 조회 패턴(PurchaseOrderDetailRepository·CustomerRepository) 재사용, MaterialInboundDto 이력 응답 필드 추가"
+ },
+ {
+  "id": "be-b-45",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PlcRawLogRepository.java:35-38 단일 lineCode 조건; MaterialInputDto 요청·MaterialInputService 조회를 라인 목록으로 변경"
+ },
+ {
+  "id": "be-b-46",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "ProductionMaterialInputService.java:327 부족분을 조용히 두는 곳에서 예외를 던져도 WorkOrderService.java:384-391·WorkResultService.java:352-363이 catch로 삼켜 완료가 막히지 않음 — 두 호출부 수정 필요. 부족 판정은 서비스 내 remaining으로 가능해 MaterialStockRepository·MaterialStock은 불필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/ProductionMaterialInputService.java",
+   "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkOrderService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkResultService.java"
+  ]
+ },
+ {
+  "id": "be-b-47",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentService.java:615-617 deleteOrder가 계획 상태 미복원; ShipmentPlan.java:121-128에 WAIT 복원 메서드 없음, ShipmentOrderDetailRepository.java:18,24로 지시상세·잔여 확인"
+ },
+ {
+  "id": "be-b-48",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentResultService.java:105,114 상세만 SHIPPED; ShipmentOrder에 상태 변경 메서드 없음, ShipmentOrderStatus.COMPLETED 존재, ShipmentOrderDetail.isShipped(:102) 사용"
+ },
+ {
+  "id": "be-b-49",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "TradeStatementService.java:205-217 applyPricing이 수주상세 금액 복사; SalesOrderDetail 단가·SalesOrder 과세여부·세율로 출하수량 기준 재계산"
+ },
+ {
+  "id": "be-b-50",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "ShipmentResultService.java:188-212 스캔 검증에 ShipmentInspectRepository.java:31 findByLotNo 결과의 judgeCode(ShipmentInspect.java:42)가 InspectionResult enum이라 합격 상수 확인에 InspectionResult.java 필요",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/shipment/service/ShipmentResultService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/repository/ShipmentInspectRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/entity/ShipmentInspect.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/quality/entity/InspectionResult.java"
+  ]
+ },
+ {
+  "id": "be-c-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JwtTokenProvider.java:37 TOKEN_TTL_MS가 20시간이며 발급 만료(65행)를 결정한다. 상수만 바꾸면 된다."
+ },
+ {
+  "id": "be-c-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UploadFileValidator.java:33-34 DOCUMENT 목록에 hwp를 추가하면 Quality/MaterialInspect/PurchaseOrder 업로드에 적용된다. 교정성적서 FE 검증은 manifest 밖이다."
+ },
+ {
+  "id": "be-c-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SystemConfigService.java:21-34 DEFAULTS가 기본값과 저장 허용 키(isKnownKey)를 겸한다. 설정 화면(SystemConfigPage)은 manifest 밖이다."
+ },
+ {
+  "id": "be-c-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ActivityLoggingAspect.java:92-122 classify가 POST .../list-all 등 전체 조회를 null로 버린다(활동이력 경로는 38-44행에서 제외). 이 파일만 수정하면 된다."
+ },
+ {
+  "id": "be-c-05",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "LOT 추적 호출(/api/item/lot-trace/*, lotTraceApi.ts)은 ActivityLoggingAspect.java:101-115 classify에서 어떤 접미어에도 맞지 않아 아예 기록되지 않는다. 품목정보 메뉴로 잘못 찍히는 현상이 이 코드에서 발생하지 않는다.",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-c-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StaffDto.java:169-172 yearsOfServiceOf가 ChronoUnit.YEARS만 써서 \"N년\"을 만든다. 이 함수만 바꾸면 된다."
+ },
+ {
+  "id": "be-c-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "AuthService.java:79-81 !leaveDate.isAfter(today)로 퇴사 당일을 차단한다. 퇴사일 검사는 이곳에만 있다."
+ },
+ {
+  "id": "be-c-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "NoticeService.java:50-54 getList가 정렬 없이 findAll()을 호출한다. Sort를 지정하면 된다."
+ },
+ {
+  "id": "be-c-09",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "서버 캐시 TTL_REALTIME 30초(DashboardSupport.java:33)뿐 아니라 LineStatusBoard.tsx:21 POLL_PERIOD_MS=30_000도 있다. 화면 재조회 주기를 줄이지 않으면 10초 안에 반영되지 않는다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardSupport.java",
+   "mes_dashboard/src/views/LineStatusBoard.tsx"
+  ]
+ },
+ {
+  "id": "be-c-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommonInfoService.java:286-297 assertNoDuplicateContent가 trim만 비교한다. 같은 파일 122-124행의 normalize를 쓰면 된다."
+ },
+ {
+  "id": "be-c-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "NoticeService.java:50-54가 SearchReq(NoticeDto.java:29-35 keyword·noticeStatus)를 무시하고 findAll한다. 조건 조회는 NoticeRepository에 추가하는 것이 자연스럽다."
+ },
+ {
+  "id": "be-c-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StaffService.java:24-41 getNextStaffNo와 sequenceOf가 \"SW-%03d\"로 채번하고, StaffRepository.java:58-60 findAllSwStaffNos가 SW-% 패턴으로 조회한다. 두 파일을 함께 바꿔야 한다."
+ },
+ {
+  "id": "be-c-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardQualityService.java:379-380이 occurPlace로 고객을 묶는다. Ncr에는 itemSq만 있고 거래처는 Item.customerName(Item.java:55-60)에 있다. 품목 일괄 조회에는 ItemRepository를 쓴다(422-423행)."
+ },
+ {
+  "id": "be-c-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ItemService.java:158-165 deleteItemList에 검사가 없다. BomHeaderRepository.existsByProductItemSq(17행)를 쓰고 BomLineRepository에 구성품 존재 조회를 추가한다. 오류 코드는 ErrorCode.COMMON_INFO_IN_USE(29행)를 쓴다."
+ },
+ {
+  "id": "be-c-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserActivityLogDto SearchReq(25-41행)에 IP 필드가 없다. UserActivityLogService.search/searchAll(134-160행)이 UserActivityLogRepository FILTER(17-25행)로 넘기므로 세 파일 모두 바꿔야 한다."
+ },
+ {
+  "id": "be-c-16",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "권한 상세(UserAuthService.java:73)에서 Menu.useYn(Menu.java:41-42) 조건으로 조회하면 된다. UrlMenuRegistry(109행)는 별도 활동이력 캐시라 수정하거나 볼 필요가 없다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/user/service/UserAuthService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/user/repository/MenuRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/user/entity/Menu.java"
+  ]
+ },
+ {
+  "id": "be-c-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ItemDto SearchReq(179-194행)·ItemService.getList(52-60행)·ItemRepository.findBySearchCondition(30-43행)에 거래처 조건을 추가해야 한다. Item.customerSq는 이미 있다."
+ },
+ {
+  "id": "be-c-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "BomService.java:97-116 generateBomNo가 itemTypeCode를 접두어로 쓴다. 계정구분은 Item.accountType(Item.java:52-53)이다."
+ },
+ {
+  "id": "be-c-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "BomService.java:70-76 기존 줄 수정 경로에 중복 검사가 없다(신규만 55행). BomLineRepository에 자기 줄을 제외한 존재 조회가 필요하다."
+ },
+ {
+  "id": "be-c-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "BomLineRepository.java:21-33 JPQL 생성자 조회와 BomDto.Res에 m.accountType을 추가해야 한다. 필드는 Item.java:52-53에 있다."
+ },
+ {
+  "id": "be-c-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommonInfoService.java:185-191 deleteAllById 이후 FK 위반은 커밋 시점에 GlobalExceptionHandler.java:150-155에서 COMMON_INFO_IN_USE 고정 문구로 응답된다. 항목별로 삭제·flush하고 이름을 담아야 하므로 세 파일이 모두 필요하다."
+ },
+ {
+  "id": "be-c-22",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "메모리 캐시(DashboardSupport.java:103-110)만 비워도 dashboard:processStatus Redis 캐시(DashboardFactoryService.java:46, 30초)와 LineStatusBoard.tsx:21의 30초 폴링이 남는다. 즉시 반영하려면 두 파일도 바꿔야 한다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/commoninfo/service/CommonInfoService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardSupport.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardFactoryService.java",
+   "mes_dashboard/src/views/LineStatusBoard.tsx"
+  ]
+ },
+ {
+  "id": "be-c-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JS 표본 판정: 공지 캐시 TTL 60초가 원인이고 키오스크 순환이 다시 불러오므로 서버 캐시 삭제로 해소된다."
+ },
+ {
+  "id": "be-c-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "국적 조건을 StaffDto SearchReq·StaffService.getList(44-54행)·StaffRepository.findBySearchCondition(37-56행)에 추가해야 한다. UserAuthService.java:43이 같은 메서드를 위치 인자로 호출하므로 함께 바꿔야 한다."
+ },
+ {
+  "id": "be-c-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "AuthService.java:38,44가 같은 AUTH_UNAUTHORIZED에 서로 다른 상세 문구를 넣고, GlobalExceptionHandler.java:43-52가 detailMessage를 응답에 싣는다."
+ },
+ {
+  "id": "be-c-26",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "JWT가 stateless라 다른 기기 로그인으로 기존 세션을 끊는 경로가 없다(AuthService.java:96-120). 로그아웃 사유도 MANUAL/SESSION_TIMEOUT/TOKEN_EXPIRED뿐이다(AuthDto.java:37). 밀려나는 상황 자체가 발생하지 않는다.",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-c-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ImageUploadController.java:57이 모든 도메인(inspect-std 포함)에 IMAGE_PDF를 적용한다. 엑셀·워드가 있는 UploadFileValidator.DOCUMENT(33-34행)를 도메인별로 골라야 한다."
+ },
+ {
+  "id": "be-c-28",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "취약점은 ImageUploadController.java:81-85,98-101에 있다. \"..\"만 검사하고 resolve한 절대경로를 막지 않는다. WebMvcConfig는 /files 정적 매핑이라 수정하거나 볼 필요가 없다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/upload/controller/ImageUploadController.java"
+  ]
+ },
+ {
+  "id": "be-c-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "AdminMigrationController.java:34-38이 완료 문구만 반환한다. UploadReconcileService.reconcileAll(74-96행)은 도메인별 갱신 수를 합산만 하고 void로 반환한다."
+ },
+ {
+  "id": "be-c-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardFactoryService.java:53 to.minusDays(30)이 기간을 정하고 LineStatusBoard.tsx:83에 \"최근 30일\" 안내가 있다."
+ },
+ {
+  "id": "be-c-31",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardLogisticsService.java:106이 고정 MATERIAL_ACCOUNT_TYPES로 ItemRepository.findItemSqsByAccountTypes(62-63행)를 호출한다. 공통정보는 CommonDetailRepository로 읽어야 한다."
+ },
+ {
+  "id": "be-c-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardQualityService.java:58이 facilityRepository.count()로 폐기 설비까지 센다. 폐기 판정은 Facility.disposeDate·isDisposed(Facility.java:70,88-90)이고 건수 조회는 FacilityRepository에 추가한다."
+ },
+ {
+  "id": "be-c-33",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserAuthController.java:58 POST /use-status가 ActivityLoggingAspect.java:101-115 규칙에 맞지 않아 기록되지 않는다. 경로 확인과 규칙 추가가 필요하다."
+ },
+ {
+  "id": "be-c-34",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "findOrCreateValue(CommonInfoService.java:83-119)가 즉시 사용 가능한 값을 만든다. 사용 여부는 CommonDetail 단위뿐이라 CommonValue·CommonInfoDto·목록 조회(CommonDetailRepository)에 값 단위 사용 여부를 추가해야 한다."
+ },
+ {
+  "id": "be-c-35",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "품번을 바꿔도 img_paths JSON은 옛 폴더의 유효한 경로를 그대로 가진다. 기동 복구는 needsRewrite(UploadReconcileService.java:175-189)가 유효한 JSON을 덮어쓰지 않고 옛 폴더는 매칭되지 않아 건너뛴다(149-152행). 사진이 사라지지 않는다.",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-c-36",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "optimalStock은 Item.java:94-95·ItemDto.Res에 있다. SaveReq(237-303행), ItemService.toEntity(97-121행)·updateInfo 호출(141-146행), Item.updateInfo(128-153행)에는 없어 세 파일을 바꿔야 한다."
+ },
+ {
+  "id": "be-c-37",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StaffDto.java:70 @Pattern이 숫자·하이픈만 검사하고 UpdateReq가 이를 상속한다. 검증 실패는 GlobalExceptionHandler.java:82-93이 응답한다."
+ },
+ {
+  "id": "be-c-38",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserActivityLogService.search(134-149행)가 Page 쿼리로 count를 매번 순차 실행한다. PagedQueryExecutor(50-71행)의 병렬·건수 캐시를 쓰려면 Repository에 count 쿼리를 분리해야 한다."
+ },
+ {
+  "id": "be-c-39",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "집계 동시성은 AsyncConfig.java:20-31의 dashboardQueryExecutor 풀 크기가 정한다. Factory·Logistics 서비스는 주입받아 쓰기만 하므로 수정하거나 볼 필요가 없다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/global/config/AsyncConfig.java"
+  ]
+ },
+ {
+  "id": "be-c-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DataInitializer.java:30-39가 관리자만 시딩한다. 전체 메뉴(MenuRepository)로 StaffMenuAuth 행을 만들어 StaffMenuAuthRepository로 저장해야 한다."
+ },
+ {
+  "id": "be-c-41",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "AuthService.login(31-67행)에 실패 횟수가 없고 Staff에 필드가 없다(Staff.java:82-94). 재활성화는 UserAuthService.updateUseStatus(186-191행)에서 처리한다. 잠금 오류는 ErrorCode에서 고르고(35행), 실패 기록은 UserActivityLogService 트랜잭션 방식을 확인한다."
+ },
+ {
+  "id": "be-c-42",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserAuthController의 /save는 ADMIN 전용이라(47-54행) 본인용 진입점·DTO·서비스가 필요하다. Staff.updateAccount(126-130행), StaffRepository.findFirstByUserId(29행)를 쓰고 SecurityConfig.java:53-70에서 인코더와 접근 규칙을 확인한다."
+ },
+ {
+  "id": "be-c-43",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Notice 엔티티·DTO·서비스에 중요 여부가 없다. 모니터 공지는 NoticeRepository 정렬(16행)→DashboardLogisticsService.computeActiveNotices(349-355행)→DashboardDto→dashboardClient.ts→NoticeBoard.tsx로 흐르므로 모두 바꿔야 한다."
+ },
+ {
+  "id": "be-c-44",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "라인 카드는 DashboardFactoryService.computeProcessStatus(49-130행)→ProcessStatusRes→dashboardClient.ts→LineStatusBoard.tsx(95-124행)로 그려진다. 목표 수량은 WorkOrder.targetQty다."
+ },
+ {
+  "id": "be-c-45",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "퇴사 판정은 AuthService.java:79-81이고 계정 사용은 Staff.updateUseGb(133-135행), 권한 일괄 삭제는 StaffMenuAuthRepository.deleteByStaffSqIn(20행)이다. 처리 진입점은 StaffService다(퇴사일 경과 시점 처리는 새 스케줄러가 필요할 수 있다)."
+ },
+ {
+  "id": "be-c-46",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "BOM 접두어는 품목에 저장된 itemTypeCode를 쓴다(BomService.java:101). 공통정보 명칭을 바꿔도 detailCode와 품목의 itemTypeCode는 그대로라 기타(ETC)가 붙지 않는다.",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-c-47",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "고객 클레임은 연도만 받는다: DashboardController.java:102-106→DashboardService.java:54-55→DashboardQualityService.java:352-359(캐시 키 포함), dashboardClient.ts:417, MiscBoards.tsx:359-360. 모두 바꿔야 한다."
+ },
+ {
+  "id": "be-c-48",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "WeightDeviationBoard.tsx:34-39와 ThroughputBoard.tsx:88,116-117이 임계값을 항상 보내므로 서버 기본값이 쓰이지 않는다. 두 화면도 바꿔야 한다. SystemConfigController는 서비스 화이트리스트를 그대로 쓰므로 필요 없다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardQualityService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardKpiService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/system/service/SystemConfigService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/dashboard/controller/DashboardController.java",
+   "mes_dashboard/src/views/WeightDeviationBoard.tsx",
+   "mes_dashboard/src/views/ThroughputBoard.tsx"
+  ]
+ },
+ {
+  "id": "be-c-49",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StaffController(35-39행)·StaffService.getList(44-54행)의 조건 조회를 재사용하고 ExcelStreamWriter·ExcelColumn으로 엑셀을 쓰는 진입점을 추가한다. 열은 StaffDto.Res 필드다."
+ },
+ {
+  "id": "be-c-50",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "전파는 UserAuthService.saveUserAuth(147-180행)에서 Menu.parentMenuSq(Menu.java:34-35)로 처리한다. 요청에 하위 적용 옵션이 없으므로 UserAuthDto는 바꿀 필요가 없다.",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/user/service/UserAuthService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/user/entity/Menu.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/user/repository/MenuRepository.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/user/entity/StaffMenuAuth.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/user/repository/StaffMenuAuthRepository.java"
+  ]
+ },
+ {
+  "id": "rw-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Article.java:67-69 toSlug 정규식이 생성(41행)·수정(54행) 모두의 주소 규칙을 정하며, 한글(AC00-D7A3)은 이미 보존되지만 ASCII 따옴표 등은 제거되지 않아 이 정규식만 고치면 된다."
+ },
+ {
+  "id": "rw-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Page.java:9 MAX_LIMIT=100과 setLimit(24-30)이 ArticlesApi.java:45,58의 목록·피드 limit을 보정하므로 Page만 바꾸면 된다."
+ },
+ {
+  "id": "rw-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DefaultJwtService.java:32-38 toToken과 51-53 expireTimeFromNow가 만료 시각·클레임을 결정한다."
+ },
+ {
+  "id": "rw-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WebSecurityConfig.java:70 setAllowedOrigins(\"*\")가 전 경로(80행) CORS 출처를 연다."
+ },
+ {
+  "id": "rw-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "AuthorizationService.java:13 canWriteComment가 글 작성자도 허용하며 CommentsApi.java:78이 이를 사용한다."
+ },
+ {
+  "id": "rw-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InvalidAuthenticationException.java:6 메시지를 CustomizeExceptionHandler.java:57이 그대로 응답하므로 생성자 문자열만 바꾸면 된다."
+ },
+ {
+  "id": "rw-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DateTimeCursor.java:21 Long.parseLong 실패가 그대로 전파된다; \"다음 페이지\"는 after(NEXT) 커서뿐이라 parse가 null을 돌려주면 첫 페이지 조회가 되므로 before 방향 보정은 요청 밖이다."
+ },
+ {
+  "id": "rw-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleReadService.xml:93-100 findArticlesOfAuthors(REST 피드, ArticleQueryService.java:118)에 order by가 없다."
+ },
+ {
+  "id": "rw-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JacksonCustomizations.java:40 withZoneUTC 출력과 DateTimeHandler.java:18 UTC_CALENDAR 저장·조회가 REST 표시·저장 시간대를 정한다; \"새 방식 앱\" 언급이 없어 GraphQL 데이터페처는 필요 없다."
+ },
+ {
+  "id": "rw-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "TagReadService.xml:4-6 all 쿼리에 정렬이 없고, TagReadService.java:8·TagsQueryService.java:13-15가 결과를 그대로 전달하는지 확인하는 조회 경로다."
+ },
+ {
+  "id": "rw-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "RegisterParam.java:20-22 username 제약 확인, DuplicatedUsernameValidator.java:14-16 isValid에 금지어 검사 추가, DuplicatedUsernameConstraint.java:11 기본 메시지(\"duplicated username\")를 보고 별도 메시지 여부를 정해야 한다."
+ },
+ {
+  "id": "rw-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleMapper.xml:22-31 update가 updated_at을 갱신하지 않으며 Article.java:51-65 update가 updatedAt을 이미 설정하는지 확인해야 한다."
+ },
+ {
+  "id": "rw-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProfileQueryService.java:18-34가 ProfileData를 조립하고 UserRelationshipQueryService.java/.xml(follows 조회)에 팔로워 수 집계를 추가하면 REST 프로필에 노출된다; GraphQL은 요청 밖이다."
+ },
+ {
+  "id": "rw-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleFavoriteApi.java:30-36과 ArticleMutation.java:73-83이 작성자 검사 없이 좋아요를 저장하며, 권한 규칙은 AuthorizationService.java:8-14에 모여 있다."
+ },
+ {
+  "id": "rw-15",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "JS 표본 판정: GraphQL 수정 경로가 UpdateUserParam을 직접 만들고, UpdateUserCommand의 param에 @Valid가 없어 검증이 빠진다.",
+  "fixed_paths": [
+   "src/main/java/io/spring/application/user/RegisterParam.java",
+   "src/main/java/io/spring/application/user/UpdateUserParam.java",
+   "src/main/java/io/spring/application/user/UpdateUserCommand.java"
+  ]
+ },
+ {
+  "id": "rw-16",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "UserService.java:90-101이 email/username 항목별 위반을 만들고, GraphQL 처리기 GraphQLCustomizeExceptionHandler.java:41-64가 ConstraintViolationException을 BAD_REQUEST와 항목별 extensions(getParam→\"email\")로 이미 반환하므로 일반 오류만 보이는 현상이 생기지 않는다.",
+  "fixed_paths": []
+ },
+ {
+  "id": "rw-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UsersApi.java:49 findByEmail과 LoginParam(73-75 @Email), UserMutation.java:58 findByEmail을 바꿔야 하며 UserRepository.java:12 findByUsername을 재사용한다."
+ },
+ {
+  "id": "rw-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticlesApi.java:40-46 getFeed → ArticleQueryService.java:113-123 findUserFeed → ArticleReadService.java:29-35 → ArticleReadService.xml:93-106 피드·건수 쿼리에 태그 조건을 연결해야 한다; GraphQL은 요청 밖이다."
+ },
+ {
+  "id": "rw-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommentReadService.xml:20-23 findByArticleId에 정렬이 없고 CommentQueryService.java:37-54가 REST 댓글 목록 순서를 유지하는지 확인해야 한다."
+ },
+ {
+  "id": "rw-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WebSecurityConfig.java:59 GET /profiles/** permitAll, GraphQL은 /graphql permitAll(53행)이라 ProfileDatafetcher.java:51-70에서 SecurityUtil.java:10-18·AuthenticationException.java로 비로그인 거부가 필요하다."
+ },
+ {
+  "id": "rw-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserService.java:34-44 createUser에서 UserRepository.java:12,16 findByUsername·saveRelation과 FollowRelation.java:12 생성자를 사용한다."
+ },
+ {
+  "id": "rw-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleQueryService.java:125-131 fillExtraInfo에 글별 댓글 수를 채우고 CommentReadService.java/.xml에 집계 쿼리를 추가해야 한다; GraphQL은 요청 밖이다."
+ },
+ {
+  "id": "rw-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProfileApi.java:57-64와 RelationMutation.java:45-53이 관계가 없을 때 ResourceNotFoundException을 던진다."
+ },
+ {
+  "id": "rw-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleDatafetcher.java:50,96,146,200,256과 CommentDatafetcher.java:59에 중국어 예외 문구가 있다."
+ },
+ {
+  "id": "rw-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CursorPageParameter.java:10 MAX_LIMIT=1000은 보정만 하고 거절하지 않으며, 개수 검증·거절은 ArticleDatafetcher.java:49-51 등·CommentDatafetcher.java:58-60에서 이뤄지므로 세 파일을 보고 고쳐야 한다."
+ },
+ {
+  "id": "rw-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UpdateArticleParam.java:13 title에 검증이 없고, DuplicatedArticleConstraint.java:13·DuplicatedArticleValidator.java:15-17(null·자기 글 처리)과 ArticleCommandService.java:30 @Valid 진입점을 함께 봐야 한다."
+ },
+ {
+  "id": "rw-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Tag.java:15-18 이름 정규화, Article.java:45 HashSet 중복 제거가 정규화 전 문자열 기준이라 변경 필요, MyBatisArticleRepository.java:29-41 createNew의 findTag 기준 확인이 필요하다; 기존 데이터 정리는 요청 밖이다."
+ },
+ {
+  "id": "rw-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JwtTokenFilter.java:50-61 getTokenString이 접두어를 검사하지 않고, CurrentUserApi.java:37·MeDatafetcher.java:39가 헤더를 split(\" \")[1]로 따로 파싱해 통일 대상이다."
+ },
+ {
+  "id": "rw-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CurrentUserApi.java:48이 받은 토큰을 그대로 돌려주므로 JwtService.java:9 toToken으로 새 토큰을 발급해야 한다."
+ },
+ {
+  "id": "rw-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ErrorResourceSerializer.java:20-25가 message만 출력하고, FieldErrorResource.java:13 code와 ErrorResource.java:13 구조를 확인해야 한다; CustomizeExceptionHandler는 이미 code를 채운다(38,93행)."
+ },
+ {
+  "id": "rw-31",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "NoAuthorizationException.java:6-7은 메시지 없는 403이고, CustomizeExceptionHandler.java에 처리기가 없으며 GraphQLCustomizeExceptionHandler.java:33-67도 매핑하지 않아 세 파일 수정이 필요하다."
+ },
+ {
+  "id": "rw-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProfileApi.java에 팔로잉 목록 경로를 추가하고 ProfileQueryService.java·UserRelationshipQueryService.java:15/.xml:15-17 followedUsers를 활용해 프로필 목록을 조립한다."
+ },
+ {
+  "id": "rw-33",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Comment.java:12-25에 본문 수정 메서드가 없고 CommentRepository.java·MyBatisCommentRepository.java:20-22(insert만)·CommentMapper.java/.xml에 update가 없으며, AuthorizationService.java:12-14 canWriteComment는 글 작성자도 허용해 수정 규칙을 따로 봐야 한다; CommentsApi.java에 수정 경로 추가."
+ },
+ {
+  "id": "rw-34",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticlesApi.java:52 tag, ArticleQueryService.java:54-111, ArticleReadService.java:16-41, ArticleReadService.xml:50-51,110-111 태그 조건, ArticleDatafetcher.java:253 withTag가 각 계층의 단일 태그 경로다."
+ },
+ {
+  "id": "rw-35",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleReadService.xml:134-155가 태그 조인 행 단위로 limit하고, ArticleQueryService.java:86-96 hasExtra·CursorPager.java:12-22·ArticleDatafetcher.java:359-369가 다음 페이지 표시를 결정하며 ArticleReadService.java:32-33 조회 계약을 함께 본다."
+ },
+ {
+  "id": "rw-36",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "User.java·UpdateUserParam.java·UserService.java:46-56·UserMapper.xml·UserMutation.java:78-85로 저장은 되지만, 프로필 응답은 ProfileQueryService.java:23-31이 ProfileData를 필드별로 조립해 새 주소가 프로필에 나오지 않으므로 이 파일도 바꿔야 한다.",
+  "fixed_paths": [
+   "src/main/java/io/spring/core/user/User.java",
+   "src/main/java/io/spring/application/user/UpdateUserParam.java",
+   "src/main/java/io/spring/application/user/UserService.java",
+   "src/main/resources/mapper/UserMapper.xml",
+   "src/main/java/io/spring/graphql/UserMutation.java",
+   "src/main/java/io/spring/application/ProfileQueryService.java"
+  ]
+ },
+ {
+  "id": "rw-37",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleApi.java:75·ArticleMutation.java:112가 ArticleRepository.remove를 호출하고 MyBatisArticleRepository.java:54-56·ArticleMapper.xml:32-34가 articles 행만 지운다(V1 스키마에 FK·cascade 없음)."
+ },
+ {
+  "id": "rw-38",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommentReadService.xml:24-41 findByArticleIdWithCursor에 limit이 없어 CommentQueryService.java:76-79가 한 건만 제거하고 hasNext=true가 되며, CursorPageParameter.java:25 getQueryLimit 사용과 CommentDatafetcher.java:102-112 페이지 정보를 확인한다."
+ },
+ {
+  "id": "rw-39",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "ProfileApi·CommentQueryService·CommentReadService.java/.xml·UserRepository.findByUsername으로 작성자 댓글 최신순 조회가 가능하며, 요청에 페이지 나누기가 없어 Page.java는 수정·참조가 필요 없는 선택 구성요소다.",
+  "fixed_paths": [
+   "src/main/java/io/spring/api/ProfileApi.java",
+   "src/main/java/io/spring/application/CommentQueryService.java",
+   "src/main/java/io/spring/infrastructure/mybatis/readservice/CommentReadService.java",
+   "src/main/resources/mapper/CommentReadService.xml",
+   "src/main/java/io/spring/core/user/UserRepository.java"
+  ]
+ },
+ {
+  "id": "rw-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ArticleMutation.java:38 등·CommentMutation.java:34,52·RelationMutation.java:27,42가 SecurityUtil.getCurrentUser 실패 시 메시지 없는 AuthenticationException을 던지고 GraphQLCustomizeExceptionHandler.java:33-67에 매핑이 없어 기본(내부 오류) 처리된다."
+ },
+ {
+  "id": "mt-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JwtTokenUtil.java:147 refreshHeadToken이 tokenRefreshJustBefore(token,30*60)로 30분 기준을 직접 넘김; 이 값만 바꾸면 됨"
+ },
+ {
+  "id": "mt-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommonPage.java:27 totalPage=total/size+1 계산이 원인이며 이 파일만 수정"
+ },
+ {
+  "id": "mt-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ResultCode.java:10 VALIDATE_FAILED(404,...)를 CommonResult.validateFailed가 사용; 코드 값만 400으로 변경"
+ },
+ {
+  "id": "mt-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "GlobalCorsConfig.java:23 addAllowedOriginPattern(\"*\")가 허용 출처를 정함; 거부·미인증 핸들러의 ACAO:*(RestAuthenticationEntryPoint.java:20 등)는 오류 본문만 노출하고 정상 호출은 CorsFilter에서 차단되므로 필수 수정 아님"
+ },
+ {
+  "id": "mt-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsMenuServiceImpl.java:67-90 treeList가 정렬 없는 list()로 루트·자식을 만듦; 여기에 sort 정렬 추가"
+ },
+ {
+  "id": "mt-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsAdminController.java:51 register가 @Validated UmsAdminParam을 받음; UmsAdminParam.java:20-22 password에 길이 제약 추가"
+ },
+ {
+  "id": "mt-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsResourceCategoryServiceImpl.java:21-24 listAll이 sort 내림차순만 적용; createTime 보조 정렬 추가"
+ },
+ {
+  "id": "mt-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MyBatisConfig.java:23 모든 Page 조회가 공통 PaginationInnerInterceptor를 거침(mybatis-plus 3.5.1); maxLimit 지정으로 해결"
+ },
+ {
+  "id": "mt-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsAdminServiceImpl.java:125-134 로그인 이력 저장(loginLogMapper)과 UmsAdminLoginLog 필드(adminId·createTime·ip·address)를 보고 컨트롤러·서비스에 페이지 조회와 CommonPage 변환을 추가"
+ },
+ {
+  "id": "mt-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JwtAuthenticationTokenFilter.java:47-52가 isEnabled 확인 없이 인증 설정; AdminUserDetails.java:59 isEnabled, 상태 변경 경로 UmsAdminController.java:177→UmsAdminServiceImpl.update:181 delAdmin→UmsAdminCacheServiceImpl.java:44가 즉시 반영 여부를 결정"
+ },
+ {
+  "id": "mt-11",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "이미 구현됨: UmsResourceController.java:52,73에서 수정·삭제 후 clearDataSource, UmsResourceServiceImpl.java:35,42에서 delResourceListByResource로 관련 관리자 권한 캐시 삭제, 필터는 요청마다 권한을 다시 읽음",
+  "fixed_paths": []
+ },
+ {
+  "id": "mt-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsRoleServiceImpl.java:48-51 delete가 역할만 지우고 캐시 삭제(UmsAdminCacheServiceImpl.java:71-79는 관리자-역할 연결로 대상 조회)를 함; 세 연결 서비스·모델로 역할 번호 기준 정리 추가(캐시 삭제 후)"
+ },
+ {
+  "id": "mt-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsRoleController.java:87-91 상태 변경이 updateById만 호출하고 캐시 무효화 없음; UmsResourceMapper.xml:15-33·UmsMenuMapper.xml:18-39 관리자별 쿼리에 r.status 조건 없음; UmsAdminCacheService.delResourceListByRole 사용"
+ },
+ {
+  "id": "mt-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsMenuController.java:68 delete가 removeById 직접 호출; 서비스에 하위 메뉴 검사(Asserts)와 UmsRoleMenuRelation menuId 기준 연결 삭제 구현 필요"
+ },
+ {
+  "id": "mt-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsAdminController.java:99 menus는 UmsRoleServiceImpl.java:66-68→UmsMenuMapper.getMenuList→UmsMenuMapper.xml:18-39(hidden 조건 없음); UmsMenu.hidden 의미 확인"
+ },
+ {
+  "id": "mt-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsResourceCategoryController.java:65 removeById 직접 호출; 서비스에 UmsResource.categoryId 기준 소속 기능 수 확인 후 Asserts로 거부"
+ },
+ {
+  "id": "mt-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "RedisCacheAspect.java:27 포인트컷이 com.macro.mall.tiny.service.*CacheService로 실제 위치(modules.ums.service.UmsAdminCacheService)와 달라 미적용; aop 스타터는 pom.xml:46에 있음"
+ },
+ {
+  "id": "mt-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "RestfulAccessDeniedHandler.java:26 forbidden(e.getMessage())만 반환; CommonResult.java:97 forbidden(T data)로 요청 주소를 data에 담음"
+ },
+ {
+  "id": "mt-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsMenuController.java:79-83 list(parentId,...)와 UmsMenuServiceImpl.java:57-62 조회 조건에 hidden 필터 추가, 서비스 인터페이스 시그니처 변경"
+ },
+ {
+  "id": "mt-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsResourceController.java:93-99 listAll이 평면 목록; UmsResourceServiceImpl에 categoryId별 묶음 구현, 분류 이름·순서는 UmsResourceCategoryService.listAll 사용"
+ },
+ {
+  "id": "mt-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsAdminServiceImpl.java:185-191 delete가 연결을 지우지 않음; updateRole(197-199)과 같은 UmsAdminRoleRelation adminId 조건으로 adminRoleRelationService.remove 추가"
+ },
+ {
+  "id": "mt-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UpdateAdminPasswordParam.java:15-24에 확인 필드 추가, UmsAdminController.java:148-160 updatePassword에서 불일치 시 failed 반환"
+ },
+ {
+  "id": "mt-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DynamicAccessDecisionManager.java:38 거부 직전에 authentication 사용자와 needAuthority를 기록; 사용자·권한 표기는 AdminUserDetails.java:26-41에서 정해짐"
+ },
+ {
+  "id": "mt-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "현재 권한은 AdminUserDetails.java:26-30 기능 목록뿐; UmsAdminServiceImpl.java:257-262 loadUserByUsername에서 UmsRoleMapper.getRoleList로 역할을 실어 DynamicAccessDecisionManager.java:21-38에서 허용 판단"
+ },
+ {
+  "id": "mt-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsAdmin.java:34 password가 응답에 직렬화; BaseRedisConfig.java:42-50 캐시 직렬화기도 같은 Jackson 주석을 따르고 UmsAdminCacheServiceImpl.java:93-101 캐시된 UmsAdmin으로 로그인 비교(UmsAdminServiceImpl.java:104)하므로 함께 조정 필요"
+ },
+ {
+  "id": "mt-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsMenuServiceImpl.java:49-54 update가 해당 메뉴 level만 재계산; UmsMenu.parentId/level로 하위 메뉴 연쇄 갱신"
+ },
+ {
+  "id": "mt-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsRoleServiceImpl.java:40-45 create와 UmsRoleController.java:45-47 update(updateById 직접)에 중복 검사 추가, Asserts.fail→GlobalExceptionHandler.java:20-26 응답 변환"
+ },
+ {
+  "id": "mt-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsRoleController.java:77-81 list와 UmsRoleServiceImpl.java:55-63 조회 조건에 status 필터 추가, 인터페이스 시그니처 변경"
+ },
+ {
+  "id": "mt-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "RestAuthenticationEntryPoint.java:24 CommonResult.unauthorized(…)는 CommonResult.java:90-92에서 ResultCode.UNAUTHORIZED 문구(ResultCode.java:11)를 사용; 진입점 data에는 예외 원문이 들어감"
+ },
+ {
+  "id": "mt-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DynamicSecurityMetadataSource.java:29-31 clearDataSource가 맵을 비우고 null로 만들어 36-47행 조회와 경쟁; 호출 지점 UmsResourceController.java:38,52,73"
+ },
+ {
+  "id": "mt-31",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DynamicSecurityFilter.java:51 getRequestURI()는 컨텍스트 경로 포함, DynamicSecurityMetadataSource.java:39 getRequestUrl()은 제외; IgnoreUrlsConfig 목록과 비교 방식 맞춤"
+ },
+ {
+  "id": "mt-32",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "빈 속성이면 AbstractSecurityInterceptor가 decide를 호출하지 않으므로 DynamicSecurityMetadataSource.java:50-51에서 거부 속성을 돌려주고, 그 속성이 거부되는지 DynamicAccessDecisionManager.java:24-38 판단 로직을 읽어야 함(집합은 맞음)"
+ },
+ {
+  "id": "mt-33",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsResourceCategoryServiceImpl.java:28-31 create에 sort 자동 지정 추가; 목록은 sort 내림차순(23행)이라 기존 최솟값 기준, UmsResourceCategory.sort 확인"
+ },
+ {
+  "id": "mt-34",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SwaggerConfig.java:29-36 값 변경, SwaggerProperties.java:46 contactEmail 존재, BaseSwaggerConfig.java:41에서 Contact에 전달"
+ },
+ {
+  "id": "mt-35",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsRoleServiceImpl.java:76-78 listResource→UmsResourceMapper.getResourceListByRoleId→UmsResourceMapper.xml:35-51(ORDER BY 없음)에 분류 기준 정렬 추가"
+ },
+ {
+  "id": "mt-36",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsMenuMapper.getMenuList→UmsMenuMapper.xml:18-39가 sort를 조회만 하고 정렬하지 않음; 메뉴 관리는 sort 내림차순(UmsMenuServiceImpl.java:61)"
+ },
+ {
+  "id": "mt-37",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "문제가 발생하지 않음: 권한은 JWT가 아니라 요청마다 계산(JwtAuthenticationTokenFilter.java:47), 이름 수정 시 UmsResourceServiceImpl.java:35가 관련 관리자 캐시를 지우고 UmsResourceController.java:52가 규칙 맵을 재적재해 양쪽 모두 새 id:name(AdminUserDetails.java:29, MallSecurityConfig.java:47)으로 일치",
+  "fixed_paths": []
+ },
+ {
+  "id": "mt-38",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsResourceServiceImpl.java:26-37 create/update에 분류 존재 검사 추가(UmsResourceCategoryMapper 조회, 실패 시 Asserts)"
+ },
+ {
+  "id": "mt-39",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "GlobalExceptionHandler.java:16-55에 일반 Exception 처리기 없음; CommonResult.failed/ResultCode.FAILED로 공통 형식 응답"
+ },
+ {
+  "id": "mt-40",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UmsAdminLoginParam.java:16-21 @NotEmpty에 한국어 message 지정, GlobalExceptionHandler.java:36 필드명+기본 문구 결합을 함께 수정"
+ },
+ {
+  "id": "fe-d-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SparePartsDetailPage.tsx:19-20 구입금액만 withComma, 안전재고량·현재고량은 원값이라 이 파일만 고치면 됨"
+ },
+ {
+  "id": "fe-d-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "constants/production.ts:50 workOrderColumns에 열 추가로 충분, 행 변환(workOrderBoardHelpers.ts:50)은 이미 priority를 채움"
+ },
+ {
+  "id": "fe-d-03",
+  "verdict": "틀림",
+  "kind": "unclear",
+  "reason": "UpdatePage.tsx:264 대화상자는 있으나 버튼만 없음. 그러나 BE ProductionService.java:415-420·ProductionPlan.updateInfo(126)가 itemSq를 갱신하지 않아 manifest 밖 백엔드 수정 없이는 품목 변경이 저장되지 않음",
+  "fixed_paths": []
+ },
+ {
+  "id": "fe-d-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderViewPage.tsx:109-110 canDelete만 hasInbound 조건, canEdit에 같은 조건 추가"
+ },
+ {
+  "id": "fe-d-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "RawMaterialConsumptionPage.tsx:20 useState 초기값 input-analysis를 input-status로 변경"
+ },
+ {
+  "id": "fe-d-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useWorkOrderEntryForm.ts:368 handleSave에 검증 추가; 상세 지시량은 WorkOrderDetailTable.tsx:92에서 편집 가능해 합계 불일치가 실제로 생김"
+ },
+ {
+  "id": "fe-d-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "runStatusHelpers.ts:21 RunSegmentRow·92 composeSegmentRows에 DowntimeRes 필드를 싣고 FacilityRunStatusPage.tsx:24·64 컬럼·엑셀에 추가"
+ },
+ {
+  "id": "fe-d-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SparePartsDetailPage.tsx:21 빈 칸에 등록일 추가, spare.interface.ts:38 SparePartsData.regDt 확인 필요"
+ },
+ {
+  "id": "fe-d-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentHistoryDetailPage.tsx:19 actionCost 원값 표시, 목록(EquipmentHistoryPage.tsx:28)과 같은 numberFormat.ts:43 formatCurrency(₩ 포함) 적용"
+ },
+ {
+  "id": "fe-d-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentInfoPage.tsx:126 로컬 filteredData에 폐기 제외·포함 조건 추가, info.interface.ts:31 disposeDate 형태 확인"
+ },
+ {
+  "id": "fe-d-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionPlanViewPage.tsx:78 네이티브 confirm을 confirm.tsx:77 showConfirm(Promise<boolean>)으로 교체"
+ },
+ {
+  "id": "fe-d-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionPlanPicker.tsx 셀이 plan[col.key] 원값, WorkOrderDetailTable.tsx:88·WorkOrderMasterForm.tsx:268,348 원값 표시 → numberFormat.formatNumber 적용"
+ },
+ {
+  "id": "fe-d-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "production.ts:35 productionPlanColumns에 열 추가, planBoardHelpers.ts:4 수량 키·normalizePlanRow(manageWeight 매핑)를 읽어야 함(매핑 자체는 API와 같아 버그는 아님)"
+ },
+ {
+  "id": "fe-d-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useConsumptionMatrix.ts:98 downloadMatrixExcel에 합계 행, ConsumptionMatrixTab.tsx:104 tbody 끝에 합계 행"
+ },
+ {
+  "id": "fe-d-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useConsumptionAnalysis.ts:14,33-34 단일 measureDate를 시작·종료로 분리, ConsumptionAnalysisTab.tsx:70 입력 변경, plcRawApi.ts:4 PlcRawSearchReq 확인"
+ },
+ {
+  "id": "fe-d-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderViewPage.tsx:108 itemRows=toDetailRows 기반 표 하단 합계, purchaseOrderViewModel.ts:25 행 구성 확인·합계 계산"
+ },
+ {
+  "id": "fe-d-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "lotTraceApi.ts:23-28 fetchLotTraceSearch가 size 2000 한 페이지만 받음, LotTracePage.tsx:146-153 handleExcel이 이를 호출"
+ },
+ {
+  "id": "fe-d-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "defectBoardExport.ts:53 Record<string,string>, DowntimeStatusBoardPage.tsx:66, FacilityRunStatusPage.tsx:69-78 모두 문자열 셀"
+ },
+ {
+  "id": "fe-d-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "defectBoardExport.ts buildExcelFileName(SHEET_TITLE)만 사용, ProductionDefectBoardPage.tsx:40 search 전달 필요, excelDownload.ts:57 조건 배열 규칙"
+ },
+ {
+  "id": "fe-d-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentHistoryCardPage.tsx:31-39 인쇄·342-348 표, eqipment.ts:178 HISTORY_CARD_COLUMNS, facilityHistoryApi.ts:28 HistoryCardRes.historyList 타입 확인"
+ },
+ {
+  "id": "fe-d-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentInfoDetailPage.tsx 상세 하단에 fetchHistoryList(facilityHistoryApi.ts:38, facilitySq 조건 BE 지원) 호출, history.interface.ts:33 행 필드"
+ },
+ {
+  "id": "fe-d-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "네 목록 모두 data.filter가 입력 상태로 즉시 필터(EquipmentInfoPage.tsx:126 등), ListSearchFilter는 Enter·버튼을 onSearch로 이미 연결"
+ },
+ {
+  "id": "fe-d-23",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "TrendLineChart.tsx:62-82가 범례와 종합 Line을 직접 렌더해 토글 상태를 차트 안에 둘 수 있음; ProductionTrendChartPage.tsx:68은 수정·열람 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/production/production-trend/TrendLineChart.tsx"
+  ]
+ },
+ {
+  "id": "fe-d-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "production.ts:62 workOrderSubItemColumns 헤더와 WorkOrderDetailTable.tsx:43-86 직접 나열 셀에 추가; 상세 행에 lotNo 있음(workOrderBoardHelpers.ts:75)"
+ },
+ {
+  "id": "fe-d-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useProductionTrend.ts:49 연도 범위 조회를 전년에도, trendChartHelpers buildTrendMatrix 재사용, workResultApi.ts:53 기간 인자, TrendDataTable 행 추가, Page:76 전달"
+ },
+ {
+  "id": "fe-d-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "App.tsx:406-407 화면 전환에 planSq 전달, WorkOrderBoardPage·useWorkOrderBoard.ts:12 초기 모드, WorkOrderEntryPage:38→useWorkOrderEntryForm.ts:152,219 자동 선택, 계획 상세·보드 콜백"
+ },
+ {
+  "id": "fe-d-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EquipmentHistoryPage.tsx:169-171 카드 뷰에 설비번호 미전달, EquipmentHistoryCardPage.tsx:99 props에 초기값·151 searchByManageNo, 두 상세·Props 타입, EquipmentInfoPage에 카드 뷰 추가"
+ },
+ {
+  "id": "fe-d-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useFacilityRunStatus.ts:17-18, useDowntimeStatusBoard.ts:18-19 빈 초기값, defectBoardHelpers.ts:17 EMPTY_DEFECT_SEARCH·useDefectBoard.ts:21, dateToday.ts daysAgoYmd"
+ },
+ {
+  "id": "fe-d-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "세 목록 페이지에 엑셀 버튼·내보내기 추가, eqipment.ts 컬럼 라벨, excelDownload.ts:57 buildExcelFileName"
+ },
+ {
+  "id": "fe-d-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionPlanEntryPage.tsx:82 stage/125 submit, UpdatePage.tsx:106 submit, useWorkOrderEntryForm.ts handleSave에 검사; dateGuard.ensureDateOrder·dateToday.todayYmd 사용"
+ },
+ {
+  "id": "fe-e-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseGroupDetailDialog.tsx 82행 합계 줄이 colSpan=5로 수량 칸까지 묶고 수량 합계 계산이 없음(20-22행) — 이 파일만 고치면 됨"
+ },
+ {
+  "id": "fe-e-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentRegistryViewPage.tsx 110행은 nextCalibDate만 표시; 상세 data는 목록 행(InstrumentData.remainingDays, interface 18행)이라 이 파일에서 표시만 추가하면 됨"
+ },
+ {
+  "id": "fe-e-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useActivityLogFeed.ts 43행 latestFilter가 매 렌더 입력값으로 갱신되고 86행 자동 갱신이 이를 사용 — 확정 조건 보관은 이 훅에서만 필요"
+ },
+ {
+  "id": "fe-e-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EmployeeSelectDialog.tsx 69-77행 fetchRows가 useGb=false 직원도 행으로 만듦 — 여기서 제외 필터 추가"
+ },
+ {
+  "id": "fe-e-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MultiEntitySelectDialog.tsx 111행 toggleAll이 filtered 전체를 순회(ListTable 154-156행 머리 체크는 현재 쪽 rows 기준) — pagedRows로 바꾸면 됨"
+ },
+ {
+  "id": "fe-e-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "LotSelectModal.tsx 126-129행 isOver 시 확인 모달, 307행 finalizeConfirm(true)로 강제 확정 — 이 분기만 막으면 호출측 force는 항상 false"
+ },
+ {
+  "id": "fe-e-07",
+  "verdict": "틀림",
+  "kind": "missing",
+  "reason": "EntitySelectDialog.tsx 147/151행·MultiEntitySelectDialog.tsx 160/164행 검색어 적용·구분 변경 시 쪽 초기화가 없어 useClientPagedList.ts 33행 safePage가 마지막 쪽으로 잘림; 훅 자체 수정은 25개 목록 화면 동작을 바꾸므로 두 선택 창 수정이 필요(훅은 onPageChange 확인용 열람), ItemSpecSelectDialog.tsx 178행 구분 변경도 초기화 필요",
+  "fixed_paths": [
+   "mes_fe/src/app/hooks/useClientPagedList.ts",
+   "mes_fe/src/app/components/common/ItemSpecSelectDialog.tsx",
+   "mes_fe/src/app/components/common/EntitySelectDialog.tsx",
+   "mes_fe/src/app/components/common/MultiEntitySelectDialog.tsx"
+  ]
+ },
+ {
+  "id": "fe-e-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesTrendTable.tsx는 pagedRows만 받아(5행) 쪽 첫 달의 전월을 모름 — useSalesTrend.ts 95-98행 쪽 자르기 전 계열에서 증감 계산 후 표에 열 추가"
+ },
+ {
+  "id": "fe-e-09",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "PurchaseTrendChart.tsx가 이미 series와 totalAmount를 받아(18-20행) 71행 기간 합계 옆에 totalAmount/series.length로 월평균 표시 가능 — 훅·페이지 수정 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/management/PurchaseTrendChart.tsx"
+  ]
+ },
+ {
+  "id": "fe-e-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "세 탭 화면이 useState로 탭 보관(PurchaseLedgerPage 14행, SalesLedgerPage 14행, InstrumentTabsPage 16행); useSessionState.ts 15-28행 기존 세션 보존 훅의 문자열 시그니처 확인 필요"
+ },
+ {
+  "id": "fe-e-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ListTable.tsx 135행 usePersistedState의 3번째 반환값 reset을 버리고 있어 팝오버(242-262행)에 초기화 버튼 추가; usePersistedState.ts 56-66행 reset 동작 확인"
+ },
+ {
+  "id": "fe-e-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserActivityAuditPage.tsx 42행 요청 URL 열, activityLogExcel.ts 24행 요청 URL 항목 교체; activityLogApi.ts 36행 userAgent 필드 존재 확인"
+ },
+ {
+  "id": "fe-e-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ClientSelectDialog.tsx 31-36행·ClientSelectDialogForUnitPrice.tsx 37-42행이 businessNo를 매핑하지 않음; clientApi.ts 30행 ClientRes.businessNo 확인"
+ },
+ {
+  "id": "fe-e-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SystemConfigPage.tsx 137-151행 handleSave에 config 대비 module.equipment/instrument Y→N 비교 후 확인 추가; confirm.tsx 77행 showConfirm 사용법 확인"
+ },
+ {
+  "id": "fe-e-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useActivityLogFeed.ts 32행 autoSync가 useState(true)로 시작; usePersistedState.ts 34-67행 기존 영속 훅으로 교체"
+ },
+ {
+  "id": "fe-e-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "EntitySelectDialog.tsx 146-151행·MultiEntitySelectDialog.tsx 159-164행이 Enter/버튼으로만 applied 갱신(품목 규격 창은 이미 디바운스); useDebouncedValue.ts 17행 재사용"
+ },
+ {
+  "id": "fe-e-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useInstrumentRegistry.ts 137-157행 handleDelete에 이력 조회 선검사 추가; instrumentApi.ts 47-74행 fetchInstrumentHistories({instrumentSq}) 확인"
+ },
+ {
+  "id": "fe-e-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseLedgerFilterBar.tsx·SalesSearchBar.tsx 모두 31-60행에 키 처리 없이 검색 버튼 onClick만 있음 — 각 검색바에 Enter 처리 추가"
+ },
+ {
+  "id": "fe-e-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useReceivableForm.ts 104행 선택 순서대로 details에 붙이고 receivablesCalc.ts 13-19행이 받은 순서로 누계 — 출하일 정렬 위치 결정에 두 파일 필요"
+ },
+ {
+  "id": "fe-e-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipResultPickerModal.tsx 15/67행 단건 onPick, useReceivableForm.ts 99-107행 단건 추가 후 창 닫기, ReceivablesFormPage.tsx 233행 onPick 연결 — 세 곳 모두 변경"
+ },
+ {
+  "id": "fe-e-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "신규 useInstrumentEntryForm.ts 94-125행 handleAddRow, 수정 InstrumentRegistryUpdatePage.tsx 99-115행 handleSave에 검증 추가; 단위(일/주/달/년)는 instrumentFormModel.utils.ts 5행 — 공통 환산 판정 위치"
+ },
+ {
+  "id": "fe-e-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useSalesLedgerList.ts 39행·usePurchaseLedger.ts 38행 useState(50), useReceivablesList.ts 34행 useClientPagedList(rows) 기본 50(useClientPagedList.ts 26행) — 초기 크기 인자 확인 필요"
+ },
+ {
+  "id": "fe-e-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "useSalesLedgerList.ts 135-147행 pickedGroup 먼저 설정·실패 시 [] , SalesLedgerListPage.tsx 26행 발행은 pickedGroup만 확인 — 두 파일 수정"
+ },
+ {
+  "id": "fe-e-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseGroupDetailDialog.tsx 25행·SalesDetailDialog.tsx 32행이 가운데 고정 배치; useDraggableModal.ts 반환값(offset/beginDrag 등, LotSelectModal 60행 사용례) 확인"
+ },
+ {
+  "id": "fe-e-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "고정 문구 catch: useInstrumentRegistry.ts 133/155행, useInstrumentEntryForm.ts 193행, useCalibrationLogWorkspace.ts 138/160행, useCalibrationEntryForm.ts 179행; apiError.ts 58행 showApiError. InstrumentRegistryUpdatePage.tsx 113행은 이미지 업로드 전용 별도 문구라 필수 아님"
+ },
+ {
+  "id": "fe-e-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "두 추이 화면에 버튼 없음; 확정 조건(activeFilter/committedFilter)은 훅 밖으로 반환되지 않아(useSalesTrend 110-129행, usePurchaseTrend 111-130행) 훅 수정 필요; excelDownload.ts 57행 buildExcelFileName 조건 인자"
+ },
+ {
+  "id": "fe-e-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseLedgerFilterBar.tsx에 초기화 버튼·콜백 없음; usePurchaseLedger.ts 103-112행·usePurchaseTrend.ts 73-79행에 초기화 함수 추가, PurchaseLedgerListPage·PurchaseTrendChartPage(20-29행)에서 연결"
+ },
+ {
+  "id": "fe-e-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "네 훅 모두 draft·확정 기간을 빈 값으로 시작(useSalesLedgerList 22-31행, usePurchaseLedger 21-30행, useSalesTrend 15-25행, usePurchaseTrend 17-25행); dateToday.ts 36행 daysAgoYmd로 기간 계산"
+ },
+ {
+  "id": "fe-e-29",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "거래처·직원 선택 창(ClientSelectDialog 40행, ClientSelectDialogForUnitPrice 46행, EmployeeSelectDialog 81행)은 모두 EntitySelectDialog(84-85행 console만) 사용; MultiEntitySelectDialog는 품목·자재 다건 창에만 쓰여 요청 범위 밖",
+  "fixed_paths": [
+   "mes_fe/src/app/components/common/EntitySelectDialog.tsx",
+   "mes_fe/src/app/pages/management/usePurchaseGroupDetail.ts",
+   "mes_fe/src/app/pages/management/useSalesDetailPopup.ts",
+   "mes_fe/src/app/pages/management/collection/useReceivableForm.ts"
+  ]
+ },
+ {
+  "id": "fe-e-30",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "반올림 지점은 SalesTrendChart.tsx 32/55행, SalesTrendTable.tsx 48/59행, PurchaseTrendChart.tsx 49/71행, PurchaseTrendTable.tsx 48/59행의 Math.round뿐 — Math.trunc로 바꾸면 되고 numberFormat.ts 수정·열람 불필요",
+  "fixed_paths": [
+   "mes_fe/src/app/pages/management/SalesTrendChart.tsx",
+   "mes_fe/src/app/pages/management/SalesTrendTable.tsx",
+   "mes_fe/src/app/pages/management/PurchaseTrendChart.tsx",
+   "mes_fe/src/app/pages/management/PurchaseTrendTable.tsx"
+  ]
+ },
+ {
+  "id": "be-d-01",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentReportService.toItemRes(273-285)가 좌·중·우 원값만 채우고 ItemRes(ShipmentReportDto 101-112)에 평균 칸이 없으며, ShipmentReportItem.getWeightAverage(95-105)를 재사용해야 함"
+ },
+ {
+  "id": "be-d-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "getInitData/applyHeader(ShipmentReportService 136-172)와 toEntity/toRes에 거래처명이 없고, ShipmentReport 헤더 컬럼 추가 필요, 원천은 ShipmentOrderDetail.customerName(56)"
+ },
+ {
+  "id": "be-d-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "TradeStatementService.fillBuyer(158-168)가 거래처를 이미 읽으나 InitRes(TradeStatementDto 135-143)에 인수자 칸이 없고 담당자명은 Customer.chargerName(58-59)"
+ },
+ {
+  "id": "be-d-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProcessInspectResultService.rebuildWithFirstVal(297-319)이 종품값을 복사하면서 inspectPhase를 PHASE_FIRST로 덮어써 완료 상태가 사라짐"
+ },
+ {
+  "id": "be-d-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ProductionController에 확정 진입점이 없고 ProductionService.updatePlan/deletePlanList(413-447)에 확정 검사가 없음, ProductionPlan.isConfirmed(147)만 있고 확정 전이 메서드 없음, 거부 코드는 ErrorCode에서 선택"
+ },
+ {
+  "id": "be-d-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "rebuildDetails가 상세 remark를 저장(WorkOrderService 268-276)하나 toDetailRes(180-195)와 WorkOrderDto.DetailRes(73-84)에 비고가 없음"
+ },
+ {
+  "id": "be-d-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentReportService.save(83-94)에 기간 검증이 없고 이 서비스는 ErrorCode를 쓰지 않아 COMMON_INVALID_PARAMETER 등 코드 선택에 ErrorCode 열람 필요"
+ },
+ {
+  "id": "be-d-08",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "태블릿 페이징 쿼리 정렬이 InventoryAuditTargetQueryRepository 75행 ORDER BY item_code 이며 같은 쿼리에 warehouse_loc/storage_loc 컬럼이 있음"
+ },
+ {
+  "id": "be-d-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WorkOrderService.createWorkOrder(232-254)에 계획 연결·확정 처리가 없고 SaveReq에 planSq 없음, ProductionPlanRepository 주입과 ProductionPlan 확정 전이(isConfirmed 147) 필요, 거부 코드는 ErrorCode에서 선택"
+ },
+ {
+  "id": "be-d-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WorkOrderService.toRes(131-178)에 실적·검사 정보가 없음, ProductionWorkResultRepository.findByWorkOrderSqIn·WorkResult.total*Qty(70-77)·ProcessInspectResultRepository.findByWorkOrderSqIn·ProcessInspectResult.isCompleted 사용"
+ },
+ {
+  "id": "be-d-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "WorkResultService.getDefectStatus(686-690)가 품번·품명을 넘기지 않고 ProductionWorkResultDetailRepository.findDefects(96-110)에 품목 조건이 없음(SearchReq에는 itemCode/itemName 존재)"
+ },
+ {
+  "id": "be-d-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "mapToDetailRes(WorkResultService 771-787)와 WorkResultDto.DetailRes에 작업일자·라인이 없고 WorkResultDetail.workResult(43-45)→WorkResult workDate/lineName 경유 필요"
+ },
+ {
+  "id": "be-d-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "원료투입 조회 getInputRecords가 MaterialInputRecordRepository.findByWorkOrderSq(33-38) 순서를 그대로 쓰며 ORDER BY가 없음"
+ },
+ {
+  "id": "be-d-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInputService.saveData(459-475)가 totalActualWeight/errorRate를 비워 두고 RawRes(MaterialInputDto 164-177)에 오차율 없음, MaterialInputDetail.sumUsage(66)·MaterialInput.errorRate(70) 사용"
+ },
+ {
+  "id": "be-d-15",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialStockService.deleteStockList(145-152)가 deleteAllById만 호출해 이력이 없음, MaterialStockHistory 빌더 필드로 삭제 이력 기록"
+ },
+ {
+  "id": "be-d-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StockController /list(\"자재 재고 현황 목록 조회\")→MaterialStockService.mapToRes 208행이 currentQty로 SHORT 판정, 같은 곳에 availableQty(182) 있음"
+ },
+ {
+  "id": "be-d-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "StockController /history/list(48-53)가 stockSq만 넘기고 MaterialStockHistoryRepository.findByStockSqOrderByRegDtDesc(17)에 기간 조건이 없음, SearchReq에 기간 칸 없음, regDt는 MaterialStockHistory 필드"
+ },
+ {
+  "id": "be-d-18",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InventoryAuditRepository.findAllWithDiff(30-39)가 diffQty <> 0 조건만 있어 0.01 미만 차이도 포함됨"
+ },
+ {
+  "id": "be-d-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InspectStandardService.buildRevision(189-198)이 revNo를 그대로 저장해 빈 차수가 null로 남음, InspectStandard.revisions(83-85)·InspectRevision.revNo(41)로 최대 차수 계산"
+ },
+ {
+  "id": "be-d-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InspectStandard.revisions의 @OrderBy(\"revNo ASC\")(83)가 상세 응답 순서를 결정함"
+ },
+ {
+  "id": "be-d-21",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InspectStandardDto.Res.from(60-83)에 최근 개정일 칸이 없음, InspectRevision.revDate(44)의 최댓값 계산"
+ },
+ {
+  "id": "be-d-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "종품 저장 시 ProcessInspectResultService.save(270-273)가 updateLastVal(lastVal, passFail)만 호출하고 ProcessInspectResult.updateLastVal(115-119)이 검사자·검사일을 갱신하지 않음"
+ },
+ {
+  "id": "be-d-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "/list(getList 235-241)가 쓰는 ProcessInspectResultDto.Res(74-117)에 스냅샷 항목명·기준값·상한·하한이 없음, 값은 ProcessInspectResult 스냅샷 필드(78-104)에 저장돼 있음"
+ },
+ {
+  "id": "be-d-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentHistoryService.assembleCard(139-155)가 교정 정보를 안 채우고 CardRes에 칸 없음, MeasuringInstrument.calibCycle/lastCalibDate/nextCalibDate(66-76)"
+ },
+ {
+  "id": "be-d-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InstrumentHistoryService.deleteHistories(227-232)가 deleteAllById로 물리 삭제, InstrumentHistory에는 useYn(70)만 있고 끄는 메서드 없음"
+ },
+ {
+  "id": "be-d-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialInboundService.createInbound에 누적 입고량 검증 없음, MaterialInboundRepository 합계 조회 추가, MaterialInbound.orderDtlSq(50)·inspectStatus, PurchaseOrderDetail.orderQty(47), 거부 코드는 ErrorCode에서 선택"
+ },
+ {
+  "id": "be-d-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentService.getOrderList(321-360)에 발행 여부가 없고 TradeStatementRepository·ShipmentReportRepository에 단건 findByShipOrderSq만 있어 묶음 조회 추가 필요, OrderListItemRes에 칸 추가"
+ },
+ {
+  "id": "be-d-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "ShipmentOrderRepository.findBySearchCondition(23-34)이 예정일만 조건으로 쓰고 OrderSearchReq에 거래처명이 없으며 ShipmentService.getOrderList(322-323)가 날짜만 전달"
+ },
+ {
+  "id": "be-d-29",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "InspectStandardService.delete(200-207)가 무조건 deleteAllById, ProcessInspectResultRepository에 기준서별 존재 조회 없음, ProcessInspectResult.inspectStdSq(52) 기준, InspectStandard.updateInfo(126)/useYn"
+ },
+ {
+  "id": "be-d-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "MaterialStockService.mapToRes(178-211)가 MaterialStockDto.Res.customerName을 채우지 않음, MaterialInbound.purchaseLotNo/orderDtlSq→PurchaseOrderDetail.purchaseOrder(37-40)→PurchaseOrder.customerSq(52) 경로 필요"
+ },
+ {
+  "id": "be-e-01",
+  "verdict": "틀림",
+  "kind": "scope",
+  "reason": "수주정보 화면은 keyword를 보내지 않고 응답 전체를 받아 거래처명만 화면에서 거른다(mes_fe SalesOrderBoardPage.tsx:84-91, orderListSummary filterByCustomerName). 응답에 품목명(details)이 이미 있어 화면 수정만으로 해결되며 SalesOrderRepository.java:25,47의 keyword 쿼리는 수정·열람이 필요 없다",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-e-02",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesStatusService.java:174-181 그룹 SQL 대체단가가 start_date DESC 최신분을 고르고 상세(262-309 resolveFallbackPrice)는 출하일 기준 단가를 써서 같은 서비스 한 파일 수정으로 맞출 수 있다"
+ },
+ {
+  "id": "be-e-03",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "BomService.java:53-75 신규는 중복 구성품만, 수정은 검사 없이 updateInfo하므로 제품=구성품 차단을 이 서비스에 넣으면 된다"
+ },
+ {
+  "id": "be-e-04",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "dashboardClient.ts:132,138에 durationHours·avgMttrHours가 이미 있고 FacilityReliabilityBoard.tsx:51-90 카드·최근 이력 행이 이를 쓰지 않아 화면 한 파일만 수정"
+ },
+ {
+  "id": "be-e-05",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderController.java:106-117 download가 Paths.get(uploadBaseDir).resolve(filePath)로 정규화·범위 검사 없이 파일을 내주므로 이 컨트롤러 수정으로 충분"
+ },
+ {
+  "id": "be-e-06",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UserAuthController.java:50이 @Valid로 SaveReq를 검증하고 UserAuthDto.java:48 password에 규칙이 없으므로 DTO에 조건부 패턴 검증을 걸면 된다"
+ },
+ {
+  "id": "be-e-07",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardController.java:56-58→DashboardService.java:34-35→DashboardFactoryService.java:299-304(캐시키·연 단위 집계)로 year만 전달되고 dashboardClient.ts:385-386, PlanActualBoard.tsx:36-45도 연도만 사용하므로 다섯 파일 모두 수정 필요"
+ },
+ {
+  "id": "be-e-08",
+  "verdict": "틀림",
+  "kind": "scope",
+  "reason": "단가 이력 화면은 fetchUnitPriceList()로 전체를 받아 폭·길이·구분 조건을 화면에서 거른 historyData를 갖고 있다(mes_fe UnitPriceHistoryPage.tsx:59-97). 서버 SearchReq(UnitPriceDto.java:24-39)에는 폭·길이 조건도 없어, 같은 조건 그대로의 엑셀은 화면 XLSX 출력으로 해결되며 백엔드 5개 파일은 필요하지 않다",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-e-09",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "JwtAuthenticationFilter.java:31-34가 토큰 유효성만 보고 인증을 채우고 SecurityConfig.java:71에서 직접 생성하므로 두 파일 수정, StaffRepository.java:29 조회·Staff.java:77,84 useGb·leaveDate·JwtTokenProvider.java:71 주체 확인이 필요"
+ },
+ {
+  "id": "be-e-10",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "거래처원장은 서버 그룹 페이징(PurchaseStatusController.java:29, PurchaseStatusService.java:232-291)이라 서버 엑셀 출력이 자연스럽고 ExcelStreamWriter·ExcelColumn 공용 패턴과 DTO 항목 확인이 필요"
+ },
+ {
+  "id": "be-e-11",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "Notice·NoticeDto에 기간 필드가 없고 NoticeService.java:36-39 update, NoticeRepository.java:16 게시 조회, DashboardLogisticsService.java:349-350 모니터 공지가 상태만 본다. NoticeBoard 갱신 주기 0은 기존 숨김 처리도 같아 요청 범위 밖"
+ },
+ {
+  "id": "be-e-12",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesOrderService·PurchaseOrderService 저장이 거래처·품목 사용 여부를 보지 않으며 Customer.java:86 use_yn, Item.java:108 useYn 확인과 ErrorCode 선택이 필요"
+ },
+ {
+  "id": "be-e-13",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "DashboardKpiService.java:106,133은 전체 outlierCount만 세고 KpiByLine(146-157)에 건수가 없어 서비스·DTO·클라이언트 타입·ThroughputBoard 카드(258-262) 모두 수정"
+ },
+ {
+  "id": "be-e-14",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "KioskConfigDialog.tsx:6-9,103,139가 단일 intervalSec을 저장하고 App.tsx:86-93,180이 같은 간격으로 순환하므로 두 파일 수정"
+ },
+ {
+  "id": "be-e-15",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "공지 등록·수정 화면이 저장 전에 빈 제목을 막고 \"제목과 내용을 입력해주세요.\"를 띄운다(mes_fe NoticeRegisterPage.tsx:58-59). 설명된 저장·엉뚱한 안내는 화면에서 일어나지 않고 @Valid 누락(NoticeController.java:38,44)은 직접 API 호출에서만 드러난다",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-e-16",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "AuthController.java:21 login에 @Valid가 없어 AuthDto.java:18,22의 @NotBlank가 동작하지 않으며 mes_fe LoginPage는 빈 값을 막지 않아 실패 이력이 쌓인다. 컨트롤러 수정·DTO 확인으로 충분"
+ },
+ {
+  "id": "be-e-17",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseStatusDto.java:20-36 SearchReq에 상단 표용 계정과목 조건이 없고(groupAccountType은 팝업용) PurchaseStatusService의 그룹 SQL(254-268)·건수·추이(318) 경로에 조건을 넣어야 한다"
+ },
+ {
+  "id": "be-e-18",
+  "verdict": "틀림",
+  "kind": "premise",
+  "reason": "화면 수정은 기존 PK 없이 폭을 포함한 새 이력을 만든다(mes_fe UnitPriceStandardRegisterPage.tsx:158-174, \"새 이력이 추가되었습니다\"). 서비스 신규 분기(UnitPriceService.java:155-156, buildNew 185)가 폭을 저장하므로 폭이 반영되지 않는 일은 생기지 않고, 폭을 무시하는 PK 갱신 분기(158-163)는 화면이 호출하지 않는다",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-e-19",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "UnitPriceService.java:111-143 판매가능 품목 조립이 단가 use_yn만 거르고 품목은 존재 여부만 보므로 Item.useYn(Item.java:108) 확인 후 제외하면 된다. ProductSelectDialog가 이 API를 쓴다"
+ },
+ {
+  "id": "be-e-20",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CustomerService.java:55-63 수정이 코드를 넘기지 않고 Customer.java:100 updateInfo에 코드 인자가 없으며, 중복 검사는 CustomerRepository.java:15,17 조회로 판단한다. UpdateReq는 SaveReq의 customerCode를 이미 상속"
+ },
+ {
+  "id": "be-e-21",
+  "verdict": "틀림",
+  "kind": "scope",
+  "reason": "자금관리 목록은 기간 내 전체 행을 거래처 코드·명칭과 함께 받아 화면에서 페이지를 나눈다(mes_fe useReceivablesList.ts:19-34, CollectionDto.java:74-77 ListRes). 거래처 필터는 화면 수정만으로 되며 DTO·서비스·저장소 변경은 필요 없다",
+  "fixed_paths": []
+ },
+ {
+  "id": "be-e-22",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CollectionService.java:36 VAT_RATE 0.1 고정으로 후보 금액을 계산하며 SalesOrderDetail.java:40-42 상위 수주 연관과 SalesOrder.java:70-71 tax_apply_yn·세율 확인이 필요"
+ },
+ {
+  "id": "be-e-23",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "SalesOrderService.java:144-150이 기존 줄을 clear하고 appendDetails로 새로 만들며 SalesOrder.java:99 orphanRemoval이라 행 ID가 바뀐다. SalesOrderDetail 갱신 메서드 추가와 SalesOrderDto.java:89 orderDtlSq 확인이 필요"
+ },
+ {
+  "id": "be-e-24",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommonInfoService.java:61-75 일괄 등록이 세부코드 중복을 검사하지 않고 CommonDetailRepository에 분류+코드 존재 조회가 없으며 중복 오류 코드(ErrorCode.java:28) 선택이 필요"
+ },
+ {
+  "id": "be-e-25",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "CommonInfoDto.java:70-85 UpdateReq에 항목명이 없고 CommonInfoService.java:160-170 수정이 세부항목만 갱신하며 CommonGroup.java:29 groupName 변경 메서드가 없어 세 파일 수정"
+ },
+ {
+  "id": "be-e-26",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "BomService.java:43-83 저장에 비중 합계 검사가 없어 BomLineRepository.java:16 기존 줄 조회, BomLine.java:51-52 ratio, ErrorCode 입력값 오류 코드를 사용해야 한다"
+ },
+ {
+  "id": "be-e-27",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "퇴사일을 저장하는 경로는 StaffService.java:86,105 등록·수정뿐이며 선후 검사가 없어 서비스 수정과 ErrorCode 선택으로 충분"
+ },
+ {
+  "id": "be-e-28",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "PurchaseOrderService.java:157이 단가 null을 0으로 저장하며 UnitPriceRepository.java:45 findBySearchCondition(baseDate) 기준일 조회, UnitPrice 금액·시작일, PriceType.BUY 확인이 필요"
+ },
+ {
+  "id": "be-e-29",
+  "verdict": "틀림",
+  "kind": "extra",
+  "reason": "변경 전후 값은 SystemConfigService.java:60 updateConfigs만 알므로 여기서 UserActivityLogService(recordCurrent/recordAuto)와 ActivityActionType.UPDATE로 남기면 된다. ActivityLoggingAspect.java의 PUT→UPDATE 자동 적재(SystemConfigController.java:40)는 그대로 두어도 요청이 충족되어 중복 제거용 수정은 요청 범위 밖",
+  "fixed_paths": [
+   "mes_backend/mes/src/main/java/com/mes/domain/system/service/SystemConfigService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/activitylog/service/UserActivityLogService.java",
+   "mes_backend/mes/src/main/java/com/mes/domain/activitylog/entity/ActivityActionType.java"
+  ]
+ },
+ {
+  "id": "be-e-30",
+  "verdict": "맞음",
+  "kind": "ok",
+  "reason": "다운로드는 GET /api/purchase-order/download(PurchaseOrderController.java:106-108)인데 ActivityLoggingAspect classify가 GET은 숫자 단건만 READ_DETAIL로 남겨 기록되지 않으므로 Aspect 분류와 ActivityActionType 행위 코드 추가가 필요"
+ }
+]
