@@ -1,0 +1,29 @@
+{
+  "workflow_id": "d91c92d1-8f7b-4e45-96e8-8a4fa958c970",
+  "status": "review",
+  "total": 118,
+  "verified": 118,
+  "failures": [],
+  "labels_checked": 154,
+  "controls_checked": 37,
+  "validation_version": "source.catalog.v1+5010cbb89352adfadef2bf0b61402170f0732023647e1a20ee21a94e9ff1ceea",
+  "adapter_hash": "aca576c2c1d8f4d228d7355e717bf61ab63f503c9c611be363e0396cfeecadce",
+  "validation_hash": "6da7c6d4575d99823c9e97864904e96cc4e50697cadd6c80dfb96826ae100474",
+  "bundle_hash": "33dae027f1aeb5ff8b4f1278434747b85dbab1a68a9e33acd74c95bed9aa1f24",
+  "execution_seconds": 774.65,
+  "producer": "developer_refinement",
+  "prompt_version": "ui.adapter.v2",
+  "original_failures_preserved": true,
+  "mes_preserved": {
+    "status": "ready",
+    "total_screens": 205,
+    "verified_screens": 205
+  },
+  "it_gate": 409,
+  "auth": "supabase",
+  "ai": "live",
+  "provider": "openai",
+  "model": "gpt-6-luna",
+  "activated": false,
+  "published": false
+}

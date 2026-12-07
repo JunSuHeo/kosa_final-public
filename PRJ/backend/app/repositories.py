@@ -258,7 +258,7 @@ def github_repository(source, path, deadline=None):
         yield client, first
 
 
-def github_get(client, path, *, deadline=None, limit=50_000, raw=False):
+def github_get(client, path, *, deadline=None, raw=False):
     remaining = deadline - time.monotonic() if deadline is not None else None
     if remaining is not None and remaining <= 0:
         raise RepositoryLimit("저장소 분석 시간이 상한을 초과했습니다.")
@@ -278,8 +278,6 @@ def github_get(client, path, *, deadline=None, limit=50_000, raw=False):
             for chunk in response.iter_bytes(chunk_size=8192):
                 if deadline is not None and time.monotonic() >= deadline:
                     raise RepositoryLimit("저장소 분석 시간이 상한을 초과했습니다.")
-                if len(data) + len(chunk) > limit:
-                    raise RepositoryLimit("GitHub 응답이 분석 상한을 초과했습니다.")
                 data.extend(chunk)
         return bytes(data) if raw else json.loads(data)
     except (httpx.HTTPError, ValueError) as error:
@@ -362,14 +360,14 @@ def analyze(source, snapshot):
         )
     with github_repository(source, f"git/commits/{sha}") as (client, commit):
         tree_sha = commit["tree"]["sha"]
-        tree = github_get(client, f"git/trees/{tree_sha}?recursive=1", limit=8_000_000)
+        tree = github_get(client, f"git/trees/{tree_sha}?recursive=1")
         entries = (
             (item["path"], item["mode"], item["sha"], item.get("size", 0))
             for item in tree["tree"] if item["type"] != "tree"
         )
 
         def read_blob(oid):
-            content = github_get(client, f"git/blobs/{oid}", limit=MAX_FILE_BYTES, raw=True)
+            content = github_get(client, f"git/blobs/{oid}", raw=True)
             if hashlib.sha1(f"blob {len(content)}\0".encode() + content).hexdigest() != oid:
                 raise RepositoryError("GitHub 파일의 객체 해시를 검증할 수 없습니다.")
             return content
@@ -402,7 +400,7 @@ def source_history(source, sha, files):
             commit_sha = entry["sha"]
             if not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
                 continue
-            commit = github_get(client, f"commits/{commit_sha}?per_page=100", deadline=deadline, limit=1_000_000)
+            commit = github_get(client, f"commits/{commit_sha}?per_page=100", deadline=deadline)
             items.append((commit_sha, commit["commit"]["message"], [f["filename"] for f in commit["files"]]))
         return history_documents(items, files)
 

@@ -1,6 +1,6 @@
 // Reviewed source adapters mount originals; only this owned bridge applies proposed changes.
 import catalog from './catalog.js';
-let current=null,all=[],key='',pending=Promise.resolve(),observer,restorers=[],owned=new WeakSet(),activeEntry=null,activeChanges=[],sourceTransition=null;
+let all=[],key='',pending=Promise.resolve(),observer,restorers=[],owned=new WeakSet(),activeEntry=null,activeChanges=[],sourceTransition=null;
 const post=value=>parent.postMessage(value,'*');
 function reset(){for(const restore of restorers)restore();restorers=[];owned=new WeakSet();}
 function element(entry,id){
@@ -48,6 +48,21 @@ function apply(entry,changes){
   }
  }
 }
+function followSource(route){
+ const routeKey=value=>{const url=new URL(value,'https://source-ui.invalid');return url.pathname+url.search+url.hash;};
+ const headings=[...document.querySelectorAll('h1,[role="dialog"] h2,dialog h2')].filter(node=>node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden').map(node=>node.textContent.trim());
+ const routes=route?catalog.screens.filter(candidate=>routeKey(candidate.route)===routeKey(route)):[];
+ const matches=(routes.length?routes:catalog.screens).filter(candidate=>headings.includes(candidate.title?.trim())||headings.includes(candidate.expected_text.trim()));
+ const entry=routes.length===1?routes[0]:matches.length===1?matches[0]:null;
+ if(!entry){
+  if(route&&activeEntry&&routeKey(route)!==routeKey(activeEntry.route)){reset();key='';activeEntry=null;activeChanges=[];sourceTransition=null;}
+  return;
+ }
+ if(entry.id===activeEntry?.id)return;
+ reset();key='';activeEntry=entry;activeChanges=[];sourceTransition=entry.id;
+ const planned=all.find(item=>item.source_screen_id===entry.id);
+ if(planned)post({type:'studio-navigate',screenId:planned.id});
+}
 async function mount(screen,changes){
  const entry=catalog.screens.find(s=>s.id===screen.source_screen_id);if(!entry)throw Error('고정된 원본 화면이 없습니다.');
  const next=JSON.stringify([entry.id,changes]);if(key===next)return;key=next;
@@ -57,23 +72,17 @@ async function mount(screen,changes){
  await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
  apply(entry,changes);
  observer=new MutationObserver(()=>{observer.disconnect();try{
-  const headings=[...document.querySelectorAll('h1,[role="dialog"] h2,dialog h2')].map(node=>node.textContent.trim());
-  const destinations=catalog.screens.filter(candidate=>candidate.id!==activeEntry.id&&headings.includes(candidate.expected_text.trim()));
-  if(destinations.length===1){
-   reset();activeEntry=destinations[0];activeChanges=[];sourceTransition=activeEntry.id;
-   const planned=all.find(item=>item.source_screen_id===activeEntry.id);
-   if(planned)post({type:'studio-navigate',screenId:planned.id});
-  }else apply(activeEntry,activeChanges);
+  followSource(window.__studioBrowser?.active?window.__studioBrowser.location.pathname+window.__studioBrowser.location.search+window.__studioBrowser.location.hash:null);
+  apply(activeEntry,activeChanges);
  }catch(error){post({type:'studio-error',message:error.message});}finally{observer.observe(document.body,{childList:true,subtree:true,characterData:true});}});
  observer.observe(document.body,{childList:true,subtree:true,characterData:true});
- current=screen;window.__studioLastRendered=entry.id;
+ window.__studioLastRendered=entry.id;
  post({type:'studio-rendered',screenId:screen.id});
 }
 const reposition=()=>document.querySelectorAll('[data-studio-control]').forEach(control=>control.__studioPosition?.());
 window.addEventListener('resize',reposition);window.addEventListener('scroll',reposition,true);
 window.__studioSourceNavigation=route=>{
- const entry=catalog.screens.find(s=>s.route===route),planned=entry&&all.find(s=>s.source_screen_id===entry.id);
- if(planned&&planned.id!==current?.id)post({type:'studio-navigate',screenId:planned.id});
+ try{followSource(route);}catch(error){post({type:'studio-error',message:error.message});}
 };
 window.addEventListener('message',event=>{
  if(event.source!==parent||event.data?.type!=='studio-screen'||event.data?.version!==2)return;

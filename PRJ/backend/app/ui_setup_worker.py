@@ -1,7 +1,10 @@
 """Trusted source/model coordinator; repository/adapter code only runs in an offline executor."""
 import json
+import logging
 from pathlib import Path
 import shutil
+import subprocess
+import tempfile
 import time
 from psycopg.types.json import Jsonb
 from .config import settings
@@ -42,12 +45,43 @@ def reuse_source(source,snapshot,work):
     return collect(source,snapshot,work)
 
 
+def ensure_source_archive(row,source,snapshot,work):
+    archive=work/'source.tar'
+    if archive.is_file():return
+    # The DB checkpoint can survive loss of the coordinator's work volume.
+    try:
+        with tempfile.TemporaryDirectory(dir=work) as directory:
+            staging=Path(directory)
+            inventory,apps=collect(source,snapshot,staging)
+            if inventory!=row['inventory'] or apps!=row['apps']:
+                raise ValueError('복구한 원본 파일 목록 또는 앱 목록이 준비 당시와 다릅니다. 원본 준비를 다시 시도해 주세요.')
+            (staging/'source.tar').replace(archive)
+    except (OSError,subprocess.SubprocessError) as error:
+        raise RepositoryError('고정 커밋의 원본 파일을 복구하지 못했습니다. 저장소 접근 권한과 작업 볼륨을 확인하고 재시도해 주세요.') from error
+
+
 def reuse_adapter(row,snapshot,work):
     if row['feedback']:return False
     with connect() as c:
-        old=c.execute("SELECT u.* FROM studio_ui_setups u JOIN studio_code_snapshots s ON s.id=u.snapshot_id WHERE u.source_id=%s AND s.commit_sha=%s AND u.app_path=%s AND u.status='ready' AND u.prompt_version=%s ORDER BY u.created_at DESC LIMIT 1",
-                      (row['source_id'],snapshot['commit_sha'],row['app_path'],row['prompt_version'])).fetchone()
-    if not old or old['validation']['validator_version']!=validator_version():return False
+        old=c.execute("""SELECT u.* FROM studio_ui_setups u JOIN studio_code_snapshots s ON s.id=u.snapshot_id
+                         WHERE u.source_id=%s AND s.commit_sha=%s AND u.app_path=%s AND u.prompt_version=%s
+                           AND (u.status='ready' OR (u.status IN ('review','rejected') AND u.provider=%s AND u.model=%s AND u.ai_mode=%s))
+                         ORDER BY (u.status='ready') DESC,u.created_at DESC,u.id DESC LIMIT 1""",
+                      (row['source_id'],snapshot['commit_sha'],row['app_path'],row['prompt_version'],row['provider'],row['model'],row['ai_mode'])).fetchone()
+    if not old or old['status']=='rejected':return False
+    report=old['validation']
+    if report.get('validator_version')!=validator_version():return False
+    if old['status']=='review':
+        # Only carry forward the draft. A new setup must build and verify its own bundle.
+        adapter=old['adapter']
+        if (adapter.get('kind')=='builtin_mes' or old['inventory']!=row['inventory'] or old['apps']!=row['apps']
+                or not report.get('passed') or not report.get('total') or report['total']!=report.get('verified')
+                or flow.digest(adapter)!=old['adapter_hash'] or flow.digest(report)!=old['validation_hash']):
+            return False
+        validate_adapter(adapter,row)
+        update(row,'building',adapter=adapter,adapter_hash=old['adapter_hash'],
+               usage={'mode':'revalidate','source_setup_id':str(old['id'])},error=None)
+        return True
     bundle=Path(settings().native_ui_dir)/str(old['preparation_id'])
     prior=flow.work_root()/str(old['id'])
     if not (bundle/'index.html').is_file() or not (prior/'complete.json').is_file():return False
@@ -120,6 +154,7 @@ def process(row):
         if is_mes(source) and row['app_path']=='mes_fe':
             builtin_mes(row,source,work)
             return False
+        ensure_source_archive(row,source,snapshot,work)
         context=prompt_context(work,{**row,'commit_sha':snapshot['commit_sha']})
         if row['ai_mode']=='mock':
             from .ui_adapter_mock import draft
@@ -136,6 +171,7 @@ def process(row):
         return False
     if row['status'] in ('building','validating'):
         validate_adapter(row['adapter'],row)
+        ensure_source_archive(row,source,snapshot,work)
         request={'kind':'generic','uid':row['executor_uid'],'adapter':row['adapter'],'adapter_hash':row['adapter_hash'],
                  'validator_version':validator_version(),'app_path':row['app_path'],'source_sha256':__import__('hashlib').sha256((work/'source.tar').read_bytes()).hexdigest(),
                  'created_at':int(time.time()),'commit':snapshot['commit_sha']}
@@ -176,7 +212,17 @@ def tick():
         for source in sources:flow.enqueue(c,source)
         row=c.execute('SELECT * FROM studio_ui_setups WHERE status=ANY(%s) ORDER BY created_at,id LIMIT 1',(list(flow.ACTIVE),)).fetchone()
     if not row:return
-    try:process(row)
-    except (RepositoryError,ModelError,OSError,ValueError,KeyError,__import__('subprocess').SubprocessError) as error:
+    try:
+        process(row)
+        if row['status']=='drafting':
+            # Keep the coordinator lane and its work volume through the build handoff.
+            with connect() as c:
+                building=c.execute("SELECT * FROM studio_ui_setups WHERE id=%s AND status='building'",(row['id'],)).fetchone()
+            if building:
+                row=building
+                process(row)
+    except (RepositoryError,ModelError,OSError,ValueError,KeyError,subprocess.SubprocessError) as error:
+        logging.getLogger(__name__).warning('ui_setup_failed setup=%s stage=%s type=%s errno=%s',
+                                            row['id'],row['status'],type(error).__name__,getattr(error,'errno',None))
         message=str(error) if isinstance(error,(RepositoryError,ModelError,ValueError)) else '원본 수집·어댑터 생성·격리 실행에 실패했습니다. 연결과 실행 환경을 확인해 주세요.'
         update(row,'failed',error=message[:2000])

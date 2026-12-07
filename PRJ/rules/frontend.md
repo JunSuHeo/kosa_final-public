@@ -215,3 +215,5 @@ MES `ui_runtime.required=true, protocol=2`는 썸네일·상세·직접 편집·
 새 업무 등록은 prepare_ui=true로 모든 저장소를 공통 준비에 등록한다. UiPreparationPanel은 앱/모델 전송 범위 선택·코드/명령/원본 PNG·실패·수정 요청·IT 승인을 제공한다. 미검토 코드는 브라우저에서 실행하지 않는다. SourceSettings는 활성화 후에만 기존 게시 확인을 제공한다. 비교 이미지는 인증된 Blob으로 읽고 정리한다. [공통 계약](../docs/spec/repository-native-ui.md).
 
 공통 bridge/guard의 원본 폼·선택 상태·저장·화면 이동 회귀는 tests/native-source-bridge.spec.ts에서 실제 런타임 파일로 검사한다. scripts/e2e.sh가 검사 환경에 소유 코드만 복사한다.
+
+바닐라 원본의 공통 bridge는 정확한 가상 경로/query를 우선하고 화면에 표시된 제목만 보조로 사용한다. 제목 대응이 모호하면 다른 화면을 고르지 않는다. 같은 iframe의 시안 변경·원본 이동에서 합성 상태를 유지하며 새 iframe은 초기 상태다. native-source-bridge.spec.ts에 일회 초기화·장바구니·뒤로가기·서명 주소·외부 이동·중복 제목 회귀를 포함한다.

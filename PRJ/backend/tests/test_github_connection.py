@@ -167,3 +167,57 @@ def test_github_analysis_continues_past_sixty_seconds(monkeypatch):
     assert elapsed > 60
     assert analysis["files"] == {"README.md": content.decode()}
     assert analysis["excluded"] == {}
+
+
+def test_github_analysis_and_history_accept_large_responses(monkeypatch):
+    from app import repositories
+
+    content = b"# Example\n"
+    commit = "a" * 40
+    tree = "b" * 40
+    oid = sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
+    requests = []
+
+    def github(request):
+        path = request.url.path.removeprefix("/repos/octo/example/")
+        requests.append(path)
+        if path == f"git/blobs/{oid}":
+            return httpx.Response(200, content=content)
+        payloads = {
+            "branches/main": {"commit": {"sha": commit}, "padding": "x" * 50_001},
+            f"git/commits/{commit}": {"tree": {"sha": tree}, "message": "x" * 50_001},
+            f"git/trees/{tree}": {"tree": [
+                {"path": "README.md", "size": len(content), "type": "blob", "sha": oid, "mode": "100644"},
+                {"path": "large.py", "size": 40_001, "type": "blob", "sha": "c" * 40, "mode": "100644"},
+            ], "padding": "x" * 8_000_001},
+            "commits": [{"sha": commit, "commit": {"message": "x" * 50_001}}],
+            f"commits/{commit}": {"commit": {"message": "Update README"}, "files": [
+                {"filename": "README.md", "patch": "x" * 1_000_001},
+            ]},
+        }
+        return httpx.Response(200, json=payloads[path])
+
+    original = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda *args, **kwargs: original(
+        *args, **kwargs, transport=httpx.MockTransport(github)
+    ))
+    source = {"kind": "github", "owner_id": "alice", "repository": "https://github.com/octo/example", "ref": "main"}
+    assert repositories.resolve(source) == (commit, False)
+    analysis = repositories.analyze(source, {"commit_sha": commit})
+    assert analysis["files"] == {"README.md": content.decode()}
+    assert analysis["bytes_read"] == len(content)
+    assert analysis["excluded"] == {"file_limit": 1}
+    assert repositories.source_history(source, commit, analysis["files"]) == [
+        {"sha": commit, "paths": ["README.md"], "message": "Update README"},
+    ]
+    assert f"git/blobs/{'c' * 40}" not in requests
+
+
+def test_github_raw_download_has_no_response_size_limit():
+    from app import repositories
+
+    content = b"x" * 50_001
+    with httpx.Client(base_url="https://api.github.com/", transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=content)
+    )) as client:
+        assert repositories.github_get(client, "git/blobs/example", raw=True) == content

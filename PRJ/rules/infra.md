@@ -145,7 +145,7 @@ backend 이미지에는 Java 구문 분석용 `tree-sitter==0.27.0`과 `tree-sit
 ## 저장소 지식 인덱스 (선택 기능)
 
 - 표준 마이그레이션 이후 migration owner로 `PRJ/backend`에서 `uv run --frozen python -m app.manage enable-source-knowledge`를 실행한다. 관리 명령은 `backend/optional/source_knowledge.sql`을 적용한다. DB 서버에 pgvector가 설치돼 있어야 한다. 이 SQL은 표준 자동 마이그레이션과 별도로 적용하며, 서비스 DB에는 배포 절차에 따라 적용한다.
-- API·worker에 아래 세 값을 함께 설정한다. backend 이미지에는 Graphify 0.9.124가 `/opt/graphify/bin/graphify`에 들어 있다. 앱과 요구하는 `tree-sitter` 버전이 달라 별도 Python 환경을 사용하며, 의존성은 해시를 포함해 `backend/graphify-requirements.txt`에 고정한다. 버전을 올릴 때는 파일 첫 줄의 명령으로 다시 생성하고 `source_knowledge.py`의 `GRAPHIFY_VERSION`과 `repositories.py`의 분석 버전도 변경한다. 호스트에서 직접 실행한다면 같은 파일로 별도 환경을 만들고 그 실행 파일의 절대 경로를 지정한다.
+- API·worker·ui-builder에 아래 세 값을 함께 설정한다. backend 이미지에는 Graphify 0.9.124가 `/opt/graphify/bin/graphify`에 들어 있다. 앱과 요구하는 `tree-sitter` 버전이 달라 별도 Python 환경을 사용하며, 의존성은 해시를 포함해 `backend/graphify-requirements.txt`에 고정한다. 버전을 올릴 때는 파일 첫 줄의 명령으로 다시 생성하고 `source_knowledge.py`의 `GRAPHIFY_VERSION`과 `repositories.py`의 분석 버전도 변경한다. 호스트에서 직접 실행한다면 같은 파일로 별도 환경을 만들고 그 실행 파일의 절대 경로를 지정한다.
 - 임베딩 URL은 서비스 관리자가 통제하는 전용 Ollama 호환 서버를 지정한다. 해당 서버는 코드·커밋 메시지·검색 질문을 처리한다. 로컬 모델을 미리 로드하고, 동일 모델 이름의 가중치를 바꾸지 않는다. 신뢰할 수 없는 저장소를 분석하는 worker의 파일·네트워크 권한은 운영 환경에서 제한한다.
 
 ```dotenv
@@ -161,7 +161,7 @@ IMPLEMENTATION_EVIDENCE_PACK=true
 REVIEW_EVIDENCE_PACK=true
 ```
 
-`make up`은 `infra/dev.compose.yaml`로 위 세 값을 API와 worker에 설정한다. 임베딩 주소의 기본값은 `http://host.docker.internal:11434`다. 다른 주소를 쓰는 장비에서만 `PRJ/.env`에 컨테이너에서 접속할 수 있는 `SOURCE_EMBEDDING_URL`을 설정한다. 컨테이너에서 `localhost`는 컨테이너 자신을 가리킨다.
+`make up`은 `infra/dev.compose.yaml`로 위 세 값을 API·worker·ui-builder에 설정한다. 임베딩 주소의 기본값은 `http://host.docker.internal:11434`다. 다른 주소를 쓰는 장비에서만 `PRJ/.env`에 컨테이너에서 접속할 수 있는 `SOURCE_EMBEDDING_URL`을 설정한다. 컨테이너에서 `localhost`는 컨테이너 자신을 가리킨다.
 
 서비스를 시작하기 전에 worker와 같은 설정의 컨테이너에서 `app.prepare_embedding`을 실행한다. Ollama 연결을 확인하고, 모델이 없으면 내려받는다(약 622MB). 모델의 digest와 실제 임베딩 응답도 확인한다. 하나라도 실패하면 안내를 출력하고 멈추며, 실행 중인 서비스는 바꾸지 않는다. 모델을 바꾸려면 `MODEL_DIGEST`와 분석 버전을 함께 변경하고 저장소를 다시 분석한다.
 
@@ -200,3 +200,11 @@ Environment="OLLAMA_HOST=172.17.0.1:11434"
 ## 저장소 공통 원본 UI 활성화
 
 native-ui overlay는 DB coordinator, 기존 MES 실행기, package/lock만 읽는 ui-dependencies, 네트워크 없는 ui-adapter-executor와 정적 서버를 포함한다. 작업별 UID/no_new_privs와 고정된 toolchain lock을 사용한다. 모델/DB/GitHub 키·원본 archive를 의존성 자식에 전달하지 않는다. 015와 studio-adapter-work·번들·DB의 같은 시점 백업이 필요하다. [공통 실행/보안 계약](../docs/spec/repository-native-ui.md).
+
+바닐라 원본 지원은 기존 구성·볼륨을 사용하며 추가 migration이 없다. 신규 준비는 ui.adapter.v2, 기존 행은 이전 고정 지침을 사용한다. 준비 작업이 유휴일 때 API/worker/ui-builder와 ui-dependencies/ui-adapter-executor에 같은 소유 실행 도구를 반영한다. 실행 중 작업의 도구 해시를 바꾸지 않는다. 원본 저장소는 수정하지 않으며 같은 고정 커밋 재시도로 새 검토 작업을 만든다. 최종 활성화·업무 게시는 IT 사용자가 수행한다.
+
+공통 검증은 고정 Chromium 소프트웨어 렌더러와 글꼴 위치(`--disable-font-subpixel-positioning`), 1920×1080 CSS viewport·deviceScaleFactor=2·reduced-motion을 사용한다. PNG 바이트가 같으면 즉시 통과하고 다른 경우에만 최대 16픽셀·RGB 차이 1·alpha 차이 0의 극소 반올림을 검사한다. DOM·배치는 정확히 같아야 한다. 이 허용은 2026-12-07 사용자 확인으로 무변경 비교에도 적용했다. 독립 input 검사는 새 iframe fixture에서 시작해 이전 검사 값과 실제 세션 상태 보존을 혼동하지 않는다.
+
+개발 Compose의 ui-builder도 API/worker와 같은 knowledge 설정을 상속한다. 분석 버전을 선택하는 준비 worker에서 이 설정이 빠지면 같은 커밋의 오래된 git-text.v2 실패 분석본을 선택할 수 있으므로 세 서버의 분석 버전을 일치시킨다.
+
+Supabase 개발 스택을 수동 갱신할 때도 Makefile의 DEV와 같이 `NATIVE_UI_AUTH_MODE=supabase`를 명시한다. `.env`의 mock 기본값이 준비 coordinator에 적용되지 않도록 실행 뒤 세 서버의 인증 모드를 확인한다. `make up`은 이 인자를 이미 포함한다.

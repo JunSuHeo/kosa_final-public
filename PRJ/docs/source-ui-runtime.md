@@ -118,3 +118,13 @@ UI_RUNTIME_HOST_DIR=/절대경로/ui-runtime-out \
 ## MES 원본 전체 화면 준비
 
 MES는 위의 opt-in v1 대체 표시와 분리된 [원본 UI 계약 v1](spec/native-ui.md)을 사용한다. `infra/native-ui.compose.yaml`의 영속 볼륨·별도 ui-builder·native-ui 서버를 항상 구성하며 특정 호스트 폴더의 존재로 기능을 켜고 끄지 않는다. MES 준비 전 게시·새 대화는 서버에서 차단하고, 실패 시 기본 시안을 표시하지 않는다. 기존 세 어댑터와 다른 저장소의 동작은 유지한다.
+
+## 바닐라 JavaScript 원본 UI
+
+공통 활성화 경로는 [저장소 원본 UI 계약](spec/repository-native-ui.md)을 따른다. 새 준비는 `ui.adapter.v2`를 고정한다. 원본 HTML shell·CSS·진입 모듈을 빌드하고, 소유한 `generic/browser.js`의 가상 location/history를 원본 소스의 빌드 치환으로 연결한다. 실제 iframe 주소·번들 서명은 바꾸지 않는다. 원본은 iframe당 한 번 초기화하고 이후 원본 popstate 라우터를 사용한다. 같은 화면의 시안 변경은 이벤트·타이머를 재설치하지 않는다. 해체 함수 부재만으로 미지원 처리하지 않으며 원본 라우팅으로 실행할 수 없는 앱은 구체적 이유를 남긴다.
+
+메모리 저장소는 같은 iframe에서 유지하고 새 iframe·독립 검증에서는 초기 fixture로 시작한다. 화면 이동은 정확한 원본 경로/query를 우선하고 표시된 제목만 보조로 사용한다. 숨겨진 홈 제목과 중복 제목으로 임의 대응하지 않는다. 원본/무변경 비교는 같은 브라우저·해상도·합성 자료·고정 시간·reduced-motion·고정 Chromium 소프트웨어 렌더러·deviceScaleFactor=2로 수행한다. 기존 v1 작업·승인 번들·MES 전용 어댑터는 유지하며 새 helper를 포함한 실행 도구 내용 해시가 검증 버전을 구분한다.
+
+원본/시안 PNG 바이트가 같으면 즉시 통과하며, 차이가 있을 때만 최대 16픽셀의 RGB 1단계 반올림(alpha 차이 0)을 확인한다. 2026-12-07 사용자 확인으로 무변경 비교에도 기존 라벨 검사와 같은 상한을 적용했다. DOM·배치와 그 이상의 차이는 계속 실패한다.
+
+개발 실행 시 ui-builder는 API/worker와 같은 지식 분석 설정을 사용한다. 같은 고정 커밋의 분석본을 예약/재사용할 때 분석 버전이 달라 과거 실패본으로 되돌아가지 않도록 infra/dev.compose.yaml의 공통 knowledge 설정을 함께 적용한다.
