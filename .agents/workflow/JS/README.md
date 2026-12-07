@@ -39,4 +39,5 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [Wireframes 병합 오류 수정](2026-11-30-wireframes-merge-fix/README.md)
 - [로컬 업무 연결 준비 점검](2026-12-07-local-business-connection-prep/README.md)
 - [코드 검색 평가지표와 골든셋 v3](2026-12-07-retrieval-golden-v3/README.md)
+- [임베딩 모델 비교](2026-12-07-retrieval-embedding-models/README.md)
 - [검색 설정 실험과 LLM 파일 찾기 비교](2026-12-07-retrieval-tuning-llm-compare/README.md)
