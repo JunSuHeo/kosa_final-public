@@ -117,11 +117,12 @@ PR에 **Issue 연결·변경 요약·설계문서 변경·검사 명령과 결�
 
 ## 8. GitHub Runner 등록
 
-- **운영체제:** macOS (ARM64)에 GitHub Actions self-hosted Runner를 등록했습니다.
+- **최초세팅:** 개인 PC (windows wsl)에 runner 세팅.
+- **변경세팅:** macOS (ARM64)에 GitHub Actions self-hosted Runner를 등록.
 - **기본 라벨:** `self-hosted`, `macOS`, `ARM64`
 - **추가 라벨:** `workflow-isolated`
 
-라벨은 작업을 실행할 Runner를 고르는 이름표입니다. GitHub Actions는 위 라벨을 모두 가진 Runner에만 이 워크플로우의 작업을 배정합니다.
+라벨은 작업을 실행할 Runner를 고르는 이름표. GitHub Actions는 위 라벨을 모두 가진 Runner에만 이 워크플로우의 작업을 배정합니다.
 
 ---
 
