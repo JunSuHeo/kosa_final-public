@@ -1993,6 +1993,19 @@ textarea::placeholder {
   font-weight: 600;
   border-radius: 9px;
 }
+.hplan-login .login-submit:not(:disabled) {
+  background-color: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
+}
+.hplan-login .login-submit:hover:not(:disabled) {
+  background-color: #991b1b;
+  border-color: #991b1b;
+}
+.hplan-login .login-submit:active:not(:disabled) {
+  background-color: #7f1d1d;
+  border-color: #7f1d1d;
+}
 .hplan-login .login-footnote {
   margin: 22px 0 0;
   text-align: center;
