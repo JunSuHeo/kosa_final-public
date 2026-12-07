@@ -1,6 +1,6 @@
 """Optional commit-scoped Graphify and semantic search for Studio source snapshots."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import contextmanager
 import json
 import math
@@ -29,6 +29,7 @@ EDGE_WEIGHTS = {"mybatis_mapper": 1.0, "calls": 0.8, "implements": 0.8, "inherit
 OTHER_EDGE_WEIGHT = 0.3
 HOP_DECAY = 0.5
 MAX_MODULES = 10
+MAX_GRAPH_FILES = 200
 
 
 class KnowledgeError(RuntimeError):
@@ -342,3 +343,33 @@ def module_map(graph):
         })
     modules.sort(key=lambda module: (-module["size"], module["path"], module["name"]))
     return [{k: v for k, v in module.items() if k != "size"} for module in modules[:MAX_MODULES]]
+
+
+def file_graph(graph, limit=MAX_GRAPH_FILES):
+    """File-level view of a stored graph: the best-connected files and the links between them."""
+    files = defaultdict(lambda: {"symbols": 0, "communities": Counter(), "degree": 0})
+    for node in graph["nodes"].values():
+        entry = files[node["path"]]
+        entry["symbols"] += node["kind"] != "file"
+        if "community" in node:
+            entry["communities"][node["community"]] += 1
+    links = Counter()
+    for start, end, relation in graph["edges"]:
+        left, right = graph["nodes"][start]["path"], graph["nodes"][end]["path"]
+        if left != right:
+            files[left]["degree"] += 1
+            files[right]["degree"] += 1
+            links[left, right, relation] += 1
+    kept = sorted(files, key=lambda path: (-files[path]["degree"], path))[:limit]
+    keep = set(kept)
+    return {
+        "totals": {"nodes": len(graph["nodes"]), "edges": len(graph["edges"]), "files": len(files)},
+        "files": [{
+            "path": path, "symbols": files[path]["symbols"], "degree": files[path]["degree"],
+            "community": min(files[path]["communities"].items(), key=lambda item: (-item[1], item[0]))[0]
+            if files[path]["communities"] else None,
+        } for path in kept],
+        "links": [{"source": left, "target": right, "relation": relation, "count": count}
+                  for (left, right, relation), count in sorted(links.items()) if left in keep and right in keep],
+        "truncated": len(files) > limit,
+    }

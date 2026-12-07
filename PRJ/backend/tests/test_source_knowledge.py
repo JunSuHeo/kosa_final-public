@@ -12,6 +12,7 @@ import pytest
 from app import main, repositories, source_api, source_knowledge
 from app.config import settings
 from app.db import connect
+from psycopg.types.json import Jsonb
 from test_business_planning import setup_business
 from test_source_planning import git, queue, register, repos, source_body
 
@@ -35,6 +36,33 @@ def test_graph_keeps_only_snapshot_files():
         "concept": {"path": "src/A.java", "name": "Runner", "kind": "concept", "line": 0},
     }
     assert graph["edges"] == [["a", "run", "method"]]
+
+
+def test_file_graph_keeps_best_connected_files_and_counts_links():
+    node = lambda path, kind="code", **extra: {"path": path, "name": path, "kind": kind, "line": 1, **extra}
+    graph = {
+        "nodes": {
+            "a": node("a.py", "file", community=1), "a1": node("a.py", community=2), "a2": node("a.py", community=2),
+            "b": node("b.py", community=1), "c": node("c.py"), "d": node("d.py"),
+        },
+        "edges": [["a1", "b", "calls"], ["a2", "b", "calls"], ["a1", "a2", "calls"], ["b", "a", "imports"],
+                  ["c", "a1", "calls"], ["d", "b", "calls"]],
+    }
+    view = source_knowledge.file_graph(graph, limit=3)
+    assert view["totals"] == {"nodes": 6, "edges": 6, "files": 4}
+    assert view["truncated"] is True
+    # Ties on degree keep the alphabetically first file; d.py loses to c.py.
+    assert view["files"] == [
+        {"path": "a.py", "symbols": 2, "degree": 4, "community": 2},
+        {"path": "b.py", "symbols": 1, "degree": 4, "community": 1},
+        {"path": "c.py", "symbols": 1, "degree": 1, "community": None},
+    ]
+    assert view["links"] == [
+        {"source": "a.py", "target": "b.py", "relation": "calls", "count": 2},
+        {"source": "b.py", "target": "a.py", "relation": "imports", "count": 1},
+        {"source": "c.py", "target": "a.py", "relation": "calls", "count": 1},
+    ]
+    assert source_knowledge.file_graph(graph)["truncated"] is False
 
 
 def test_mybatis_mappers_link_to_their_java_interface():
@@ -657,3 +685,45 @@ def test_vector_paths_rank_files_by_best_chunk_without_rule_files(client, repos,
     # The rule file is dropped before the cap and many.py takes one slot, at its best (second) chunk.
     assert list(hits.items()) == [("many.py", chunk), ("one.py", 0)]
     assert list(with_rules) == ["README.md", "many.py"]
+
+
+def test_code_graph_is_owner_only_and_needs_a_stored_graph(client, repos):
+    source = register(client, "alpha")
+    snapshot = queue(client, source)
+    repositories.process_analysis(snapshot["id"])
+    url = f"/api/sources/{source}/snapshots/{snapshot['id']}/knowledge/graph"
+    with connect() as c:
+        present = c.execute("SELECT to_regclass('public.studio_source_knowledge') IS NOT NULL AS p").fetchone()["p"]
+    if not present:
+        assert client.get(url).status_code == 404
+    graph = {"nodes": {"a": {"path": "a.py", "name": "a.py", "kind": "file", "line": 1},
+                       "b": {"path": "b.py", "name": "b()", "kind": "code", "line": 2}},
+             "edges": [["a", "b", "calls"]]}
+    with connect() as c:
+        c.autocommit = True
+        if not present:
+            c.execute("CREATE TABLE studio_source_knowledge (snapshot_id uuid PRIMARY KEY REFERENCES "
+                      "studio_code_snapshots(id) ON DELETE CASCADE, graph jsonb NOT NULL, graph_version text NOT NULL, "
+                      "embedding_model text NOT NULL)")
+    try:
+        assert client.get(url).status_code == 404
+        with connect() as c:
+            c.execute("INSERT INTO studio_source_knowledge VALUES (%s,%s,%s,%s)",
+                      (snapshot["id"], Jsonb(graph), source_knowledge.GRAPHIFY_VERSION, "fixture"))
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "graph_version": source_knowledge.GRAPHIFY_VERSION, "commit_sha": snapshot["commit_sha"],
+            "totals": {"nodes": 2, "edges": 1, "files": 2}, "truncated": False,
+            "files": [{"path": "a.py", "symbols": 0, "degree": 1, "community": None},
+                      {"path": "b.py", "symbols": 1, "degree": 1, "community": None}],
+            "links": [{"source": "a.py", "target": "b.py", "relation": "calls", "count": 1}],
+        }
+        assert client.get(url, headers={"Authorization": "Bearer local:bob"}).status_code == 404
+        other = register(client, "beta")
+        assert client.get(url.replace(source, other)).status_code == 404
+    finally:
+        if not present:
+            with connect() as c:
+                c.autocommit = True
+                c.execute("DROP TABLE studio_source_knowledge")
