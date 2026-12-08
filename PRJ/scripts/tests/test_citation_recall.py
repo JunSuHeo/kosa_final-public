@@ -72,7 +72,7 @@ def test_measure_stops_on_budget(monkeypatch):
 
 def test_measure_reads_draft_without_approval(monkeypatch):
     def draft(api, source, snapshot, request, record):
-        return {"job": {"status": "waiting_review"}, "proposal": {"candidate": {
+        return {"job": {"status": "waiting_review", "usage": [{"tokens": {"cost": 0.25}}, {"tokens": {}}]}, "proposal": {"candidate": {
             "source_context": {"evidence": [{"path": "a"}, {"path": "b"}]},
             "implementation": {"tasks": [{"id": "t", "existing_targets": ["a#X"], "proposed_targets": []}]}}}}
 
@@ -80,4 +80,4 @@ def test_measure_reads_draft_without_approval(monkeypatch):
     record = c.measure("http://x", {}, {"id": "s"}, {"id": "fe-1", "repo": "mes-fe", "request": "r",
                                                      "expected_paths": ["a", "b"]}, 1, lambda: 1.0, lambda: 1.2)
     assert record["status"] == "ok" and record["recall"] == 0.5 and record["bundle_recall"] == 1.0
-    assert record["openrouter_usage_delta"] == pytest.approx(0.2)
+    assert record["openrouter_usage_delta"] == pytest.approx(0.2) and record["job_cost_usd"] == 0.25

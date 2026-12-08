@@ -83,6 +83,7 @@ def measure(api, source, snapshot, case, repeat, check_budget, read_usage):
         job, proposal = state["job"], state["proposal"]
         record["job"] = {"status": job["status"], "stage": job.get("stage"), "error": job.get("error"),
                          "usage": job.get("usage"), "prompt_version": job.get("prompt_version")}
+        record["job_cost_usd"] = sum((u.get("tokens") or {}).get("cost") or 0 for u in job.get("usage") or [])
         if job["status"] != "waiting_review" or not proposal:
             raise RuntimeError(f"job {job['status']}: {job.get('error')}")
         candidate = proposal["candidate"]
@@ -139,7 +140,8 @@ def summarize(out_dir, golden):
             "by_target": {t: block([row for row in per_case if row["repo"] == t]) for t in TARGETS},
             "incomplete": incomplete,
             "budget_exhausted_runs": sum(r["status"] == "budget_exhausted" for r in all_runs),
-            "openrouter_usage_delta_sum": round(sum(deltas), 6), "per_case": per_case}
+            "openrouter_usage_delta_sum": round(sum(deltas), 6),
+            "job_cost_usd_sum": round(sum(r.get("job_cost_usd") or 0 for r in all_runs), 6), "per_case": per_case}
 
 
 def sources_for(api, golden):
@@ -213,7 +215,8 @@ def main(argv=None):
             (Path(args.out_dir) / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
                                                              encoding="utf-8")
             print(json.dumps({k: result[k] for k in ("all", "by_target", "incomplete", "budget_exhausted_runs",
-                                                     "openrouter_usage_delta_sum")}, ensure_ascii=False, indent=2))
+                                                     "openrouter_usage_delta_sum", "job_cost_usd_sum")},
+                             ensure_ascii=False, indent=2))
             return 0
         if args.command == "register":
             repos = {r["id"]: r for r in golden["repos"]}
