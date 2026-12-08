@@ -1,5 +1,5 @@
-import { businessNames, validationText } from "./businessDisplay";
-import { useEffect, useRef, useState } from "react";
+import { businessNames, plannerDiagnosticText, plannerRequestErrorText, validationText } from "./businessDisplay";
+import { useEffect, useId, useRef, useState } from "react";
 import { ScreenActions } from "./ScreenActions";
 import { api } from "./api";
 import type { Proposal, ReviewItem } from "./types";
@@ -15,36 +15,81 @@ type Props = {
   onDecide: (decision: "approve" | "reject", ack: boolean) => void;
 };
 
-function ReviewQuestion({ item, disabled, save }: {
+type ReviewSelection = { part_id: string; option_index: number; detail?: string };
+type ReviewAnswer =
+  | { action: "confirm" | "defer"; answer: "" }
+  | { action: "change"; answer: string }
+  | { action: "select"; answer: ""; selections: ReviewSelection[] };
+
+function ReviewQuestion({ item, disabled, save, screenChoices }: {
   item: ReviewItem;
   disabled: boolean;
-  save: (action: "confirm" | "change", answer: string) => Promise<boolean>;
+  save: (answer: ReviewAnswer) => Promise<boolean>;
+  screenChoices: Map<string, string>;
 }) {
+  const fieldId = useId();
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(item.answer);
-  const labels = { confirmed: "확인 완료", queued: "반영 대기", recheck: "다시 확인", open: "" };
+  const [text, setText] = useState("");
+  const [draftSelections, setDraftSelections] = useState(() => new Map<string, ReviewSelection>());
+  const parts = item.parts ?? [];
+  const selections = parts.flatMap(part => {
+    const selection = draftSelections.get(part.id);
+    if (!selection) return [];
+    if (!part.options[selection.option_index].requires_detail) return [selection];
+    const detail = selection.detail?.trim();
+    return detail ? [{...selection, detail}] : [];
+  });
+  const labels = { confirmed: "확인 완료", queued: "반영 대기", recheck: "다시 확인", deferred: "결정 보류", open: "" };
+  const prompt = plannerDiagnosticText(item.prompt);
+  const detail = plannerDiagnosticText(item.question);
   return <article className="checklist-item">
     <div className="checklist-labels"><span>{item.blocking ? "결정 필요" : "확인 필요"}</span>
       {labels[item.status] && <strong>{labels[item.status]}</strong>}</div>
     {item.title && <small>{item.title}</small>}
-    <h5>{item.prompt}</h5>
-    {item.question !== item.prompt && <p>{item.question === "이동 대상 와이어프레임이 없습니다." ? "현재 연결된 화면을 찾을 수 없어요." : item.question}</p>}
-    {item.choices.map(choice => <button key={choice} className="secondary small" disabled={disabled}
-      onClick={() => void save("change", choice)}>{choice}</button>)}
+    <h5>{prompt}</h5>
+    {item.assumption && <p><strong>현재 초안 기준</strong> · {item.assumption}</p>}
+    {detail !== prompt && <p>{detail}</p>}
+    {parts.length ? !editing && <form onSubmit={async event => {
+      event.preventDefault();
+      if (selections.length === parts.length && await save({action: "select", answer: "", selections})) {
+        setDraftSelections(new Map());
+      }
+    }}>
+      {parts.map(part => {
+        const selection = draftSelections.get(part.id);
+        return <fieldset key={part.id} disabled={disabled} style={{minInlineSize: 0, margin: ".5rem 0"}}>
+          <legend>{part.prompt}</legend>
+          {part.options.map((option, index) => <div key={index}>
+            <label><input type="radio" name={`${fieldId}-${part.id}`} checked={selection?.option_index === index}
+              onChange={() => setDraftSelections(previous => new Map(previous).set(part.id, {part_id: part.id, option_index: index}))} /> {option.label}</label>
+            {selection?.option_index === index && option.requires_detail && <label>상세 기준 입력
+              <textarea value={selection.detail ?? ""} maxLength={1000} onChange={event => {
+                const detail = event.target.value;
+                setDraftSelections(previous => new Map(previous).set(part.id, {...selection, detail}));
+              }} />
+            </label>}
+          </div>)}
+        </fieldset>;
+      })}
+      <button className="primary small" disabled={disabled || selections.length !== parts.length}>답 저장</button>
+    </form> : item.choices.map(choice => <button key={choice} className="secondary small" disabled={disabled}
+      onClick={() => void save({action: "change", answer: choice})}>{item.choices[0] === "이동 연결 해제" ? screenChoices.get(choice) ?? choice : choice}</button>)}
     {item.answer && <p>선택한 답 · {item.answer}</p>}
     {editing ? <form onSubmit={async event => {
       event.preventDefault();
-      if (await save("change", text.trim())) setEditing(false);
+      if (await save({action: "change", answer: text.trim()})) setEditing(false);
     }}>
       <label>반영할 업무 기준<textarea value={text} maxLength={1000} disabled={disabled}
         onChange={e => setText(e.target.value)} autoFocus /></label>
       <button className="primary small" disabled={disabled || !text.trim()}>답 저장</button>
       <button type="button" className="text-button" disabled={disabled} onClick={() => setEditing(false)}>취소</button>
     </form> : <div className="review-item-actions">
-      {!item.blocking && item.status !== "confirmed" && <button className="secondary small" disabled={disabled}
-        onClick={() => void save("confirm", "")}>네, 맞아요</button>}
-      <button className="secondary small" disabled={disabled} onClick={() => { setText(item.answer); setEditing(true); }}>
-        {item.blocking ? "해결 방법 입력" : "기준 수정하기"}</button>
+      {!parts.length && !item.blocking && item.status !== "confirmed" && <button className="secondary small" disabled={disabled}
+        onClick={() => void save({action: "confirm", answer: ""})}>네, 맞아요</button>}
+      <button className="secondary small" disabled={disabled} onClick={() => { setText(parts.length ? "" : item.answer); setEditing(true); }}>
+        {parts.length ? "직접 입력" : item.blocking ? "해결 방법 입력" : "기준 수정하기"}</button>
+      {item.blocking && item.status !== "confirmed" && item.status !== "deferred" && <button className="text-button" disabled={disabled}
+        onClick={() => void save({action: "defer", answer: ""})}>나중에 결정</button>}
     </div>}
   </article>;
 }
@@ -53,6 +98,11 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const retry = useRef<{ token: string; id: string } | null>(null);
+  const screens = proposal.candidate.screens;
+  const screenChoices = new Map(screens.map((screen, index) => {
+    const sameName = screens.filter(candidate => candidate.title === screen.title);
+    return [`${screen.title} (${screen.id})`, sameName.length > 1 ? `${screen.title} (${index + 1}번째 시안)` : screen.title];
+  }));
   const names = businessNames(proposal.candidate);
   const reasons = [...new Set((proposal.validation?.reasons ?? []).map(reason => validationText(reason, names)))];
   const rows = proposal.review_items ?? [];
@@ -67,9 +117,9 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   const complete = !validating && !blocked && confirmed === rows.length && !proposal.review_correction_pending && (proposal.validation ? proposal.validation.state === "ready" : !proposal.issues.some(issue => issue.severity === "blocking")) &&
     (!!proposal.review_items || !proposal.issues.length);
   const actionCount = proposal.screen_actions?.length ?? 0;
-  const readyHeading = actionCount ? "업무 기준을 확정할 수 있어요" : rows.length ? "모든 항목의 검토를 마쳤어요" : "추가로 검토할 항목이 없어요";
+  const readyHeading = actionCount ? "업무 기준을 확정할 수 있어요" : rows.length ? "모든 업무 질문에 답했어요" : "추가로 검토할 항목이 없어요";
   const readyMessage = actionCount
-    ? `아래에서 IT에 전달할 화면 조치 ${actionCount}건을 확인해 주세요. 현업 확인본을 확정하면 함께 기록돼요.`
+    ? `아래에서 IT에 전달할 화면 조치 ${actionCount}건을 확인해 주세요. 현업 확인본을 확정하면 IT 담당자가 그 버전에서 확인할 수 있어요.`
     : "반영된 내용을 확인한 뒤 현업 확인본으로 확정해 주세요.";
   const disabled = working || saving || validating;
   const path = `/api/projects/${projectId}/proposals/${proposal.id}/review`;
@@ -89,7 +139,7 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     return () => { active = false; };
   }, [path, prepare, attempt]);
   if (proposal.review_needs_preparation) return <section className="draft-checklist" role="status">
-    {error ? <><p>{error}</p><button onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>
+    {error ? <><p>{plannerRequestErrorText(error)}</p><button onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>
       : <><p>{working ? "초안을 정리하고 있어요." : canEdit ? "업무에서 결정할 질문을 모으고 있어요." : "편집 담당자가 검토 목록을 준비하면 확인할 수 있어요."}</p>
         {(working || canEdit) && <progress aria-label="검토 목록 준비 중" style={{width: "100%"}} />}</>}
   </section>;
@@ -111,10 +161,9 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   return <section className="draft-checklist" aria-label="초안 검토 목록">
     <div className="checklist-progress" role="status">
       <h4>{validating ? "초안을 다시 검증하고 있어요" : working ? "초안 처리 중" : complete ? readyHeading : repairStructure ? "초안에 보완할 부분이 있어요" : confirmed === rows.length ? "초안 검증을 마치지 못했어요" : `검토할 항목 · ${confirmed}/${rows.length} 완료`}</h4>
-      <p>{validating ? "확인한 답을 유지하며 초안을 점검하고 있어요. 끝나면 결과가 여기에 표시돼요." : working ? "작업이 끝나면 결과를 확인할 수 있어요." : complete ? readyMessage : repairStructure ? "업무 질문은 모두 확인했어요. 확인한 답을 유지하고 화면 연결과 검수 절차를 보완한 뒤 다시 점검할 수 있어요." : confirmed === rows.length ? "업무 질문은 모두 확인했어요. 다시 검증하면 시스템이 아래 내용을 점검해요." : "원하는 항목부터 확인해 주세요. 저장한 답은 다시 열어도 남아 있어요."}</p>
+      <p>{validating ? "저장한 답에 맞춰 시스템이 초안을 점검하고 있어요. 끝나면 결과를 여기에서 볼 수 있어요." : working ? "작업이 끝나면 여기에 결과가 표시돼요." : complete ? readyMessage : repairStructure ? "업무 답은 모두 확인했어요. 초안을 다시 검증하면 시스템이 화면 이동과 화면을 확인하는 절차를 보완한 뒤 점검해요." : confirmed === rows.length ? "업무 답은 모두 확인했어요. 초안을 다시 검증하면 시스템이 아래 항목을 점검해요." : canEdit ? "원하는 항목부터 답을 저장해 주세요. 답을 바꾸면 목록 아래에서 변경 내용을 한꺼번에 반영할 수 있어요." : "편집 담당자가 답을 저장하면 이 목록에서 확인할 수 있어요."}</p>
       {validating && <progress aria-label="초안 검증 진행 중" style={{width: "100%"}} />}
       {blocked && !working && !validating && <>
-        <p>{repairStructure ? "화면 연결과 검수 절차를 보완해 주세요." : "아래에 표시된 화면, 업무 기준 또는 검수 절차를 확인해 주세요."}</p>
         <ul>{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
         {canEdit && <button className="primary small" disabled={disabled} onClick={() => {
           if (validationRetry.current?.token !== proposal.review_token)
@@ -134,11 +183,11 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     </div>
     {!!proposal.simulation_repairs?.length && <section aria-label="자동으로 보완한 내용">
       <h4>자동으로 보완했어요</h4>
-      <ul>{proposal.simulation_repairs.map(note => <li key={note}>{note}</li>)}</ul>
+      <ul>{proposal.simulation_repairs.map(note => <li key={note}>{plannerDiagnosticText(note)}</li>)}</ul>
     </section>}
     {!!proposal.screen_checks?.length && <section>
       <h4>화면 시안 확인</h4>
-      <p>직접 시험한 화면은 결과를 기록해 주세요. 확인하기 어려운 화면은 IT에 남겨도 됩니다.</p>
+      <p>시안 열기를 눌러 안내대로 해 본 뒤 결과를 선택해 주세요. 직접 확인하기 어려우면 IT 담당자에게 넘길 수 있어요.</p>
       {proposal.screen_checks.map(check => <details key={check.id} className="checklist-item">
         <summary>{check.screen} · {check.outcome === "passed" ? "동작 확인 완료" : check.outcome === "failed" ? "IT 수정 필요" : "IT 확인 필요"}</summary>
         <p>{check.rule}</p><p>{check.procedure}</p>
@@ -150,14 +199,14 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
       </details>)}
     </section>}
     <ScreenActions actions={proposal.screen_actions} />
-    {rows.map(item => <ReviewQuestion key={item.id} item={item} disabled={disabled || !canEdit}
-      save={(action, answer) => run(() => api(`${path}/items/${item.id}`, {token: proposal.review_token, action, answer}, "PUT"))} />)}
+    {rows.map(item => <ReviewQuestion key={`${proposal.id}:${JSON.stringify(item)}`} item={item} screenChoices={screenChoices} disabled={disabled || !canEdit}
+      save={answer => run(() => api(`${path}/items/${item.id}`, {token: proposal.review_token, ...answer}, "PUT"))} />)}
     {!!queued && <button className="primary" disabled={disabled || !canEdit} onClick={() => {
       if (retry.current?.token !== proposal.review_token) retry.current = {token: proposal.review_token, id: crypto.randomUUID()};
       const request = retry.current;
       void run(() => api(`${path}/apply`, request)).then(ok => { if (ok) retry.current = null; });
     }}>변경 {queued}건 반영하기</button>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{plannerRequestErrorText(error)}</p>}
     <div className="review-item-actions">
       <button className="secondary small" disabled={disabled || !canEdit} onClick={() => onDecide("reject", false)}>이 초안 사용 안 함</button>
       <button className="primary" disabled={disabled || !canConfirm || !complete}

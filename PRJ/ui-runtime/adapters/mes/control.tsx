@@ -1,6 +1,18 @@
-import {useState,useCallback} from 'react';
+import {useState,useCallback,useId} from 'react';
 import {Input} from '../src/app/components/ui/input';
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '../src/app/components/ui/select';
+
+export function StudioCompletionDateRow({rowClass,labelClass,cellClass,inputClass}: {
+ rowClass:string; labelClass:string; cellClass:string; inputClass:string;
+}){
+ const id=useId();
+ if(!(window as any).__studioCompletionDate)return null;
+ return <tr className={rowClass}>
+  <td className={labelClass}><label htmlFor={id} style={{font:'inherit'}}>생산완료예정일</label></td>
+  <td className={cellClass}><input id={id} name="preview-completion-date" type="date" className={inputClass}/></td>
+  <td colSpan={2}/>
+ </tr>;
+}
 export function StudioRemarkInput({studioFile,...props}:any){
  const changes=studioFile===(window as any).__studioPlannedPath?((window as any).__studioChanges||[]):[];
  const change=(op:string)=>changes.find((c:any)=>c.element_id==='production-plan.remark'&&c.operation===op);

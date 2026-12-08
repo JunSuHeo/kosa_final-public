@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError, download } from "./api";
+import { plannerRequestErrorText } from "./businessDisplay";
 import type {
   Bundle,
   Job,
@@ -885,7 +886,7 @@ export default function App() {
       )}
       {error && (
         <div className="error-toast" role="alert">
-          <span>{error}</span>
+          <span>{bundle && (panel === "chat" || panel === "review") ? plannerRequestErrorText(error) : error}</span>
           <button aria-label="오류 알림 닫기" onClick={() => setError("")}>
             <X size={15} />
           </button>

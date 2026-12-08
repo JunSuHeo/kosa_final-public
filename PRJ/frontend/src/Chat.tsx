@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Bundle, Health, Job, Question } from "./types";
 import { DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, useTabDraft } from "./drafts";
+import { plannerDiagnosticText, plannerRequestErrorText } from "./businessDisplay";
 
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
 type DiscussionResult = { reply?: string; suggestions?: string[]; questions?: Question[]; source_blocker?: string | null };
@@ -20,23 +21,23 @@ type DiscussionResult = { reply?: string; suggestions?: string[]; questions?: Qu
 export function discussionBlocker(job?: Job | null) {
   if (job?.prompt_version !== "business.v9" || job.status !== "completed") return null;
   const discussion = job.partial.discussion as DiscussionResult | undefined;
-  return discussion?.source_blocker || (discussion?.questions?.length
-    ? "상세 기획을 만들기 전에 업무대화의 필수 질문에 답해 주세요."
+  return discussion?.source_blocker ? plannerDiagnosticText(discussion.source_blocker) : (discussion?.questions?.length
+    ? "업무 대화에 남은 질문에 답하면 ‘상세 기획 만들기’를 누를 수 있어요."
     : null);
 }
 
 const stages = [
   ["questions", "방향 확인"],
   ["policy_extract", "대화 합의 정리"],
-  ["policy_check", "정책과 예외 확인"],
+  ["policy_check", "업무 기준과 예외 확인"],
   ["prd", "기획 내용 정리"],
   ["features", "기능 상세 작성"],
   ["flow", "업무 흐름 연결"],
   ["wireframes", "화면 시안 작성"],
-  ["implementation", "전달 자료 정리"],
-  ["experience", "체험 시안·검수 사례 작성"],
-  ["semantic_review", "합의 반영 확인"],
-  ["validation", "내용 연결 확인"],
+  ["implementation", "IT 담당자에게 전달할 내용 정리"],
+  ["experience", "시안에서 동작을 확인할 방법 정리"],
+  ["semantic_review", "정한 업무 기준이 반영됐는지 확인"],
+  ["validation", "업무 흐름과 화면이 맞는지 확인"],
 ];
 export function Progress({ job }: { job: Job }) {
   const phases =
@@ -53,10 +54,10 @@ export function Progress({ job }: { job: Job }) {
             [
               job.kind,
               job.kind === "repair"
-                ? "시안과 업무 연결 오류 정리"
+                ? "화면 이동과 업무 흐름 맞추기"
                 : "요청한 항목 수정",
             ],
-            ["validation", "연결과 변경 검증"],
+            ["validation", "바뀐 내용이 화면과 흐름에 반영됐는지 확인"],
           ]
         : stages;
   if (job.stage === "documents") {
@@ -71,10 +72,10 @@ export function Progress({ job }: { job: Job }) {
         {job.kind === "discuss"
           ? "말씀하신 내용을 정리하는 중"
           : job.kind === "repair"
-            ? "기획 연결을 정리하는 중"
+            ? "초안에서 화면 이동과 업무 흐름을 맞추는 중"
             : job.kind === "revise"
               ? "수정 요청을 반영하는 중"
-              : "연결된 기획을 만드는 중"}
+              : "상세 기획을 만드는 중"}
       </div>
       {phases.map(([key, label], i) => (
         <div key={key} className={i === current ? "current" : ""}>
@@ -127,7 +128,7 @@ function Questions({
     }));
     return (
       <section aria-label="상세 기획 필수 질문">
-        <p>답변할 수 있는 항목부터 보내 주세요. 필요한 결정이 남으면 계속 확인합니다.</p>
+        <p>답할 수 있는 질문부터 보내 주세요. 필요한 답을 모두 받으면 상세 기획을 계속 작성해요.</p>
         {job.questions.map((question) => (
           <div key={question.key} className="question-card">
             <h3>{question.title}</h3>
@@ -327,7 +328,7 @@ function DialogueQuestionCard({
         {saveFailed && <span>{DRAFT_SAVE_FAILED}</span>}
         {!grouped && (
           <>
-            <span>자유롭게 대화를 이어가도 좋아요</span>
+            <span>{required ? "보기에서 고르거나 업무에 맞는 답을 적어 주세요." : "자유롭게 대화를 이어가도 좋아요"}</span>
             <button
               className="primary small"
               disabled={!answer || working || sending}
@@ -457,11 +458,10 @@ export default function Chat({
           <span className="assistant-avatar">
             <Sparkles size={17} />
           </span>
-          <h3>{afterDraft ? "완성된 기획을 확인해 주세요." : "업무 초안을 함께 다듬어요."}</h3>
-          {afterDraft ? <p>AI 수정은 사용자가 바꿀 내용을 입력해 요청할 때 한 번 진행돼요.</p> : <p>
-            현재 업무와 바꾸고 싶은 점을 이야기해 주세요.
-            <br />
-            짧은 업무 초안을 먼저 보고, 상세 기획은 별도로 만들 수 있어요.
+          <h3>{afterDraft ? "기획 내용을 확인해 주세요." : "어떤 일이 달라지면 좋을까요?"}</h3>
+          {afterDraft ? canRequestRevision && <p>바꿀 화면이나 업무 기준을 아래에 적으면 AI에 수정을 한 번 요청할 수 있어요.</p> : <p>
+            누가 어느 화면에서 무엇을 하고, 결과가 어떻게 달라져야 하는지 알려 주세요.
+            업무 초안을 보고 ‘상세 기획 만들기’를 누르면 기획 문서와 화면 시안을 작성해요.
           </p>}
         </div>
         {bundle.messages.map((message, index) => (
@@ -478,7 +478,7 @@ export default function Chat({
           </div>
         ))}
         {job?.status === "awaiting_answers" && (afterDraft ? (
-          <p className="composer-unsent">이전 질문은 더 이상 답변을 받지 않아요. 실행을 취소해 주세요.</p>
+          <p className="composer-unsent">초안이 이미 있어요. 이전 질문은 작업 취소 버튼으로 닫아 주세요.</p>
         ) : (
           <Questions
             key={`${job.id}:${job.partial.question_round || "legacy"}`}
@@ -527,7 +527,7 @@ export default function Chat({
             <span>
               <Check size={17} /> {bundle.ai_revision?.used ? "수정안이 준비됐어요" : "초안이 준비됐어요"}
             </span>
-            <small>검토 목록 열기{!bundle.proposal.review_needs_preparation && ` · ${bundle.proposal.review_items?.length ?? bundle.proposal.issues.length}개 항목`}</small>
+            <small>내용 확인 열기{!bundle.proposal.review_needs_preparation && ` · ${bundle.proposal.review_items?.length ?? bundle.proposal.issues.length}개 항목`}</small>
             <ChevronRight size={18} />
           </button>
         )}
@@ -539,7 +539,7 @@ export default function Chat({
                 : "실행이 취소됐어요"}
             </strong>
             <p>
-              {job.error || "이전 초안과 현업 확인본은 그대로 남아 있어요."}
+              {job.error ? plannerRequestErrorText(job.error) : "이전 초안과 현업 확인본은 그대로 남아 있어요."}
             </p>
             {(!afterDraft || (canRequestRevision && job.kind === "revise" && ["revision.v1", "revision.v2"].includes(job.prompt_version || ""))) && <button
               className="secondary small"
@@ -600,7 +600,7 @@ export default function Chat({
                 ? "편집을 마치거나 현재 기획으로 돌아온 뒤 대화해 주세요"
                 : busy
                   ? "답변을 확인하고 기획을 만드는 중이에요"
-                  : afterDraft ? "바꿀 내용을 구체적으로 적어 주세요" : "업무 설명이나 바꾸고 싶은 점을 적어 주세요"
+                  : afterDraft ? "어느 화면이나 업무 기준을 어떻게 바꿀지 적어 주세요" : "어느 화면에서 하는 일이 어떻게 바뀌면 좋을지 적어 주세요"
             }
           />
           <div className="composer-bottom">

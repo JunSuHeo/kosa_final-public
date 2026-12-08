@@ -83,6 +83,13 @@ async function original(page, bundle, protocol, screen, screens, file) {
     window.addEventListener("message", event => {
       if (event.source !== frame.contentWindow) return;
       if (event.data?.type === "studio-ready") {
+        const placed = event.data.inlinePreviewInputs?.[screen.source_screen_id];
+        if (Array.isArray(placed)) {
+          for (const label of [...fields.children]) {
+            if (placed.includes(label.dataset.previewInput)) label.remove();
+          }
+          if (!fields.childElementCount) fields.remove();
+        }
         frame.dataset.sent = "true";
         frame.contentWindow.postMessage({ type: "studio-screen", version: protocol, variant: "full", screen, screens }, "*");
       }
@@ -95,12 +102,13 @@ async function original(page, bundle, protocol, screen, screens, file) {
     preview.id = "source-pdf-preview";
     preview.style.width = "1280px";
     preview.append(frame);
+    const fields = document.createElement("section");
     const inputs = screen.preview_inputs ?? [];
     if (inputs.length) {
-      const fields = document.createElement("section");
       fields.style.cssText = "box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:18px 24px;border-top:1px solid #e2e8f0;background:#fff;color:#1e293b;font:15px sans-serif";
       for (const name of inputs) {
         const label = document.createElement("label");
+        label.dataset.previewInput = name;
         label.style.cssText = "display:grid;gap:6px;overflow-wrap:anywhere";
         label.append(document.createTextNode(name));
         const input = document.createElement("input");

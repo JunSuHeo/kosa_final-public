@@ -1,5 +1,6 @@
 """Checkpointed preparation and semantic validation for business draft jobs."""
 import copy
+import re
 import time
 import uuid
 from psycopg.types.json import Jsonb
@@ -185,7 +186,33 @@ def evaluate(candidate, context, job, persist, generate, key):
     ids = {p["id"] for p in context["planning_policies"]}
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("의미 검토의 정책 연결을 확인할 수 없습니다.")
-    return result
+    return {**result, "issues": semantic_issues(candidate, result["issues"])}
+
+
+def semantic_issues(candidate, findings):
+    sim = (candidate.get("planning") or {}).get("simulation") or {}
+    date_blocks = {b["id"]: b["label"] for screen in candidate["screens"] for b in screen["blocks"]
+                   if b["type"] == "input" and (b.get("presentation") or {}).get("control") == "date"}
+    fields = {f["id"] for f in sim.get("fields", []) if f["type"] == "text"}
+    dates = {b["field_id"]: date_blocks[b["block_id"]] for b in sim.get("inputs", [])
+             if b["block_id"] in date_blocks and b["field_id"] in fields}
+
+    def representation_only(finding):
+        target = re.fullmatch(r"(?:planning\.)?simulation\.fields\[([^\]]+)\]", finding["target"])
+        if not target or target[1] not in dates:
+            return False
+        # Older reviews described a supported date control backed by a string as a type mismatch.
+        # Match only that diagnosis and its repair advice, not date-rule or persistence findings.
+        label = re.escape(dates[target[1]])
+        return bool(re.fullmatch(
+            rf"(?:{label} 입력 블록은 날짜 입력으로 (?:정의|표현)되어 있지만 모의 필드(?:의)? "
+            r"type은 (?:여전히 )?text입니다\.(?: 저장된 검토 답변에 따라 모의 필드도 날짜 타입과 일치시켜야 합니다\."
+            r"| 날짜 입력 요구와 시안·모의 검수 정의가 일치하도록 지원되는 필드 유형을 확인해 맞춰 주세요\."
+            r"(?: 실제 저장·재조회는 unsupported로 둔 현재 검수 범위를 유지해야 합니다\.)?)?"
+            r"|연결된 화면 블록은 날짜 입력\(`control: date`\)인데 모의 필드 유형은 `text`입니다\."
+            r" 모의 입력의 유형을 날짜 입력과 일치시켜 주세요\.)", finding["message"]))
+
+    return [finding for finding in findings if not representation_only(finding)]
 
 
 def checklist_findings(result):
@@ -208,8 +235,8 @@ def semantic_results(c, proposal):
     archived = validation["issues"]
     latest = partial.get("checklist_semantic")
     if partial.get("checklist_token") and latest is not None:
-        return archived, checklist_findings(latest)
-    return archived, archived
+        return archived, semantic_issues(proposal["candidate"], checklist_findings(latest))
+    return archived, semantic_issues(proposal["candidate"], archived)
 
 
 def saved_semantic_issues(c, proposal):

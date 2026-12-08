@@ -4,8 +4,9 @@ import { test, expect } from "./server-fixture";
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
-import { begin, draft, confirm, readBundle } from "./business-helpers";
-import { headers } from "./server-fixture";
+import { begin, businessSource, draft, confirm, readBundle } from "./business-helpers";
+import { headers, loginHeaders } from "./server-fixture";
+import { execFileSync } from "node:child_process";
 
 test.beforeEach(async ({ request }) => {
   const health = await (await request.get("/health")).json();
@@ -13,6 +14,112 @@ test.beforeEach(async ({ request }) => {
     health.ai_mode !== "mock" || health.auth_mode !== "supabase",
     "isolated mock flow",
   );
+});
+
+test("기획자가 두 날짜 카드에서 선택하고 보류한 기준은 반영하지 않는다", async ({ page: admin, browser }) => {
+  test.setTimeout(60000);
+  const source = await businessSource(admin.request);
+  const candidates = await admin.request.get("/api/accounts/assignment-options", { headers });
+  const planner = (await candidates.json()).find((account: { loginId: string }) => account.loginId === "user1");
+  const assignment = await admin.request.put(`/api/sources/${source.id}/assignments/${planner.id}`, { headers });
+  expect(assignment.ok()).toBe(true);
+  const page = await browser.newPage();
+  await login(page, "/", "user1");
+  const plannerHeaders = await loginHeaders(admin.request, "user1");
+  const id = await begin(page);
+  const bundle = async () => {
+    const response = await page.request.get(`/api/projects/${id}`, { headers: plannerHeaders });
+    return response.json();
+  };
+  await page.locator(".draft-action").click();
+  await expect.poll(async () => (await bundle()).job?.status, { timeout: 20000 }).toBe("waiting_review");
+  const before = await bundle();
+  const projectPath = `**/api/projects/${id}`;
+  await page.route(projectPath, route => route.fulfill({json: {
+    ...before, job: {...before.job, status: "failed", error: "모델 결과가 지정된 응답 형식과 일치하지 않습니다."},
+  }}));
+  await page.reload();
+  await expect(page.getByText("AI가 작성한 내용을 화면에 표시하지 못했어요. 다시 시도해 주세요.", { exact: true })).toBeVisible();
+  await expect(page.getByText("모델 결과가 지정된 응답 형식과 일치하지 않습니다.")).toHaveCount(0);
+  await page.unroute(projectPath);
+  const snapshot = structuredClone(before.proposal.candidate);
+  snapshot.planning.policies.push(
+    { id: "policy-date-entry", statement: "생산완료예정일 입력값의 필수 여부, 허용 날짜 범위와 기존 계획의 날짜값 처리 방식은 아직 정해지지 않았다.",
+      status: "unresolved", origin: "inference", evidence: [], replaces: [] },
+  );
+  snapshot.planning.traces.push({
+    policy_id: "policy-date-entry", requirement_ids: [snapshot.requirements[0].id],
+    feature_ids: [], screen_ids: [snapshot.screens[0].id],
+  });
+  snapshot.planning.gaps = [
+    "초안 가정: 요청된 생산완료예정일 입력·저장만 변경하고, 필수 여부나 날짜 범위 검증은 기존 동작과 별도 근거가 확인되기 전까지 추가하지 않는다.",
+    "초안 가정: 수정 화면에서 기존 생산완료예정일이 있으면 입력란에 표시하고, 사용자가 변경한 값은 저장 대상으로 다루되 기존 계획의 값이 없을 때의 처리 방식은 미확정으로 남긴다.",
+  ];
+  const project = process.env.E2E_COMPOSE_PROJECT;
+  if (!project || !/^kosa-e2e-[a-z0-9]+$/.test(project)) throw new Error("Run scripts/e2e.sh with an isolated Compose project.");
+  const proposalId = before.proposal.id;
+  execFileSync("docker", ["exec", "-i", `${project}-api-1`, "/app/.venv/bin/python", "-c", `
+import json
+import sys
+from urllib.parse import urlsplit
+
+from psycopg.types.json import Jsonb
+from app import business_review, draft_checklist
+from app.config import settings
+from app.db import connect
+from app.review import review
+
+data = json.load(sys.stdin)
+assert settings().ai_mode == "mock" and urlsplit(settings().database_url).hostname == "db"
+issues, diff = review(data["base"], data["snapshot"])
+raw = draft_checklist.source_items({"candidate": data["snapshot"], "issues": issues, "diff": diff})
+groups = [{"members": [row["id"]], "question": row["question"], "options": []} for row in raw]
+answers = {row["id"]: {"status": "queued", "answer": "이전 답", "fingerprint": row["fingerprint"]} for row in raw}
+answers[business_review.PLAN_KEY] = {"groups": groups, "screen_checks": [], "simulation_reviewed": True, "card_version": 2}
+with connect() as c:
+    updated = c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,diff=%s,review_answers=%s,job_id=NULL WHERE id=%s AND status='pending'",
+                        (Jsonb(data["snapshot"]), Jsonb(issues), Jsonb(diff), Jsonb(answers), data["proposal_id"]))
+    assert updated.rowcount == 1
+`], {
+    input: JSON.stringify({ proposal_id: proposalId, base: before.revision.snapshot, snapshot }),
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "내용 확인", exact: true }).click();
+  const entry = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "새 계획을 등록할 때 생산완료예정일 입력이 꼭 필요한가요?" }) });
+  const display = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "생산완료예정일이 없는 기존 계획을 수정할 때도 날짜를 입력해야 하나요?" }) });
+  await expect(entry.getByText("현재 초안 기준", { exact: true })).toBeVisible();
+  await expect(display.getByText("현재 초안 기준", { exact: true })).toBeVisible();
+  await expect(page.getByText("선택한 답 · 이전 답", { exact: true })).toHaveCount(0);
+  await expect(entry.getByRole("radio", { name: "비워 둬도 돼요" })).not.toBeChecked();
+  await expect(display.getByRole("radio", { name: "날짜를 비워 둔 채 저장할 수 있어요" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "초안 검토 목록" })
+    .getByText(/허용 날짜 범위와 기존 계획의 날짜값 처리/)).toHaveCount(0);
+  await expect(entry.getByRole("button", { name: "답 저장" })).toBeDisabled();
+  await display.getByRole("button", { name: "나중에 결정" }).click();
+  await expect(display.getByText("결정 보류", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(display.getByText("결정 보류", { exact: true })).toBeVisible();
+  await entry.getByRole("radio", { name: "비워 둬도 돼요" }).check();
+  await entry.getByRole("radio", { name: "입력할 수 있는 날짜에 제한이 있어요" }).check();
+  await expect(entry.getByRole("button", { name: "답 저장" })).toBeDisabled();
+  await entry.getByLabel("상세 기준 입력").fill("계획일 이후만 허용");
+  await entry.getByRole("button", { name: "답 저장" }).click();
+  await expect(entry.getByText(/선택한 답.*입력은 선택/)).toBeVisible();
+  const confirmation = page.getByRole("button", { name: /현업 확인본(?:으로)? 확정$/ });
+  await expect(confirmation).toBeDisabled();
+  const apply = page.waitForResponse(response => response.url().endsWith("/review/apply") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "변경 1건 반영하기" }).click();
+  expect((await apply).ok()).toBe(true);
+  await expect.poll(async () => {
+    const current = await bundle();
+    return { changed: current.proposal.id !== proposalId, error: current.job?.error ?? null };
+  }, { timeout: 15000 }).toEqual({ changed: true, error: null });
+  const revised = await bundle();
+  const entryPolicy = revised.proposal.candidate.planning.policies.find((policy: { id: string }) => policy.id === "policy-date-entry");
+  expect(entryPolicy.statement).toContain("계획일 이후만 허용");
+  expect(entryPolicy.status).toBe("confirmed");
+  expect(revised.proposal.candidate.planning.gaps).toEqual([snapshot.planning.gaps[1]]);
+  await expect(display.getByText("결정 보류", { exact: true })).toBeVisible();
 });
 
 test("초안 문서로 이동·강조하고 수정 대화와 확인본 저장을 이어간다", async ({

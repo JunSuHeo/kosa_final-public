@@ -1,7 +1,11 @@
 """Planner-facing checklist derived from the current proposal's validated issues."""
 from .business_review import PLAN_KEY, VALIDATE_RULE
+from .decision_cards import existing_date_gap
 from .planning import digest
 from .schema import review_screen
+
+
+PREVIOUS_REVIEW_ANSWERS = "_previous_review_answers"
 
 
 def source_items(proposal):
@@ -40,13 +44,15 @@ def source_items(proposal):
         for question in texts:
             blocking = issue["severity"] == "blocking"
             key = digest([target, question, blocking])
-            basis = subject
+            date_gap = existing_date_gap(target, question)
+            basis = question if date_gap else subject
             if isinstance(subject, dict) and message in {"예외 동작을 보강해 주세요.", "검수 조건이 비어 있습니다."}:
                 field = "exceptions" if message.startswith("예외") else "acceptance"
                 basis = [subject.get("title"), subject.get(field)]
             fingerprint = digest([key, canonical.get(target, basis)])
             answer = proposal.get("review_answers", {}).get(key, {})
-            matches = answer.get("fingerprint") in (fingerprint, digest([key, basis]))
+            matches = (answer.get("fingerprint") in (fingerprint, digest([key, basis]))
+                       or date_gap and answer.get("fingerprint") == digest([key, subject]))
             prompt = {
                 "이동 대상 와이어프레임이 없습니다.": "이 버튼을 누르면 어느 화면으로 이동해야 하나요?",
                 "예외 동작을 보강해 주세요.": "이 업무에서 예외가 생기면 어떻게 처리하나요?",
@@ -76,10 +82,13 @@ def items(proposal):
             continue
         # Old conflicting answers have no timestamp. Pin the same choice on every read.
         chosen = next((r for r in members if r["status"] == "queued"), None)
-        chosen = chosen or next((r for r in members if r["status"] == "confirmed"), members[0])
+        chosen = chosen or next((r for r in members if r["status"] in {"deferred", "confirmed"}), members[0])
+        blocking = any(r["blocking"] for r in members) or bool(group["options"]) or bool(group.get("requires_answer"))
+        status = "recheck" if blocking and chosen["status"] == "confirmed" and not chosen["answer"] else chosen["status"]
         result.append({**members[0], "question": group["question"], "prompt": group["question"] if group["question"] != members[0]["question"] else members[0]["prompt"],
-                       "choices": members[0]["choices"] or group["options"], "title": "", "status": chosen["status"],
-                       "blocking": any(r["blocking"] for r in members) or bool(group["options"]) or bool(group.get("requires_answer")), "answer": chosen["answer"],
+                       "choices": members[0]["choices"] or group["options"], "title": "", "status": status,
+                       "blocking": blocking, "answer": chosen["answer"],
+                       "assumption": group.get("assumption", ""), "parts": group.get("parts", []),
                        "members": members})
     return result
 
@@ -102,11 +111,11 @@ def revision_answers(proposal):
 
 def carry_answers(previous, candidate, issues, diff, *, preserve_queued=False):
     old = {row["id"]: row for row in source_items(previous)}
-    answered_targets = {row["target"] for row in old.values() if row["status"] in {"confirmed", "queued", "recheck"}}
+    answered_targets = {row["target"] for row in old.values() if row["status"] in {"confirmed", "queued", "recheck", "deferred"}}
     result = {}
     for row in source_items({"candidate": candidate, "issues": issues, "diff": diff}):
         prior = old.get(row["id"])
-        if (prior and prior["status"] in ({"confirmed", "queued"} if preserve_queued else {"confirmed"})
+        if (prior and (prior["status"] in {"confirmed", "deferred"} or preserve_queued and prior["status"] == "queued")
                 and prior["fingerprint"] == row["fingerprint"]):
             result[row["id"]] = {**previous["review_answers"][row["id"]], "fingerprint": row["fingerprint"]}
         elif (prior and prior["status"] != "open") or (not prior and row["target"] in answered_targets):

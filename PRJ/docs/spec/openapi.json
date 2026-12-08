@@ -6999,7 +6999,9 @@
             "type": "string",
             "enum": [
               "confirm",
-              "change"
+              "change",
+              "select",
+              "defer"
             ],
             "title": "Action"
           },
@@ -7008,6 +7010,14 @@
             "maxLength": 1000,
             "title": "Answer",
             "default": ""
+          },
+          "selections": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSelection"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Selections"
           }
         },
         "additionalProperties": false,
@@ -7087,6 +7097,35 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ReviewInput"
+      },
+      "ReviewSelection": {
+        "properties": {
+          "part_id": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Part Id"
+          },
+          "option_index": {
+            "type": "integer",
+            "exclusiveMaximum": 4.0,
+            "minimum": 0.0,
+            "title": "Option Index"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Detail",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "part_id",
+          "option_index"
+        ],
+        "title": "ReviewSelection"
       },
       "Scenario": {
         "properties": {

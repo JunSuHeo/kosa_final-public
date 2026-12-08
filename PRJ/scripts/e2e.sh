@@ -64,6 +64,7 @@ endpoint=$(compose port web 80)
 export E2E_BASE_URL="http://$endpoint"
 auth_endpoint=$(compose port auth 8000)
 export E2E_AUTH_URL="http://$auth_endpoint"
+export E2E_COMPOSE_PROJECT="$project"
 printf 'E2E project %s at %s\n' "$project" "$E2E_BASE_URL"
 if [ "$#" -gt 0 ]; then
   npm run test:e2e -- "$@"

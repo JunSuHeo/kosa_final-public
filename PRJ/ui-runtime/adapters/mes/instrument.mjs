@@ -1,5 +1,7 @@
 import ts from 'typescript';
 import crypto from 'node:crypto';
+const productionPlanEntry = 'app/pages/production/plan/ProductionPlanEntryPage.tsx';
+
 export function labels(code,file){
  const tree=ts.createSourceFile(file,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX), result=[];
  function walk(node){
@@ -50,6 +52,31 @@ export function instrument(code,id,root){
  for(const item of labels(code,file)){
   edits.push([item.start,item.end,'{window.__studioLabel('+JSON.stringify(item.id)+','+JSON.stringify(item.label)+')}']);
   // Native HTML tags can carry a binding marker; custom components may not forward it.
+ }
+ if(file===productionPlanEntry){
+  const rows=[];
+  function findPlanDate(node){
+   if(ts.isJsxSelfClosingElement(node)&&node.tagName.getText(tree)==='input'&&
+      node.attributes.properties.some(prop=>ts.isJsxAttribute(prop)&&prop.name.getText(tree)==='value'&&
+       prop.initializer?.getText(tree)==='{form.planDate}')){
+    const cell=node.parent;
+    const row=cell.parent;
+    if(ts.isJsxElement(cell)&&cell.openingElement.tagName.getText(tree)==='td'&&
+       ts.isJsxElement(row)&&row.openingElement.tagName.getText(tree)==='tr')rows.push({row,cell,input:node});
+   }
+   ts.forEachChild(node,findPlanDate);
+  }
+  findPlanDate(tree);
+  if(rows.length!==1)throw Error('Expected one production plan date anchor');
+  const {row,cell,input}=rows[0];
+  const label=row.children.filter(ts.isJsxElement)[0];
+  const classes=node=>node.attributes.properties.find(prop=>ts.isJsxAttribute(prop)&&
+    prop.name.getText(tree)==='className'&&prop.initializer&&ts.isStringLiteral(prop.initializer))?.initializer.text;
+  const values=[row.openingElement,label.openingElement,cell.openingElement,input].map(classes);
+  if(values.some(value=>value===undefined))throw Error('Expected production plan date styles');
+  const [rowClass,labelClass,cellClass,inputClass]=values.map(value=>JSON.stringify(value));
+  edits.push([row.end,row.end,`<StudioCompletionDateRow rowClass={${rowClass}} labelClass={${labelClass}} cellClass={${cellClass}} inputClass={${inputClass}} />`]);
+  edits.push([0,0,'import { StudioCompletionDateRow } from "studio-native-control";\n']);
  }
  // Explicit developer binding, retaining the source's controlled value/onChange and UI components.
  if(/production\/plan\/ProductionPlan(?:Entry|Update)Page.tsx$/.test(file)){

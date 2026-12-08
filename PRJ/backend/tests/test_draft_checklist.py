@@ -3,6 +3,8 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from app import draft_checklist
 from app.schema import changes
 from app.worker import process
@@ -200,6 +202,52 @@ def test_existing_checklist_uses_latest_candidate_review_for_display_and_approva
     assert client.post(url,json=accept).status_code == 200
 
 
+def test_existing_date_input_with_text_value_does_not_block_approval(client):
+    from psycopg.types.json import Jsonb
+    from app.db import connect
+    from app.planning import digest
+
+    pid, state = generated(client)
+    proposal = state["proposal"]
+    job_id = state["job"]["id"]
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    snapshot["screens"][0]["blocks"].append({"id": "block-date", "type": "input", "label": "생산완료예정일",
+        "content": "", "target_screen_id": None, "presentation": {"control": "date"}})
+    sim = snapshot["planning"]["simulation"]
+    sim["fields"].append({"id": "field-date", "label": "생산완료예정일", "type": "text", "initial": None,
+                          "options": [], "required": False, "minimum": None, "maximum": None})
+    sim["inputs"].append({"block_id": "block-date", "field_id": "field-date"})
+    mismatch = {"target": "planning.simulation.fields[field-date]", "severity": "blocking",
+        "message": "생산완료예정일 입력 블록은 날짜 입력으로 정의되어 있지만 모의 필드 type은 여전히 text입니다. "
+                   "저장된 검토 답변에 따라 모의 필드도 날짜 타입과 일치시켜야 합니다."}
+    missing_rule = {**mismatch, "message": "합의한 생산완료예정일 입력 가능 기간이 검수 조건에서 누락됐습니다."}
+
+    def stored_findings(candidate, findings):
+        assessment = {"issues": findings, "conflicts": []}
+        checkpoint = {"checklist_token": "earlier", "checklist_semantic": assessment,
+                      "semantic_validation": {"candidate_hash": digest(candidate), "issues": findings}}
+        with connect() as c:
+            c.execute("UPDATE studio_jobs SET partial=partial || %s WHERE id=%s", (Jsonb(checkpoint), job_id))
+            c.execute("UPDATE studio_proposals SET candidate=%s, issues=%s, review_answers=%s WHERE id=%s",
+                      (Jsonb(candidate), Jsonb(findings), Jsonb({draft_checklist.PLAN_KEY: {
+                          "groups": [], "screen_checks": [], "simulation_reviewed": True}}), proposal["id"]))
+
+    url = f"/api/projects/{pid}/proposals/{proposal['id']}/approve"
+    accept = {"expected_version": 0, "acknowledge_warnings": True}
+    unbound = deepcopy(snapshot)
+    unbound["planning"]["simulation"]["inputs"].pop()
+    stored_findings(unbound, [mismatch])
+    assert bundle(client, pid)["proposal"]["issues"] == [mismatch]
+
+    stored_findings(snapshot, [mismatch, missing_rule])
+    assert bundle(client, pid)["proposal"]["validation"]["reasons"] == [missing_rule["message"]]
+    assert client.post(url, json=accept).status_code == 409
+
+    stored_findings(snapshot, [mismatch])
+    assert bundle(client, pid)["proposal"]["validation"]["state"] == "ready"
+    assert client.post(url, json=accept).status_code == 200
+
+
 def test_failed_question_projection_shows_saved_open_business_policy(client, monkeypatch):
     from app import generation
     from app.config import settings
@@ -255,6 +303,186 @@ def test_failed_question_projection_keeps_code_uncertainty_out_of_business_quest
     assert any(fix["target"] == "implementation" for fix in plan["fixes"])
     assert snapshot["planning"]["policies"][1]["status"] == "unresolved"
     assert snapshot["planning"]["gaps"]
+
+
+def date_decision_draft(compound=False):
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    planning = snapshot["planning"]
+    statements = [
+        "생산완료예정일 입력값의 필수 여부와 날짜 유효성 조건은 확인되지 않았다.",
+        "생산완료예정일을 목록이나 상세 화면에도 표시할지는 확인되지 않았다.",
+    ]
+    for index, statement in enumerate(statements, 1):
+        planning["policies"].append({**planning["policies"][0], "id": f"policy-date-{index}",
+                                     "statement": statement, "origin": "inference",
+                                     "status": "unresolved", "evidence": [], "replaces": []})
+    planning["gaps"] = [
+        "초안 가정: 필수 여부가 미정이므로 입력란은 선택 입력으로 두고 구체적인 유효성 규칙은 미확정으로 남긴다.",
+        "초안 가정: 등록 화면으로 범위를 한정하고 목록·상세 화면에는 표시하지 않는다.",
+    ]
+    if compound:
+        statements = ["생산완료예정일 입력값의 필수 여부, 허용 날짜 범위와 기존 계획의 날짜값 처리 방식은 아직 정해지지 않았다."]
+        planning["policies"][-2]["statement"] = statements[0]
+        planning["policies"].pop()
+        planning["gaps"] = [
+            "초안 가정: 요청된 생산완료예정일 입력·저장만 변경하고, 필수 여부나 날짜 범위 검증은 기존 동작과 별도 근거가 확인되기 전까지 추가하지 않는다.",
+            "초안 가정: 수정 화면에서 기존 생산완료예정일이 있으면 입력란에 표시하고, 사용자가 변경한 값은 저장 대상으로 다루되 기존 계획의 값이 없을 때의 처리 방식은 미확정으로 남긴다.",
+        ]
+    issues = [{"target": f"policy-date-{index}", "severity": "warning", "message": statement + " (확인 필요)"}
+              for index, statement in enumerate(statements, 1)]
+    issues.append({"target": "planning", "severity": "warning", "message": "확인 필요: " + "; ".join(planning["gaps"])})
+    return snapshot, issues
+
+
+@pytest.mark.parametrize("mode", ["live", "fallback"])
+@pytest.mark.parametrize("compound", [False, True])
+def test_date_decisions_offer_two_cards_and_apply_only_selected_answers(client, monkeypatch, mode, compound):
+    from app import business_review, generation
+    from app.db import connect
+    from app.config import settings
+    from psycopg.types.json import Jsonb
+
+    pid, state = generated(client)
+    before = state["proposal"]
+    snapshot, issues = date_decision_draft(compound)
+    proposal = {"candidate": snapshot, "issues": issues, "diff": []}
+    raw = draft_checklist.source_items(proposal)
+    legacy = {r["id"]: {"status": "queued", "answer": "이전 답", "fingerprint": r["fingerprint"]} for r in raw}
+    legacy[business_review.PLAN_KEY] = {"groups": [
+        {"members": [r["id"]], "question": r["question"], "options": [], "requires_answer": True} for r in raw
+    ], "screen_checks": [], "simulation_reviewed": True, "card_version": 2 if compound else 1}
+    with connect() as c:
+        c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,review_answers=%s,job_id=NULL WHERE id=%s",
+                  (Jsonb(snapshot), Jsonb(issues), Jsonb(legacy), before["id"]))
+
+    def projected(stage, ctx, *args):
+        assert stage == "business_review"
+        if mode == "fallback":
+            raise generation.ModelError("model unavailable")
+        return {"decisions": [{"members": [r["index"]], "question": r["text"], "options": []} for r in ctx["review"]],
+                "corrections": [], "screen_checks": []}, {}
+
+    monkeypatch.setattr(settings(), "ai_mode", "live")
+    monkeypatch.setattr(generation, "structured_completion", projected)
+    url = f"/api/projects/{pid}/proposals/{before['id']}"
+    assert bundle(client, pid)["proposal"]["review_needs_preparation"]
+    client.post(url + "/review/prepare").raise_for_status()
+    current = bundle(client, pid)["proposal"]
+    assert current["candidate"] == snapshot
+    entry, display = current["review_items"]
+    if compound:
+        assert entry["prompt"] == "새 계획을 등록할 때 생산완료예정일 입력이 꼭 필요한가요?"
+        assert display["prompt"] == "생산완료예정일이 없는 기존 계획을 수정할 때도 날짜를 입력해야 하나요?"
+        assert [part["id"] for part in display["parts"]] == ["missing"]
+    else:
+        assert entry["prompt"] == "생산완료예정일 입력 기준"
+        assert display["prompt"] == "생산완료예정일 표시 범위"
+    assert all(r["assumption"] and r["status"] == "open" and not r["answer"] for r in (entry, display))
+    assert all("answer" not in option for part in entry["parts"] for option in part["options"])
+
+    def save(item, token, action, **data):
+        return client.put(f"{url}/review/items/{item['id']}", json={"token": token, "action": action, **data})
+
+    token = current["review_token"]
+    selections = [{"part_id": "required", "option_index": 1}, {"part_id": "validation", "option_index": 1}]
+    assert save(entry, token, "select", selections=selections).status_code == 422
+    assert save(entry, token, "select", selections=selections[:1]).status_code == 422
+    saved = save(display, token, "defer")
+    saved.raise_for_status()
+    assert bundle(client, pid)["proposal"]["review_items"][1]["status"] == "deferred"
+    assert client.post(url + "/review/apply", json={"id": str(uuid4()), "token": saved.json()["token"]}).status_code == 422
+    assert client.post(url + "/approve", json={"expected_version": 0, "acknowledge_warnings": True}).status_code == 409
+    selections[1]["detail"] = "계획일 이후만 허용"
+    saved = save(entry, saved.json()["token"], "select", selections=selections)
+    saved.raise_for_status()
+    selected = saved.json()["items"][0]
+    assert "계획일 이후만 허용" in selected["answer"]
+    client.post(url + "/review/prepare").raise_for_status()
+    assert bundle(client, pid)["proposal"]["review_items"][0]["answer"] == selected["answer"]
+    response = client.post(url + "/review/apply", json={"id": str(uuid4()), "token": saved.json()["token"]})
+    response.raise_for_status()
+    with connect() as c:
+        job = c.execute("SELECT request FROM studio_jobs WHERE id=%s", (response.json()["id"],)).fetchone()
+    assert job["request"].count(selected["answer"]) == 2
+    assert snapshot["planning"]["gaps"][1] not in job["request"]
+
+
+def test_existing_plan_answer_does_not_apply_an_unanswered_registration_rule():
+    from app import business_review, planning_mock
+
+    snapshot, issues = date_decision_draft(compound=True)
+    proposal = {"candidate": snapshot, "issues": issues, "diff": [], "review_answers": {}}
+    rows = draft_checklist.source_items(proposal)
+    proposal["review_answers"][business_review.PLAN_KEY] = business_review.build(
+        proposal, rows, {"ai_mode": "mock"}, [])
+    entry, missing = draft_checklist.items(proposal)
+    answer = missing["parts"][0]["options"][0]["answer"]
+    for member in missing["members"]:
+        proposal["review_answers"][member["id"]] = {
+            "status": "queued", "answer": answer, "fingerprint": member["fingerprint"]}
+    batch = draft_checklist.batch(draft_checklist.items(proposal))
+    assert batch == [{"target": "planning", "question": snapshot["planning"]["gaps"][1], "answer": answer}]
+    revised = planning_mock.apply_review_answers(deepcopy(snapshot), {
+        "snapshot": snapshot, "review_answers": batch, "request_message_id": "2"})
+    assert revised["planning"]["policies"] == snapshot["planning"]["policies"]
+    assert revised["planning"]["gaps"] == snapshot["planning"]["gaps"][:1]
+    next_issues = [issue for issue in issues if issue["target"] != "planning"] + [
+        {"target": "planning", "severity": "warning", "message": "확인 필요: " + revised["planning"]["gaps"][0]}]
+    next_cards = draft_checklist.items({"candidate": revised, "diff": [], "issues": next_issues})
+    assert [card["prompt"] for card in next_cards if card["blocking"]] == [entry["prompt"]]
+
+
+def test_previous_date_cards_refresh_even_if_one_card_already_has_choices():
+    from app import business_review, decision_cards
+
+    snapshot, issues = date_decision_draft(compound=True)
+    proposal = {"candidate": snapshot, "issues": issues, "diff": [], "review_answers": {}}
+    rows = draft_checklist.source_items(proposal)
+    entry, missing = decision_cards.date_groups(rows, snapshot)
+    saved = {**entry, "members": [rows[index]["id"] for index in entry["members"]],
+             "question": "생산완료예정일 입력 기준", "parts": []}
+    saved["parts"] = entry["parts"][:1]
+    plan = {"card_version": 2, "groups": [saved]}
+    proposal["review_answers"][business_review.PLAN_KEY] = plan
+    assert business_review.card_upgrade(proposal) == "choices"
+    saved["members"].extend(rows[index]["id"] for index in missing["members"])
+    assert business_review.card_upgrade(proposal) == "merge"
+
+
+def test_date_decisions_keep_registration_and_editing_separate():
+    from app.decision_cards import date_groups
+
+    snapshot, issues = date_decision_draft()
+    snapshot["planning"]["policies"][-2]["statement"] += " 등록"
+    issues[0]["message"] += " 등록"
+    copy = {**snapshot["planning"]["policies"][-2], "id": "policy-date-edit"}
+    snapshot["planning"]["policies"].append(copy)
+    issues.append({**issues[0], "target": "policy-date-edit", "message": issues[0]["message"].replace("등록", "수정")})
+    snapshot["planning"]["gaps"][0] += " 등록"
+    rows = draft_checklist.source_items({"candidate": snapshot, "issues": issues, "diff": []})
+    groups = date_groups(rows, snapshot)
+    entry = next(group for group in groups if "입력 기준" in group["question"])
+    assert "등록" in entry["question"]
+    assert {rows[index]["target"] for index in entry["members"]} == {"policy-date-1", "planning"}
+    edit = next(group for group in groups if "수정" in group["question"])
+    assert not edit["assumption"]
+    assert {rows[index]["target"] for index in edit["members"]} == {"policy-date-edit"}
+    display = next(group for group in groups if "표시 범위" in group["question"])
+    assert [option["label"] for option in display["parts"][0]["options"]] == [
+        "등록 화면만", "등록+목록", "등록+상세", "등록+목록+상세",
+    ]
+
+
+def test_date_display_options_keep_the_screen_scope():
+    from app.decision_cards import date_groups
+
+    snapshot, issues = date_decision_draft()
+    issues[1]["message"] = issues[1]["message"].replace("목록이나", "수정 화면 외에 목록이나")
+    rows = draft_checklist.source_items({"candidate": snapshot, "issues": issues, "diff": []})
+    display = next(group for group in date_groups(rows, snapshot) if "표시 범위" in group["question"])
+    assert not display["assumption"]
+    assert {rows[index]["target"] for index in display["members"]} == {"policy-date-2"}
+    assert display["parts"][0]["options"][0]["label"] == "수정 화면만"
 
 
 def test_revision_missing_all_screens_and_flow_never_replaces_existing_proposal(client, monkeypatch):
@@ -314,3 +542,53 @@ def test_revision_can_remove_an_item_when_all_its_references_are_removed():
     revised = deepcopy(snapshot)
     revised["features"] = [item for item in revised["features"] if item["id"] != "unreferenced-feature"]
     assert missing_draft_parts(snapshot, revised) == []
+
+@pytest.mark.parametrize("invalid", [[0, 0], [0, 99], [-1]])
+def test_review_projection_retries_invalid_model_indices(monkeypatch, invalid):
+    from app import business_review, generation
+
+    snapshot = example_snapshot()
+    proposal = {"candidate": snapshot, "issues": []}
+    rows = [dict(id="row-1", target="planning", title="", choices=[], blocking=False,
+                 question="신청 기한을 정한다")]
+    calls = []
+    def projected(stage, context, job, system, *args):
+        calls.append(system)
+        members = invalid if len(calls) == 1 else [0]
+        return {"decisions": [{"members": members, "question": "언제까지 신청할 수 있나요?",
+                               "options": ["당일까지 신청할 수 있어요", "전날까지 신청할 수 있어요"]}],
+                "corrections": [], "screen_checks": []}, {}
+    monkeypatch.setattr(generation, "structured_completion", projected)
+    plan = business_review.build(proposal, rows, {"ai_mode": "live"}, [])
+    assert len(calls) == 2 and "중복되거나 존재하지 않는" in calls[1]
+    assert plan["groups"][0]["members"] == ["row-1"]
+    assert len(plan["groups"][0]["parts"][0]["options"]) == 2
+
+
+def test_review_projection_rejects_repeated_invalid_indices(monkeypatch):
+    from app import business_review, generation
+
+    proposal = {"candidate": example_snapshot(), "issues": []}
+    rows = [dict(id="row-1", target="planning", title="", choices=[], blocking=False, question="확인")]
+    calls = []
+    def projected(*args):
+        calls.append(1)
+        return {"decisions": [{"members": [0, 0], "question": "확인할까요?", "options": []}],
+                "corrections": [], "screen_checks": []}, {}
+    monkeypatch.setattr(generation, "structured_completion", projected)
+    with pytest.raises(generation.ModelError, match="검토 질문을 초안 항목과 연결"):
+        business_review.build(proposal, rows, {"ai_mode": "live"}, [])
+    assert len(calls) == 2
+
+
+def test_edit_handling_does_not_set_scope_for_required_date():
+    from app.decision_cards import date_groups
+
+    snapshot, issues = date_decision_draft()
+    statement = "생산완료예정일의 필수 입력 여부, 날짜 유효성·범위 규칙, 수정 시 처리 방식은 아직 정해지지 않았다."
+    snapshot["planning"]["policies"][-2]["statement"] = statement
+    issues[0]["message"] = statement + " (확인 필요)"
+    rows = draft_checklist.source_items({"candidate": snapshot, "issues": issues, "diff": []})
+    group = next(group for group in date_groups(rows, snapshot) if "입력 기준" in group["question"])
+    assert group["question"] == "생산완료예정일 입력 기준"
+    assert group["parts"][0]["prompt"] == "날짜를 꼭 입력해야 하나요?"

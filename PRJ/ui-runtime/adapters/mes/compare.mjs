@@ -4,8 +4,8 @@ export async function openFrame(page,url){
  const element=await page.locator('iframe').elementHandle(),frame=await element.contentFrame();
  try{await frame.waitForSelector('#root',{state:'attached',timeout:10000});}catch(error){throw Error('Frame root unavailable: '+frame.url()+' '+(await frame.locator('body').innerText().catch(()=>'' )).slice(0,200));}return frame;
 }
-export async function send(page,entry,changes=[]){
- await page.evaluate(({entry,changes})=>document.querySelector('iframe').contentWindow.postMessage({type:'studio-screen',version:2,screen:{id:entry.id,source_screen_id:entry.id,native_changes:changes},screens:[]},'*'),{entry,changes});
+export async function send(page,entry,changes=[],previewInputs=[]){
+ await page.evaluate(({entry,changes,previewInputs})=>document.querySelector('iframe').contentWindow.postMessage({type:'studio-screen',version:2,screen:{id:entry.id,source_screen_id:entry.id,native_changes:changes,preview_inputs:previewInputs},screens:[]},'*'),{entry,changes,previewInputs});
 }
 async function structure(frame,normalize=false){
  return frame.evaluate(normalize=>[...document.querySelectorAll('#root *')].filter(e=>!e.closest('[data-comparison-ignore]')).map(e=>{
@@ -38,6 +38,20 @@ export async function compare(page,url,catalog,work){
  if(JSON.stringify(source)!==JSON.stringify(await structure(native)))throw Error('Unmodified native screen differs from original App navigation');
  const unmodified=await page.screenshot({path:path.join(work,'native.png'),animations:'disabled'});
  if(!original.equals(unmodified))throw Error('Unmodified source/native pixels differ');
+ await send(page,entry,[],['생산완료예정일']);
+ const completionDate=native.getByLabel('생산완료예정일',{exact:true});
+ await completionDate.waitFor();
+ const dateRow=native.getByRole('row').filter({hasText:'생산계획일'}).first();
+ const nextRow=dateRow.locator('xpath=following-sibling::tr[1]');
+ if(await nextRow.getByLabel('생산완료예정일',{exact:true}).count()!==1||await completionDate.getAttribute('type')!=='date')
+  throw Error('Completion date must be a date input directly after the original plan date row');
+ await completionDate.fill('2026-12-20');
+ if(await completionDate.inputValue()!=='2026-12-20')throw Error('Completion date input is not usable');
+ await completionDate.blur();
+ await page.screenshot({path:path.join(work,'completion-date.png'),animations:'disabled'});
+ await send(page,entry);
+ await completionDate.waitFor({state:'detached'});
+ if(JSON.stringify(source)!==JSON.stringify(await structure(native)))throw Error('Original toggle did not restore the source layout');
  await send(page,entry,[{element_id:label.id,operation:'label',label:'특이사항'}]);
  await native.getByText('특이사항',{exact:true}).waitFor();await page.waitForTimeout(100);
  if(JSON.stringify(source)!==JSON.stringify(await structure(native,true)))throw Error('Label change alters other source elements');
@@ -78,5 +92,5 @@ export async function compare(page,url,catalog,work){
  await native.getByRole('dialog').getByRole('button',{name:'확인',exact:true}).click();
  await native.getByRole('heading',{name:'생산계획',exact:true}).waitFor();
  if(await native.getByRole('row').filter({hasText:'긴급'}).count())throw Error('Synthetic delete did not remove saved row');
- return {original_pixels:true,label_only_pixels:true,other_fields_preserved:true,controlled_select:true,source_save_detail_delete:true,opaque_origin:true};
+ return {original_pixels:true,inline_completion_date:true,label_only_pixels:true,other_fields_preserved:true,controlled_select:true,source_save_detail_delete:true,opaque_origin:true};
 }

@@ -137,6 +137,8 @@ sh scripts/e2e.sh
 - 실행법·환경변수·포트 변경은 README.md, .env.example, 이 문서에 반영한다.
 - 실제 명령·결과·mock/live·미확인 사항을 PR에 기록한다.
 
+검토 카드의 이전 목록 전환 E2E는 `scripts/e2e.sh`가 전달하는 `E2E_COMPOSE_PROJECT`로 해당 검증용 API 컨테이너를 찾는다. 테스트는 mock AI와 격리 DB를 확인한 뒤 테스트 초안 한 건을 준비한다.
+
 ## Issue 워크플로 PR 게시 정책 (2026-11-28)
 
 `workflow/config/projects/prj.json`은 `pr_policy.require_branch_protection=false`, `allow_pr_on_failure=true`, `publishing.draft=false`로 보호 규칙 없이 테스트 실패·시간 초과·실행 불가에도 일반 PR을 게시한다. 실패 근거는 이슈 댓글·PR 본문·실행 결과에 유지한다. 저장소 identity·Push 권한·기준 SHA·코드 범위·검증 근거·Issue의 `/approve` 확인은 계속 적용한다. 보호 규칙이 없으면 GitHub가 병합 전 사람 리뷰와 검사 통과를 강제하지 않으며, 워크플로는 자동 병합하지 않는다. 생략된 새 정책의 기본값은 보호 규칙 필수·일반 PR 실패 예외 금지다. 상세 조건은 [게시 안내](../../workflow/runtime/PUBLISHING.md)를 따른다.

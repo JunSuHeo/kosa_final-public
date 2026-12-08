@@ -160,6 +160,7 @@ def generate(stage: str, context: dict, job: dict):
     )
     if stage in {"revise", "experience", "semantic_review", "repair"}:
         system += "\n선택 필드의 기존 기록은 options에 없는 문자열도 모의 표에서 읽고 그대로 표시할 수 있다. 새 입력(set)에는 options만 허용한다. 기존 값 표시를 이유로 선택 필드를 text로 바꾸거나 이전 값을 새 선택지에 추가하지 않는다."
+        system += "\n날짜 입력은 화면 블록의 presentation.control=date로 표시하고 연결된 모의 필드는 type=text로 날짜 값을 문자열로 보관한다. 이 조합은 지원되는 정상 표현이다. 모의 필드에 date 유형을 요구하거나 이 조합만으로 지적 또는 검토 질문을 만들지 않는다. 날짜 형식, 필수 여부와 허용 범위는 확정된 업무 기준에 따라 기획·기능 명세와 검수 조건에 반영한다. 모의 입력만으로 실제 저장이나 날짜 검증이 완료되었다고 판단하지 않는다."
     if stage == "semantic_review":
         system += "\nfixture_controls와 그 가상 행은 저장과 재조회를 시험하는 모의 검수 전용 도구이다. 제품 화면이나 실제 저장 구현으로 해석하지 않는다. 모의 update는 key_field_id로 기존 행을 찾아 현재 입력값으로 table.field_ids의 모든 열을 저장한다. assignments는 고정값을 덮어쓸 때만 필요하며 비어 있어도 저장한다. select는 현재 표의 행을 입력값으로 다시 읽는다. 시나리오의 seed, steps 및 expected_tables로 저장 후 재조회를 판단한다."
     if stage == "semantic_review" and "previous_findings" in context:
@@ -739,6 +740,8 @@ def mock_result(stage, ctx, prompt_version=None):
         result.pop("planning", None)
         result.pop("document_sources", None)
         result.pop("native_ui", None)
+        result.pop("source_context", None)
+        result.pop("implementation_evidence", None)
         if not ctx.get("native_ui"):
             for screen in result["screens"]:
                 screen.pop("native_changes", None)
