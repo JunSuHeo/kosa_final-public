@@ -21,6 +21,7 @@ from app.api_spec_schema import MASK
 from app.source_api import CONSENT_SCOPE
 
 V1 = "plan+api_spec_pack.v1"
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
 
 
 @pytest.fixture

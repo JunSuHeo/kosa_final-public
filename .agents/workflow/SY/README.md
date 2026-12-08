@@ -7,6 +7,7 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - 공동 작업은 대표 담당자의 기록과 서로 링크하고 담당 범위를 명시한다.
 
 ## 작업 목록
+- [PR #100 E2E 실패 조사와 회귀 수정](2026-12-08-pr100-e2e-regressions/README.md)
 
 - [기획자 IT 상세 검토 탭 숨김](2026-12-08-it-review-visibility/README.md)
 
@@ -108,3 +109,7 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [StandardMES 2인 협업 재검증](2026-12-08-standardmes-collaboration-retest/README.md)
 
 - [오늘 작업 통합 PR](2026-12-08-today-work-pr/README.md)
+
+- [기존 그리드 컬럼 추가 시안](2026-12-08-grid-column-preview/README.md)
+
+- [업무대화 필수 결정과 원본 화면 비교](2026-12-08-required-planning-decisions/README.md)

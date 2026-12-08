@@ -1,5 +1,5 @@
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from .planning_schema import Planning, PlanningV2
 from .document_schema import DocumentSource
 
@@ -164,8 +164,13 @@ class NativeScreen(Screen):
     native_changes: list[NativeChange] = Field(default_factory=list, max_length=50)
 
 
+PreviewInputLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
 class ReferencedNativeScreen(NativeScreen):
     reference_screen_ids: list[str] = Field(default_factory=list, max_length=4)
+    grid_preview_block_id: str | None = Field(default=None, min_length=1, max_length=80)
+    preview_inputs: list[PreviewInputLabel] = Field(default_factory=list, max_length=12)
 
 
 class NativeBasis(StrictModel):

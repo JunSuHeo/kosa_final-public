@@ -4509,7 +4509,7 @@
               "type": "string"
             },
             "type": "object",
-            "maxProperties": 3,
+            "maxProperties": 40,
             "title": "Answers"
           }
         },
@@ -6833,6 +6833,29 @@
             "type": "array",
             "maxItems": 4,
             "title": "Reference Screen Ids"
+          },
+          "grid_preview_block_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Preview Block Id"
+          },
+          "preview_inputs": {
+            "items": {
+              "type": "string",
+              "maxLength": 120,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Preview Inputs"
           }
         },
         "additionalProperties": false,

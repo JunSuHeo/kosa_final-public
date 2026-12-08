@@ -90,7 +90,27 @@ async function original(page, bundle, protocol, screen, screens, file) {
       if (event.data?.type === "studio-error") frame.dataset.error = "true";
     });
     frame.src = url;
-    document.body.append(frame);
+    document.body.style.margin = "0";
+    const preview = document.createElement("div");
+    preview.id = "source-pdf-preview";
+    preview.style.width = "1280px";
+    preview.append(frame);
+    const inputs = screen.preview_inputs ?? [];
+    if (inputs.length) {
+      const fields = document.createElement("section");
+      fields.style.cssText = "box-sizing:border-box;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:18px 24px;border-top:1px solid #e2e8f0;background:#fff;color:#1e293b;font:15px sans-serif";
+      for (const name of inputs) {
+        const label = document.createElement("label");
+        label.style.cssText = "display:grid;gap:6px;overflow-wrap:anywhere";
+        label.append(document.createTextNode(name));
+        const input = document.createElement("input");
+        input.style.cssText = "min-width:0;height:36px;border:1px solid #cbd5e1;border-radius:6px";
+        label.append(input);
+        fields.append(label);
+      }
+      preview.append(fields);
+    }
+    document.body.append(preview);
   }, { url: `${protocol === 1 ? legacy : native}/${bundle}/index.html`, protocol, screen, screens });
   const element = page.locator("iframe");
   const frame = await (await element.elementHandle()).contentFrame();
@@ -106,7 +126,8 @@ async function original(page, bundle, protocol, screen, screens, file) {
     });
   await settle(frame);
   if (await element.getAttribute("data-error")) throw new Error("Original screen failed");
-  await element.screenshot({ path: file, animations: "disabled" });
+  const target = screen.preview_inputs?.length ? page.locator("#source-pdf-preview") : element;
+  await target.screenshot({ path: file, animations: "disabled" });
 }
 
 async function capture(dir, plan) {

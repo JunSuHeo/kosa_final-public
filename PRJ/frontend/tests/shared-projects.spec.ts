@@ -29,7 +29,7 @@ test("개발자는 확인본을 읽고 배정 해제 후 내용을 볼 수 없�
     await reader.getByRole("tab", { name: tab }).click();
     await expect(reader.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
     // Plan content such as the mock's "상세 조회와 수정" feature also names the buttons that open it.
-    const controls = reader.locator(":not(.requirement-heading, .feature-article > .text-button, .wire-thumbnail)");
+    const controls = reader.locator(":not(.requirement-heading, .feature-article > .text-button, .thumbnail-open)");
     await expect(controls.and(reader.getByRole("button", { name: /수정|편집|내보내기|확인본 저장|업무 대화/ }))).toHaveCount(0);
   }
   await reader.reload();

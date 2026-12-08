@@ -1,4 +1,4 @@
-from . import native_ui, simulation_recovery, draft_structure, checklist_evidence
+from . import business_readiness, native_ui, simulation_recovery, draft_structure, checklist_evidence
 import copy
 import json
 import logging
@@ -11,7 +11,7 @@ from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
 from . import business_review, draft_checklist, draft_revision, job_queue, stage_evidence
-from .generation import BUSINESS_DRAFT_VERSION, QUESTION_DISCUSSION_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
+from .generation import ASSUMPTION_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSION, READINESS_DRAFT_VERSION, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
@@ -173,6 +173,14 @@ def _process(job_id):
     }
     basis = revision.get("source_context")
     partial, usage = job["partial"], job["usage"]
+    strict_draft = job["prompt_version"] == READINESS_DRAFT_VERSION
+    strict_discuss = job["prompt_version"] == READINESS_DISCUSSION_VERSION
+    if strict_draft or strict_discuss:
+        context["messages"] = pipeline.messages_for(job) + [
+            {"id": decision["message_id"], "role": "user", "content": decision["content"]}
+            for decision in partial.get("decisions", [])
+        ]
+        context["decisions"] = partial.get("decisions", [])
     if partial.get("document_ids"):
         if job["stage"] == "documents":
             job["stage"] = partial["document_initial_stage"]
@@ -197,14 +205,22 @@ def _process(job_id):
                 preferred = target["reference_screen_ids"] + preferred
             preferred.extend(ref for s in revision.get("screens", []) for ref in s.get("reference_screen_ids", []))
             query = project["idea"] + " " + job["request"] + " " + json.dumps(context.get("conversation_brief"), ensure_ascii=False) + " " + json.dumps(context.get("documents", []), ensure_ascii=False)[:12000]
+            if strict_draft or strict_discuss:
+                query += " " + " ".join(message["content"] for message in context["messages"] if message["role"] == "user")
             with connect() as c:
-                partial["native_ui_context"] = native_ui.model_context(c, revision["native_ui"], query, preferred)
+                try:
+                    partial["native_ui_context"] = native_ui.model_context(c, revision["native_ui"], query, preferred,
+                                                                           require_artifact=strict_draft or strict_discuss)
+                except ValueError:
+                    if not (strict_draft or strict_discuss):
+                        raise
+                    partial["native_ui_context"] = {"basis": revision["native_ui"], "screens": []}
             if not persist(job_id, partial=partial):
                 return
         if partial["native_ui_context"]["basis"] != revision["native_ui"]:
             raise RuntimeError("고정된 MES 원본 UI 입력 기준이 다릅니다.")
         context["native_ui"] = partial["native_ui_context"]
-    if basis and not revision.get("native_ui") and job["kind"] in {"generate", "revise", "repair"}:
+    if basis and not strict_draft and not revision.get("native_ui") and job["kind"] in {"generate", "revise", "repair"}:
         if "repository_ui" not in partial:
             with connect() as c:
                 code = c.execute("SELECT analysis FROM studio_code_snapshots WHERE id=%s AND status='ready'",
@@ -226,6 +242,44 @@ def _process(job_id):
         # which errors to fix on every answer round.
         context["issues"] = proposal["issues"]
     enhanced = not explicit_revision and partial.get("pipeline_version") in {"planning.v1", "planning.v2"}
+    if strict_draft:
+        if revision.get("native_ui"):
+            with connect() as c:
+                try:
+                    native_ui.catalog_for(c, revision["native_ui"], require_artifact=True)
+                except ValueError:
+                    raise RuntimeError(business_readiness.MISSING_SOURCE) from None
+        if not (context.get("native_ui") or {}).get("screens"):
+            raise RuntimeError(business_readiness.MISSING_SOURCE)
+        if not context["decisions"]:
+            with connect() as c:
+                outstanding, source_blocker = business_readiness.discussion_readiness(c, job, READINESS_DISCUSSION_VERSION)
+            if source_blocker:
+                raise RuntimeError(source_blocker)
+            if outstanding:
+                pipeline.wait_questions(job, partial, usage, outstanding, "readiness",
+                                        "상세 기획에 필요한 업무 결정을 확인해 주세요.")
+                return
+        key = f"readiness_{len(context['decisions'])}"
+        readiness = pipeline.call("readiness", context, job, partial, usage, persist, generate, key)
+        readiness = business_readiness.check(readiness, context)
+        if readiness["source_blocker"]:
+            raise RuntimeError(readiness["source_blocker"])
+        questions = readiness["questions"]
+        if context["decisions"]:
+            questions = business_readiness.remaining_questions(context["decisions"][-1], questions)
+        if questions:
+            pipeline.wait_questions(job, partial, usage, questions, "readiness",
+                                    "상세 기획에 필요한 업무 결정을 확인해 주세요.")
+            return
+        context["screen_decisions"] = readiness["screens"]
+        selected_ids = {screen["source_screen_id"] for screen in readiness["screens"]}
+        native_context = context["native_ui"]
+        context["native_ui"] = {
+            "basis": native_context["basis"],
+            "selection_version": native_context["selection_version"],
+            "screens": [screen for screen in native_context["screens"] if screen["id"] in selected_ids],
+        }
     if enhanced and not pipeline.prepare(job, context, persist, generate):
         return
     if job["kind"] == "discuss":
@@ -235,6 +289,10 @@ def _process(job_id):
             if cases:
                 context["question_feedback_examples"] = cases
         result, tokens = generate("discuss", context, job)
+        if strict_discuss:
+            readiness = business_readiness.check(result.pop("readiness"), context)
+            result["questions"] = readiness["questions"]
+            result["source_blocker"] = readiness["source_blocker"]
         with connect() as c:
             p = c.execute("SELECT * FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],)).fetchone()
             current = c.execute("SELECT * FROM studio_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone()
@@ -283,7 +341,7 @@ def _process(job_id):
     if job["kind"] in {"revise", "repair"}:
         if explicit_revision:
             revision_context = {key: context[key] for key in (
-                "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents", "native_ui"
+                "idea", "conversation_brief", "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents", "native_ui"
             ) if key in context}
             revision_context["request_message_id"] = str(partial["history_cutoff"])
             if partial.get("checklist_token"):
@@ -292,6 +350,12 @@ def _process(job_id):
                     if partial.get("business_correction") else draft_checklist.revision_answers(proposal))
                 has_saved_answers = any(a["answer"] != draft_checklist.VALIDATE_RULE for a in revision_context["review_answers"])
                 if partial.get("revalidate"):
+                    revision_context["user_requests"] = [
+                        message["content"] for message in context["history"] if message["role"] == "user"
+                    ]
+                    revision_context["validation_findings"] = [
+                        i for i in proposal["issues"] if i["severity"] == "blocking"
+                    ]
                     answers = list(revision_context["review_answers"])
                     seen = {(a["target"], a["question"]) for a in answers}
                     for issue in proposal["issues"]:
@@ -336,7 +400,9 @@ def _process(job_id):
 
             if partial.get("revalidate") and not has_saved_answers and not structural_notes:
                 fixed, structural_notes = structural_repair(revision)
-            if structural_notes:
+            if structural_notes and (not partial.get("revalidate") or not any(
+                issue["severity"] == "blocking" for issue in review(revision, fixed)[0]
+            )):
                 candidate = fixed
             elif (partial.get("business_correction") and plan.get("repair_simulation")
                     and not revision_context["review_answers"]):
@@ -413,6 +479,8 @@ def _process(job_id):
         }
         if basis:
             candidate["implementation"] = partial["implementation"]
+    if strict_draft:
+        business_readiness.verify_screens(candidate["screens"], context["screen_decisions"])
     if basis:
         candidate["source_context"] = basis
         if pack:
@@ -428,7 +496,7 @@ def _process(job_id):
     if context.get("documents"):
         candidate["document_sources"] = copy.deepcopy(context["documents"])
     def align_native_inputs(value):
-        if not value.get("native_ui"):
+        if strict_draft or not value.get("native_ui"):
             return value
         from . import screen_review
         with connect() as c:
@@ -441,7 +509,7 @@ def _process(job_id):
     simulation_notes = structural_notes + notes + simulation_notes
     issues, diff = review(revision, candidate)
     semantic = {"issues": [], "conflicts": []}
-    answers_allowed = job["prompt_version"] != BUSINESS_DRAFT_VERSION
+    answers_allowed = job["prompt_version"] not in ASSUMPTION_DRAFT_VERSIONS
     if explicit_revision and not diff and not partial.get("revalidate"):
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
     if enhanced:
@@ -520,6 +588,8 @@ def _process(job_id):
             if finding not in semantic["issues"]:
                 semantic["issues"].append(finding)
                 issues.append(finding)
+    if strict_draft:
+        business_readiness.verify_screens(candidate["screens"], context["screen_decisions"])
     if enhanced or (explicit_revision and candidate.get("planning")):
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
         if not persist(job_id, partial=partial, usage=usage):

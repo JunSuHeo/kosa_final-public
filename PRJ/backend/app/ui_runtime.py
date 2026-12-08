@@ -11,10 +11,9 @@ from .config import settings
 def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
     config = settings()
     if native:
-        available = bool(config.native_ui_dir and config.native_ui_url
-                         and (Path(config.native_ui_dir) / native["preparation_id"] / "index.html").is_file())
         from .db import connect
-        from .native_ui import catalog_for
+        from .native_ui import catalog_for, runtime_available
+        available = runtime_available(native["preparation_id"])
         try:
             with connect() as c:
                 catalog = catalog_for(c, native)

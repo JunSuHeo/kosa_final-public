@@ -1,0 +1,7 @@
+ts	phase	decision	why	evidence	result
+2026-12-08T08:10:35Z	start	기존 문답 상태와 원본 UI 런타임 재사용	새 작업 테이블과 별도 원본 렌더러 없이 합의한 동작을 구현	PRJ/backend/app/planning_pipeline.py; PRJ/frontend/src/SourceUiFrame.tsx	구현 및 검증 중
+2026-12-08T08:14:51Z	design	원본 수정은 같은 iframe으로 표시하고 신규 화면은 지정한 원본과 비교	현재 검증된 원본 렌더러와 화면 카드의 링크를 사용	PRJ/frontend/src/Wireframes.tsx; PRJ/frontend/tests/source-ui-runtime.spec.ts	브라우저 대상 15개 통과
+2026-12-08T08:14:51Z	review	초기 생성에서 저장된 필수 질문과 부분 답변 뒤 남은 질문을 유지	모델 결과가 필수 질문을 건너뛰지 못하도록 함	PRJ/backend/tests/test_business_readiness.py	독립 검토 후 수정
+2026-12-08T08:14:51Z	verification	공개 계약과 예제 검증	답변 최대 키 수 변경과 기존 예제 호환 확인	PRJ/scripts/check_contracts.py	계약 4개와 예제 4개 통과
+2026-12-08T08:20:28Z	verification	최종 필수 결정 검증을 독립 DB에서 재실행	저장된 질문, 부분 답변, 5회 초과, 원본 준비, 외부 참고 선택을 실제 작업 계층에서 확인	PRJ/backend/tests/test_business_readiness.py	7개 통과
+2026-12-08T08:20:28Z	verification	확인본 버튼 문구 두 가지를 E2E에서 허용	세 테스트가 사용자 조치 개수를 포함한 실제 버튼 문구에서 멈춤	PRJ/frontend/tests/business-helpers.ts; PRJ/frontend/tests/business-journey.spec.ts	기존 E2E 15개 선행 통과 및 나머지 3개 재실행 통과

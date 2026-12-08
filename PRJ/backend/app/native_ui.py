@@ -75,6 +75,10 @@ def artifact_exists(row):
     return bool(root and (Path(root) / str(row["id"]) / "index.html").is_file())
 
 
+def runtime_available(preparation_id):
+    return bool(settings().native_ui_url and artifact_exists({"id": preparation_id}))
+
+
 def require_ready(c, source, snapshot_id, publication=None):
     if source.get("prepare_ui"):
         from .ui_activation import require_ready as setup_ready
@@ -106,29 +110,42 @@ def basis(row):
             "catalog_version": row["catalog"]["version"]}
 
 
-def catalog_for(c, fixed):
+def catalog_for(c, fixed, *, require_artifact=False):
     row = c.execute("SELECT * FROM studio_ui_preparations WHERE id=%s AND status='ready'", (fixed["preparation_id"],)).fetchone()
-    if not row or basis(row) != fixed:
+    if not row or basis(row) != fixed or (require_artifact and not runtime_available(row["id"])):
         raise ValueError("고정된 원본 UI 기준을 확인할 수 없습니다.")
     return row["catalog"]
 
 
-def model_context(c, fixed, request, preferred=()):
-    catalog = catalog_for(c, fixed)
+def model_context(c, fixed, request, preferred=(), *, require_artifact=False):
+    catalog = catalog_for(c, fixed, require_artifact=require_artifact)
     import re
     words = set(request.lower().split())
     fragments = {word[index:index+2] for word in re.findall(r"[가-힣]{2,}", request) for index in range(len(word)-1)}
+    normalized = request.casefold()
+
+    def exact(screen):
+        return require_artifact and any(value and value.casefold() in normalized for value in
+                                        (screen["title"], screen["id"], screen["path"]))
+
     def score(screen):
         text = screen["path"].lower() + " " + screen["title"] + " " + " ".join(e["label"] for e in screen["elements"])
-        return (1000 if screen["id"] in preferred[:1] else 100 if screen["id"] in preferred else 0) + sum(fragment in screen["title"] for fragment in fragments) * 2 + sum(word in text for word in words) + (10 if "생산계획" in request and "/production/plan/" in text else 0)
-    screens = sorted((screen for screen in catalog["screens"] if not screen.get("source_only")), key=score, reverse=True)[:12]
-    return {"selection_version": "native_ui_selection.v1", "basis": fixed, "screens": screens}
+        return ((1000 if screen["id"] in preferred[:1] else 100 if screen["id"] in preferred else 0)
+                + 2000 * exact(screen) + sum(fragment in screen["title"] for fragment in fragments) * 2
+                + sum(word in text for word in words) + (10 if "생산계획" in request and "/production/plan/" in text else 0))
+    verified = [screen for screen in catalog["screens"] if not screen.get("source_only")]
+    screen_limit = max(12, min(20, sum(map(exact, verified))))
+    screens = sorted(verified, key=score, reverse=True)[:screen_limit]
+    context = {"selection_version": "native_ui_selection.v1", "basis": fixed, "screens": screens}
+    if require_artifact:
+        context["reference_screens"] = [{key: screen[key] for key in ("id", "title", "path")} for screen in verified]
+    return context
 
 
 def issues(before, candidate):
     fixed = before.get("native_ui")
     if not fixed:
-        if candidate.get("native_ui") or any(screen.get("native_changes") or screen.get("reference_screen_ids") for screen in candidate["screens"]):
+        if candidate.get("native_ui") or any(screen.get("native_changes") or screen.get("reference_screen_ids") or screen.get("grid_preview_block_id") or screen.get("preview_inputs") for screen in candidate["screens"]):
             return [{"severity": "blocking", "target": "screens", "message": "원본 UI 기준은 새 업무 시작 시에만 고정할 수 있습니다."}]
         return []
     messages = []
@@ -141,6 +158,14 @@ def issues(before, candidate):
     for screen in candidate["screens"]:
         source = screens.get(screen.get("source_screen_id"))
         references = screen.get("reference_screen_ids") or []
+        grid_preview = screen.get("grid_preview_block_id")
+        preview_inputs = screen.get("preview_inputs") or []
+        if preview_inputs and (not source or source.get("source_only") or references or grid_preview or len(set(preview_inputs)) != len(preview_inputs)):
+            messages.append("추가 입력란 시안은 확인된 기존 화면에 연결해야 하며 이름이 중복될 수 없습니다.")
+        if grid_preview and (not source or source.get("source_only") or references or not any(
+            block["id"] == grid_preview and block["type"] == "table" for block in screen["blocks"]
+        )):
+            messages.append("그리드 변경 시안에는 원본 화면과 같은 시안의 표 연결이 필요합니다.")
         if references:
             previous = next((s for s in before["screens"] if s["id"] == screen["id"]), {})
             if (previous.get("source_screen_id") or screen.get("source_screen_id") or screen.get("native_changes")
@@ -230,6 +255,8 @@ def export_lines(snapshot):
             continue
         elements = {element['id']:element for element in source['elements']}
         lines += ['', f"### {screen['title']}", f"- 원본 화면: {source['path']} ({source['id']})"]
+        for label in screen.get("preview_inputs") or []:
+            lines.append(f"- 새 입력란: {label}")
         for change in screen.get('native_changes') or []:
             element = elements.get(change['element_id'], {})
             operation = change['operation']

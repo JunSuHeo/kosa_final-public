@@ -4,7 +4,7 @@ import time
 import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
-from .generation import BUSINESS_DRAFT_VERSION
+from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSION
 from .planning import digest, validate_evidence
 from . import stage_evidence
 
@@ -77,19 +77,24 @@ def call(stage, context, job, partial, usage, persist, generate, key=None, check
 def wait(job, partial, usage, conflicts):
     if len({c["key"] for c in conflicts}) != len(conflicts):
         raise RuntimeError("충돌 질문 key가 중복되었습니다.")
+    questions = [{"key": c["key"], "title": c["title"], "description": c["reason"], "options": c["options"]} for c in conflicts]
+    partial["conflicts"] = conflicts
+    wait_questions(job, partial, usage, questions, "policy_check", "초안 생성 전에 중요한 정책을 확인해 주세요.")
+
+
+def wait_questions(job, partial, usage, questions, stage, intro):
     round_id = str(uuid.uuid4())
-    questions = [{"key": round_id + ":" + c["key"], "title": c["title"], "description": c["reason"], "options": c["options"]} for c in conflicts]
+    questions = [{**question, "key": round_id + ":" + question["key"]} for question in questions]
     partial["question_round"] = round_id
     partial["critical_questions"] = True
-    partial["conflicts"] = conflicts
     with connect() as c:
         c.execute("SELECT id FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],))
         current = c.execute("SELECT status FROM studio_jobs WHERE id=%s FOR UPDATE", (job["id"],)).fetchone()
         if current["status"] not in {"running", "running_v2", "running_v3"}:
             return
-        c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage='policy_check',questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
-                  (Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))
-        text = "초안 생성 전에 중요한 정책을 확인해 주세요.\n" + "\n\n".join(q["title"] + "\n" + q["description"] + "\n" + " / ".join(q["options"]) for q in questions)
+        c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage=%s,questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
+                  (stage, Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))
+        text = intro + "\n" + "\n\n".join("\n".join(filter(None, (q["title"], q.get("description"), " / ".join(q["options"])))) for q in questions)
         c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (job["project_id"], text))
 
 
@@ -105,6 +110,11 @@ def checked(partial, key, messages, source, previous, documents=None):
 def prepare(job, context, persist, generate):
     partial, usage = job["partial"], job["usage"]
     messages = messages_for(job)
+    decisions = partial.get("decisions", [])
+    answer_messages = [{"id": x["message_id"], "role": "user", "content": x["content"]} for x in decisions]
+    if job["prompt_version"] == READINESS_DRAFT_VERSION:
+        messages += answer_messages
+        answer_messages = []
     source = context.get("source_context")
     documents = context.get("documents", [])
     policies = (context["snapshot"].get("planning") or {}).get("policies", [])
@@ -127,8 +137,6 @@ def prepare(job, context, persist, generate):
         if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
             raise RuntimeError("이전 업무 정책이 누락되었습니다.")
         policies = result["policies"]
-    decisions = partial.get("decisions", [])
-    answer_messages = [{"id": x["message_id"], "content": x["content"]} for x in decisions]
     # history is pinned before these answers. Every later stage needs all rounds and their evidence, not only
     # job.answers (the last round), or it can ask again for a policy the user already settled.
     context["decisions"] = decisions
@@ -142,11 +150,11 @@ def prepare(job, context, persist, generate):
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("충돌 질문의 정책 연결을 확인할 수 없습니다.")
     if result["conflicts"]:
-        if job["prompt_version"] != BUSINESS_DRAFT_VERSION:
+        if job["prompt_version"] not in ASSUMPTION_DRAFT_VERSIONS:
             wait(job, partial, usage, result["conflicts"])
             return False
         context["policy_conflicts"] = result["conflicts"]
-    if job["prompt_version"] == BUSINESS_DRAFT_VERSION:
+    if job["prompt_version"] in ASSUMPTION_DRAFT_VERSIONS:
         context["policy_gaps"] = result["gaps"]
     context["planning_policies"] = result["policies"]
     partial["policy_basis"] = result

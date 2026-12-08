@@ -73,6 +73,11 @@ services:
       NATIVE_UI_URL: ${NATIVE_UI_URL:-http://localhost:5191}
       NATIVE_UI_DIR: /var/lib/studio/native-ui
     volumes: ["studio-native-ui:/var/lib/studio/native-ui:ro", "studio-adapter-work:/var/lib/studio/ui-adapters:ro"]
+  worker:
+    environment:
+      NATIVE_UI_URL: ${NATIVE_UI_URL:-http://localhost:5191}
+      NATIVE_UI_DIR: /var/lib/studio/native-ui
+    volumes: ["studio-native-ui:/var/lib/studio/native-ui:ro"]
 volumes:
   studio-native-ui:
   studio-ui-work:

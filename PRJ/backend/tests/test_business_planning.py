@@ -14,6 +14,8 @@ from app.worker import process
 from test_source_planning import repos, register, queue, source_body, git
 from test_studio import bundle, approve
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 
 def publish(client, source, snapshot):
     preview = client.post(f"/api/sources/{source}/snapshots/{snapshot}/publication-preview", json={})

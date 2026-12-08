@@ -34,7 +34,11 @@ services:
       timeout: 3s
       retries: 30
   api:
-    environment: *auth-settings
+    environment:
+      <<: *auth-settings
+      PYTHONPATH: /app
+    command: ["python", "/fixtures/e2e_api.py"]
+    volumes: ["./scripts/e2e_api.py:/fixtures/e2e_api.py:ro"]
     depends_on:
       auth: {condition: service_healthy}
   worker:

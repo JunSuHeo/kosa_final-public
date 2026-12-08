@@ -12,6 +12,8 @@ from test_source_planning import queue, register, repos, source_body
 from test_business_planning import process_analysis, publish
 from test_studio import approve, bundle
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 def confirmed(client, repos):
     pid, source, _, _ = setup_business(client, repos)
     process(bundle(client, pid)["job"]["id"])

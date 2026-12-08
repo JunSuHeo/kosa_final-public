@@ -117,8 +117,26 @@ def repair_structure(snapshot, catalog=None):
     result = deepcopy(snapshot)
     notes = endpoints(result["flow"]) + connect_screens(result["screens"], catalog or {})
     plan = result.get("planning") or {}
+    sim = plan.get("simulation") or {}
     confirmed = {p["id"]:p["statement"] for p in plan.get("policies",[]) if p["status"]=="confirmed"}
     screens = {s["id"]:s for s in result["screens"]}
+    blocks = {b["id"] for s in screens.values() for b in s["blocks"]}
+    bound = {item["block_id"] for group in ("tables", "inputs", "actions") for item in sim.get(group, [])}
+    controls = {b["id"] for b in sim.get("fixture_controls", [])}
+    labels = {f["id"]: f["label"] for f in sim.get("fields", [])}
+    for table in sim.get("tables", []):
+        if table["block_id"] in blocks | controls:
+            continue
+        matches = [
+            b for s in screens.values() if s.get("source_screen_id") == table["block_id"]
+            for b in s["blocks"]
+            if b["id"] == s.get("grid_preview_block_id") and b["type"] == "table"
+            and b["columns"] == [labels.get(field_id) for field_id in table["field_ids"]]
+        ]
+        if len(matches) == 1 and matches[0]["id"] not in bound:
+            table["block_id"] = matches[0]["id"]
+            bound.add(table["block_id"])
+            notes.append("그리드 변경 시안과 모의 표 연결")
     for case in plan.get("scenarios",[]):
         if case.get("status","ready") != "ready":
             if case.get("reason","").strip() and any(case.get(k) for k in ("initial","tables","steps","expected_tables")):

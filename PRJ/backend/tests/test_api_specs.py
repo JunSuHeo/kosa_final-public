@@ -19,6 +19,8 @@ from test_business_planning import job, publish, setup_business
 from test_source_planning import git, queue, repos, source_body
 from test_studio import approve, bundle, confirm_items, generated
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 
 def ready(client, repos):
     pid, source, _, _ = setup_business(client, repos)

@@ -1,11 +1,15 @@
 from test_studio import approve
 from uuid import uuid4
 
+import pytest
+
 from app.db import connect
 from app.worker import process
 from test_business_planning import setup_business, job
 from test_source_planning import repos
 from test_accounts import auth_server, create
+
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
 
 
 def auth(subject):

@@ -10,6 +10,8 @@ from test_studio import bundle
 from test_source_planning import repos
 from app.worker import process
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 
 @pytest.fixture
 def target(monkeypatch):

@@ -61,6 +61,7 @@ def business_plan(s, version, *, show_ids=True, for_pdf=False):
                 lines.append(f"{nodes[edge['source']]} → {nodes[edge['target']]} {edge['label']}")
         for screen in s["screens"]:
             lines.extend([f"### 화면 · {screen['title']}", *[b["label"] for b in screen["blocks"]]])
+            lines.extend(f"- 새 입력란: {label}" for label in screen.get("preview_inputs") or [])
     for policy in (s.get("planning") or {}).get("policies", []):
         if policy["status"] in ("confirmed", "unresolved"):
             label = "확정" if policy["status"] == "confirmed" else "확인 필요"
@@ -102,6 +103,11 @@ def assess(snapshot, version):
             lines.append(f"- 확정 업무 규칙 {p['id']}: {p['statement']}")
         elif p["status"] == "unresolved":
             questions[f"policy:{p['id']}"] = f"다음 업무 규칙을 확정해 주세요. {p['statement']}"
+    for screen in snapshot["screens"]:
+        inputs = screen.get("preview_inputs") or []
+        if inputs:
+            lines.append(f"## 화면 변경 · {screen['title']}")
+            lines.extend(f"- 새 입력란: {label}" for label in inputs)
     return {k: redact_code(q, snapshot) for k, q in questions.items()}, redact_code("\n\n".join(lines), snapshot)
 
 

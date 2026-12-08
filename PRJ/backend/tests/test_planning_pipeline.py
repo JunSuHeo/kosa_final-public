@@ -10,6 +10,8 @@ from test_source_planning import repos
 from test_business_planning import setup_business, job
 from test_studio import bundle, approve
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 
 def ready(client, repos):
     pid, _, _, _ = setup_business(client, repos)
@@ -72,8 +74,8 @@ def test_long_history_includes_old_messages_and_resume_uses_checkpoints(client, 
 
 
 @pytest.fixture
-def legacy_draft(monkeypatch):
-    monkeypatch.setattr(main, "BUSINESS_DRAFT_VERSION", "business.v3")
+def legacy_draft(monkeypatch, legacy_business_prompts):
+    monkeypatch.setitem(main.CONVERSATION_PROMPTS, "generate", "business.v3")
 
 
 def test_new_draft_never_waits_for_policy_or_semantic_answers(client, repos, monkeypatch):

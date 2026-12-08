@@ -9,6 +9,7 @@ from .schema import StrictModel, NativeDraft, NativeDraftV2, NativeWireframes, N
 from .draft_revision import CHECKLIST_VERSIONS, PROMPT_VERSION as REVISION_PROMPT_VERSION
 
 from .planning_schema import PolicyAnalysis, PolicyAnalysisV2, Experience, SemanticReview
+from .business_readiness import Readiness, ReadinessDiscussion
 
 class ModelError(RuntimeError):
     """Sanitized message safe to show in the UI."""
@@ -21,13 +22,17 @@ class ModelError(RuntimeError):
 PROMPT_VERSION = "studio.v1"
 DISCUSSION_VERSION = "business.v7"
 BUSINESS_DRAFT_VERSION = "business.v8"
+READINESS_DISCUSSION_VERSION = "business.v9"
+READINESS_DRAFT_VERSION = "business.v10"
+ASSUMPTION_DRAFT_VERSIONS = {BUSINESS_DRAFT_VERSION, READINESS_DRAFT_VERSION}
 SHORT_DISCUSSION_VERSIONS = {"business.v4", "business.v5", DISCUSSION_VERSION}
-QUESTION_DISCUSSION_VERSIONS = {"business.v2", *SHORT_DISCUSSION_VERSIONS}
+QUESTION_DISCUSSION_VERSIONS = {"business.v2", READINESS_DISCUSSION_VERSION, *SHORT_DISCUSSION_VERSIONS}
 SUPPORTED_PROMPT_VERSIONS = frozenset({
     PROMPT_VERSION, "business.v1", "business.v3", "business.v6", *QUESTION_DISCUSSION_VERSIONS,
-    BUSINESS_DRAFT_VERSION, REVISION_PROMPT_VERSION, "revision.v2", *CHECKLIST_VERSIONS,
+    *ASSUMPTION_DRAFT_VERSIONS, REVISION_PROMPT_VERSION, "revision.v2", *CHECKLIST_VERSIONS,
 })
 STAGE_MODELS = {
+    "readiness": Readiness,
     "policy_extract": PolicyAnalysis,
     "policy_check": PolicyAnalysis,
     "experience": Experience,
@@ -105,6 +110,8 @@ def generate(stage: str, context: dict, job: dict):
         result_model = PolicyAnalysisV2
     if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
         result_model = DiscussionV1
+    if stage == "discuss" and version == READINESS_DISCUSSION_VERSION:
+        result_model = ReadinessDiscussion
     native_protocol = job.get("partial", {}).get("native_ui_protocol")
     if native_protocol not in (None, "mes.native.v1", "native.source.v1", "native.source.v2"):
         raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
@@ -122,9 +129,22 @@ def generate(stage: str, context: dict, job: dict):
         return revise_assumptions(answers, context["snapshot"], job)
     if job["ai_mode"] == "mock":
         result = mock_result(stage, context, version)
+        if version == READINESS_DRAFT_VERSION and stage in {"flow", "repair"}:
+            flow = result if stage == "flow" else result["flow"]
+            remaining = len(context["screen_decisions"])
+            for node in flow["nodes"]:
+                if node["type"] == "screen":
+                    if remaining == 0:
+                        node["type"] = "action"
+                    else:
+                        remaining -= 1
         if native_protocol in {"mes.native.v1", "native.source.v1", "native.source.v2"} and stage in {"wireframes", "revise", "repair"}:
-            from .native_ui import mock_screens
-            result = mock_screens(result, context, reference_new=native_protocol == "native.source.v2")
+            if version == READINESS_DRAFT_VERSION:
+                from .business_readiness import mock_bind_screens
+                result = mock_bind_screens(result, context["screen_decisions"])
+            else:
+                from .native_ui import mock_screens
+                result = mock_screens(result, context, reference_new=native_protocol == "native.source.v2")
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
@@ -149,6 +169,10 @@ def generate(stage: str, context: dict, job: dict):
         system += "\n답과 관계없는 화면 구성은 그대로 유지한다. 기존 화면에 layout이 생략되었으면 form, 블록에 region이 생략되었으면 content가 현재 값이다. 화면 이름에서 새 레이아웃을 추론하지 않는다."
     if context.get("saved_review_answers"):
         system += "\nsaved_review_answers는 이 초안의 이력에서 실제 저장된 현업 답이며 evidence는 해당 답을 저장한 실제 메시지 근거다. 답을 정책에 반영할 때 이 evidence의 id와 quote를 그대로 사용한다. PRD 가정과 업무 공백에 답한 기준도 확정 결정으로 보존하고, 뒤의 명시적 변경이 없으면 미확정 정책이나 재질문으로 되돌리지 않는다. 관련 정책·문장·검수 기준을 같은 결정과 대조한다."
+    if stage in {"experience", "revise", "repair"}:
+        system += "\n모의 표의 block_id는 같은 초안에 있는 table 블록 또는 모의 검수 도구의 ID다. 원본 화면·요소 ID나 모의 표 자체의 ID를 사용하지 않는다. field_ids는 화면 표의 열 순서·개수와 맞추고, 시나리오의 표·동작·필드 참조는 실제 선언한 ID만 사용한다."
+    if stage == "revise" and context.get("validation_findings"):
+        system += "\nvalidation_findings의 차단 원인을 원래 idea, user_requests, 현재 초안과 대조해 수정한다. 연결 오류는 해당 ID의 선언과 참조를 함께 수정하고, 확정된 정책이나 관계없는 화면은 유지한다."
     if stage == "questions" or result_model is Discussion:
         system += "\n질문의 title은 짧은 업무 주제로 쓰고 배경과 확인 이유는 description에 분리한다. 설명이 필요 없으면 description은 null이다."
     if stage == "revise" and context.get("missing_draft_parts"):
@@ -164,6 +188,13 @@ def generate(stage: str, context: dict, job: dict):
             raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
         native_prompt = prompt_file.with_name(native_protocol + ".md")
         system += "\n" + native_prompt.read_text(encoding="utf-8")
+    if version == READINESS_DRAFT_VERSION and stage != "readiness":
+        system = prompt_file.with_name(BUSINESS_DRAFT_VERSION + ".md").read_text(encoding="utf-8") + "\n" + system
+        system += "\n이 작업에서는 screen_decisions가 우선한다. 결정당 화면 한 개를 사용한다. 기존 화면은 해당 source_screen_id, native_changes, preview_inputs를 그대로 사용한다. preview_inputs는 시안에 추가할 입력란 이름이다. 기획서, 기능 상세, 업무흐름 및 구현 계획에 해당 추가를 반영하고 실제 저장이나 연동이 이미 구현됐다고 쓰지 않는다. 신규 화면은 해당 ID 하나를 reference_screen_ids로 사용하고 원본의 구성과 스타일에서 파생한다. 다른 원본, 화면, 변경, grid_preview_block_id를 추가하지 않는다."
+    if native_protocol == "native.source.v2" and stage in {"revise", "repair"}:
+        system += "\n기존 화면의 preview_inputs는 사용자가 그 입력란의 추가, 변경 또는 삭제를 요청한 경우에만 수정한다. preview_inputs는 시안에만 표시하는 추가 입력란 이름이다."
+    if version in {READINESS_DISCUSSION_VERSION, READINESS_DRAFT_VERSION} and stage in {"discuss", "readiness"}:
+        system += "\n" + prompt_file.with_name("business-readiness.md").read_text(encoding="utf-8")
     return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 
 
@@ -294,6 +325,17 @@ def json_completion(system, user, max_tokens, timeout):
 
 def mock_result(stage, ctx, prompt_version=None):
     """Explicit local UI fixture. Never used as a fallback for live generation."""
+    if stage == "readiness":
+        from .business_readiness import mock_readiness
+        return mock_readiness(ctx)
+    if stage == "discuss" and prompt_version == READINESS_DISCUSSION_VERSION:
+        from .business_readiness import mock_readiness
+        result = mock_result(stage, ctx, DISCUSSION_VERSION)
+        result.pop("questions")
+        result["readiness"] = mock_readiness(ctx)
+        if result["readiness"]["source_blocker"] or result["readiness"]["questions"]:
+            result["reply"] = result["reply"].split("\n내용을 다듬은 뒤")[0]
+        return result
     if stage in {"policy_extract", "policy_check", "experience", "semantic_review"}:
         from .planning_mock import result
         return result(stage, ctx)

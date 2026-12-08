@@ -291,6 +291,61 @@ function ScreenThumbnail({
   );
 }
 
+function ScreenPreviewCard({
+  screen, index, section, screens, designProfile, runtime, onOpen,
+}: {
+  screen: Screen;
+  index: number;
+  section?: string;
+  screens: Screen[];
+  designProfile?: DesignProfile;
+  runtime?: UiRuntime | null;
+  onOpen: () => void;
+}) {
+  const [view, setView] = useState<"original" | "changed">("changed");
+  const sourceId = screen.source_screen_id || screen.reference_screen_ids?.[0];
+  const comparable = runtime?.protocol === 2 && !!sourceId;
+  const original = comparable && view === "original";
+  const displayed = original ? {
+    ...screen,
+    source_screen_id: sourceId,
+    title: runtime.catalog?.find((entry) => entry.id === sourceId)?.title || screen.title,
+    native_changes: [],
+    preview_inputs: [],
+  } : screen;
+  const displayedRuntime = original || (
+    !screen.grid_preview_block_id && (!screen.reference_screen_ids?.length || !!screen.source_screen_id)
+  ) ? runtime : null;
+
+  return (
+    <article className="wire-thumbnail">
+      <button className="thumbnail-open" onClick={onOpen} aria-label={`${screen.title} 상세 보기`}>
+        <div className="thumbnail-caption">
+          <span><small>{String(index + 1).padStart(2, "0")}</small>{screen.title}</span>
+          {screen.device === "mobile" ? <Smartphone size={15} /> : <Monitor size={15} />}
+        </div>
+        <ScreenThumbnail
+          key={original ? "original" : "changed"}
+          screen={displayed}
+          screens={screens}
+          designProfile={designProfile}
+          uiRuntime={displayedRuntime}
+        />
+        <div className="thumbnail-footer">
+          <span>{section}</span>
+          <ArrowUpRight size={15} />
+        </div>
+      </button>
+      {comparable && (
+        <div className="thumbnail-comparison" role="group" aria-label={`${screen.title} 화면 비교`}>
+          <button className="small" aria-pressed={original} onClick={() => setView("original")}>원본</button>
+          <button className="small" aria-pressed={!original} onClick={() => setView("changed")}>변경 후</button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 function WireSheet({ zoom, mobileScale, sheetRef, children }: {
   zoom: number;
   mobileScale: number;
@@ -356,7 +411,7 @@ export default function Wireframes({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(false);
-  const [showWire, setShowWire] = useState(false);
+  const [showWire, setShowWire] = useState<boolean | null>(null);
   const [blockId, setBlockId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(85);
   const [fit, setFit] = useState(85);
@@ -380,15 +435,18 @@ export default function Wireframes({
       setBlockId(target.id === focusId ? null : focusId);
       setPreview(false);
       setShowSource(false);
+      setShowWire(null);
     }
   }, [focusId, snapshot.screens]);
   const screen = snapshot.screens.find((s) => s.id === selected);
   const cited = screen?.reference_screen_ids;
   const uiRuntime = cited?.length && !screen?.source_screen_id ? null : projectRuntime;
+  const gridPreview = !!screen?.grid_preview_block_id;
   const sourcePreview = !cited?.length && screen ? screenPreviews?.[screen.id] : undefined;
   const displayingSource = !uiRuntime?.required && !!sourcePreview && showSource && !editing;
-  const displayingRuntime = !!uiRuntime && (uiRuntime.required || (!showWire && !displayingSource && !editing));
-  const block = uiRuntime?.required ? undefined : screen?.blocks.find((b) => b.id === blockId);
+  const displayingRuntime = !!uiRuntime && ((uiRuntime.required && !gridPreview)
+    || (!(showWire ?? gridPreview) && !displayingSource && !editing));
+  const block = uiRuntime?.required && !gridPreview ? undefined : screen?.blocks.find((b) => b.id === blockId);
   useEffect(() => {
     const canvas = canvasRef.current;
     const page = sheetRef.current?.firstElementChild as HTMLElement | null;
@@ -408,6 +466,7 @@ export default function Wireframes({
     setSelected(id);
     setBlockId(null);
     setShowSource(false);
+    setShowWire(null);
     setProperties(window.innerWidth > 900);
   };
   const editBlock = (patch: Partial<Block>) =>
@@ -514,7 +573,7 @@ export default function Wireframes({
           )}
         </div>
         <div className="toolbar-actions">
-          {screen && (sourcePreview || uiRuntime) && !uiRuntime?.required && !editing && (
+          {screen && (sourcePreview || uiRuntime) && (!uiRuntime?.required || gridPreview) && !editing && (
             <div className="segmented" aria-label="화면 보기 방식">
               {sourcePreview && (
                 <button
@@ -614,38 +673,16 @@ export default function Wireframes({
               </div>
               <div className="wire-gallery">
                 {snapshot.screens.map((w, i) => (
-                  <button
-                    className="wire-thumbnail"
+                  <ScreenPreviewCard
                     key={w.id}
-                    onClick={() => pick(w.id)}
-                  >
-                    <div className="thumbnail-caption">
-                      <span>
-                        <small>{String(i + 1).padStart(2, "0")}</small>
-                        {w.title}
-                      </span>
-                      {w.device === "mobile" ? (
-                        <Smartphone size={15} />
-                      ) : (
-                        <Monitor size={15} />
-                      )}
-                    </div>
-                    <ScreenThumbnail
-                      screen={w}
-                      screens={snapshot.screens}
-                      designProfile={snapshot.design_profile}
-                      uiRuntime={w.reference_screen_ids?.length && !w.source_screen_id ? null : projectRuntime}
-                    />
-                    <div className="thumbnail-footer">
-                      <span>
-                        {
-                          snapshot.flow.nodes.find((n) => n.id === w.node_id)
-                            ?.section
-                        }
-                      </span>
-                      <ArrowUpRight size={15} />
-                    </div>
-                  </button>
+                    screen={w}
+                    index={i}
+                    section={snapshot.flow.nodes.find((node) => node.id === w.node_id)?.section}
+                    screens={snapshot.screens}
+                    designProfile={snapshot.design_profile}
+                    runtime={projectRuntime}
+                    onOpen={() => pick(w.id)}
+                  />
                 ))}
               </div>
             </>
@@ -701,6 +738,7 @@ export default function Wireframes({
                   <ChevronLeft size={17} />
                 </button>
                 <span>{screen.title}</span>
+                {gridPreview && !displayingRuntime && <small>그리드 변경 시안 · 가상 데이터</small>}
                 {!!cited?.length && <small>신규 시안 · 참고 화면 {cited.map(id => projectRuntime?.catalog?.find(entry => entry.id === id)?.title || id).join(", ")}</small>}
                 {screen.presentation && <small className="source-ui-basis">{screen.presentation.coverage === "matched_source" ? "기존 화면 구성 참고" : "공통 화면 구성 참고"}</small>}
                 <button
