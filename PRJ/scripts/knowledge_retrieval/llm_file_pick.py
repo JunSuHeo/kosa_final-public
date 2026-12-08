@@ -5,6 +5,7 @@
 
   uv run --frozen python ../scripts/knowledge_retrieval/llm_file_pick.py pick --golden GOLDEN --repos-root ROOT --out DIR --dry-run
   ... pick ... --confirm-live      # 케이스마다 1회. 기록 파일이 이미 있으면 다시 부르지 않는다(재시도 없음)
+  ... pick ... --manifest MANIFEST.json   # 파일 목록을 제품 분석 manifest(정렬)로 준다(제품 planning_picks 와 같음)
   ... score --golden GOLDEN --picks DIR --studio EVALUATE_RESULT.json
 
 ROOT 는 evaluate.py 의 --repos-root 와 같다(대상 id 별 clone). 파일 목록은 고정 커밋 트리에서 분석 경로 아래 텍스트 파일이다.
@@ -107,8 +108,12 @@ def default_post(body, api_key, timeout):
 def pick(args, post=default_post, env=None):
     env = os.environ if env is None else env
     golden = json.loads(Path(args.golden).read_text(encoding="utf-8"))
-    files = {repo["id"]: list_files(Path(args.repos_root) / repo["id"], repo["commit"], repo["analysis_paths"])
-             for repo in golden["repos"]}
+    if args.manifest:  # 제품 planning_picks 와 같은 목록: 대상별 분석 manifest 경로(정렬)
+        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        files = {repo["id"]: sorted(manifest[repo["id"]]) for repo in golden["repos"]}
+    else:
+        files = {repo["id"]: list_files(Path(args.repos_root) / repo["id"], repo["commit"], repo["analysis_paths"])
+                 for repo in golden["repos"]}
     cases = golden["cases"][: args.limit] if args.limit else golden["cases"]
     if args.dry_run:
         messages = build_messages(cases[0]["request"], files[cases[0]["repo"]])
@@ -150,7 +155,7 @@ def score_cases(golden, picks, studio, strategy=STUDIO):
 
 
 def subsets(rows):
-    named = {"mes-pooled": [r for r in rows if r["repo"].startswith("mes-")]}
+    named = {"all": rows, "mes-pooled": [r for r in rows if r["repo"].startswith("mes-")]}
     named.update({"repo:" + repo: [r for r in rows if r["repo"] == repo] for repo in dict.fromkeys(r["repo"] for r in rows)})
     return {name: part for name, part in named.items() if part}
 
@@ -163,6 +168,8 @@ def score(args):
     report = {"model": MODEL, "strategy": args.strategy, "cases": len(rows), "picked": sum(1 for r in rows if r["id"] in picks),
               "failed": sorted(r["id"] for r in rows if picks.get(r["id"], {}).get("status") != "ok"),
               "invalid_paths": sum(picks.get(r["id"], {}).get("invalid", 0) for r in rows), "subsets": {}}
+    report["cluster"] = {m: evaluate.cluster_bootstrap([r["studio"][m] for r in rows], [r["llm"][m] for r in rows],
+                                                      [r["repo"] for r in rows]) for m in ("recall@bundle", "recall@5", "recall@10")}
     for name, part in subsets(rows).items():
         mean = lambda side, m: sum(r[side][m] for r in part) / len(part)
         report["subsets"][name] = {
@@ -185,6 +192,7 @@ def main(argv=None):
     p = sub.add_parser("pick")
     p.add_argument("--golden", required=True)
     p.add_argument("--repos-root", required=True)
+    p.add_argument("--manifest", help="대상 id -> 제품 분석 manifest 경로 목록 JSON. 주면 git 트리 대신 이 목록을 쓴다")
     p.add_argument("--out", required=True, help="케이스별 호출 기록 디렉토리")
     p.add_argument("--model", default=MODEL)
     p.add_argument("--concurrency", type=int, default=8)
