@@ -25,7 +25,8 @@ Strategies (add one by registering a function in STRATEGIES):
   fuse_*         llm_vote_w2 with one or more fusion rules changed (FUSION, docs/retrieval-miss-fusion-preregistration.md)
   rerank_*       llm_vote_w2 with the last fusion's top candidates reordered by a stored LLM rerank (RERANK,
                  KNOWLEDGE_EVAL_RERANKS from content_rerank.py export, docs/retrieval-content-rerank-preregistration.md);
-                 rerank_fill and rerank_fill_repeat go through the product planning_rerank with the stored answers
+                 rerank_fill and rerank_fill_repeat go through the product planning_rerank with the stored answers;
+                 rerank_fill40 the same with 40 candidates (docs/retrieval-rerank-top40-preregistration.md)
 recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle), precision@bundle the
 share of bundle files that are expected; each score keeps the whole bundle order ("bundle"), and each case keeps the
 full keyword/vector/graph/LLM pick rankings of the last fusion per strategy ("retrievers"). ndcg@10 uses
@@ -489,11 +490,12 @@ def rerank(source, mode, weight=None):
     return strategy
 
 
-def product_rerank(source):
+def product_rerank(source, n=None):
     """llm_vote_w2 through the product content rerank (planning_context's rerank argument, planning_rerank in live
     mode) with the stored model answer in place of the call; measured as rerank("content", "fill") before the product
     took it. The live candidates must equal the stored ones and the product prompt must have the stored size (same
-    skeletons). A failed call (no stored text) keeps llm_vote_w2's order, as the product fallback does."""
+    skeletons). A failed call (no stored text) keeps llm_vote_w2's order, as the product fallback does.
+    n: RERANK_CANDIDATES for the call (None keeps the product default)."""
     def strategy(ctx, request):
         from app import generation, repositories
         from app.config import settings
@@ -515,13 +517,14 @@ def product_rerank(source):
             return repositories.planning_rerank(snapshot, request, candidates)
 
         config = settings()
-        saved = config.ai_mode, config.source_content_rerank, generation.json_completion
+        saved = config.ai_mode, config.source_content_rerank, generation.json_completion, repositories.RERANK_CANDIDATES
         config.ai_mode, config.source_content_rerank, generation.json_completion = "live", True, completion
+        repositories.RERANK_CANDIDATES = n or saved[3]
         repositories.RERANKS.clear()
         try:
             return LLM_VOTE["llm_vote_w2"](ctx, request, rerank)
         finally:
-            config.ai_mode, config.source_content_rerank, generation.json_completion = saved
+            config.ai_mode, config.source_content_rerank, generation.json_completion, repositories.RERANK_CANDIDATES = saved
             repositories.RERANKS.clear()
     return strategy
 
@@ -532,6 +535,8 @@ RERANK = {
     "rerank_fill": product_rerank("content"), "rerank_vote_w2": rerank("content", "vote", 2),
     "rerank_vote_w4": rerank("content", "vote", 4),
     "rerank_path_fill": rerank("path", "fill"), "rerank_fill_repeat": product_rerank("repeat"),
+    # docs/retrieval-rerank-top40-preregistration.md: the product rerank with 40 candidates (export --content40)
+    "rerank_fill40": product_rerank("content40", 40),
 }
 
 STRATEGIES = {

@@ -437,7 +437,7 @@ def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
         path = tmp_path / f"reranks-{len(ev.RERANKS)}.json"
         entry = {"candidates": candidates, "ranking": ranking, "prompt_chars": chars,
                  "text": None if ranking is None else json.dumps({"paths": [*ranking, "not/a/candidate.ts"]})}
-        path.write_text(json.dumps({s: {"order": entry} for s in ("content", "path", "repeat")}))
+        path.write_text(json.dumps({s: {"order": entry} for s in ("content", "path", "repeat", "content40")}))
         monkeypatch.setenv("KNOWLEDGE_EVAL_RERANKS", str(path))
 
     stored(cands)
@@ -459,6 +459,14 @@ def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
     stored(cands[::-1], chars=prompt_chars + 1)
     with pytest.raises(RuntimeError, match="prompt differs"):
         ev.RERANK["rerank_fill"](ctx, "order")
+    # rerank_fill40 asks the product for 40 candidates; a smaller n proves the count reaches rerank_candidates.
+    two = len(repositories.RERANK_SYSTEM) + len(repositories.rerank_prompt(
+        "order", [(p, repositories.skeleton(files[p])) for p in cands[:2]]))
+    stored(cands[1::-1], cands[:2], two)
+    assert [p for p in dict.fromkeys(ev.product_rerank("content40", 2)(ctx, "order")) if p != "README.md"][:2] == cands[1::-1]
+    assert repositories.RERANK_CANDIDATES == 30
+    with pytest.raises(RuntimeError, match="candidates differ"):
+        ev.RERANK["rerank_fill40"](ctx, "order")  # 40 candidates are not the stored two
     from app import generation
     from app.config import settings
     assert repositories.fuse.__name__ == "wrapper" and repositories.LLM_PICK_WEIGHT == 2  # restored

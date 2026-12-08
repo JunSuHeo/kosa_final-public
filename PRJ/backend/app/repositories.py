@@ -772,7 +772,7 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
                  if path in files and path not in rule]
         ranked = fuse(voting, semantic, graph, *pick, weights=[keyword_weight, 1, GRAPH_WEIGHT, *pick_weight])
     if semantic and rerank:  # the model's order of the final fusion's first candidates, then the rest as fused
-        ranking = rerank(snapshot, rerank_candidates(ranked, snapshot["analysis"]["files"]))
+        ranking = rerank(snapshot, rerank_candidates(ranked, snapshot["analysis"]["files"], RERANK_CANDIDATES))
         log.info("planning_content_rerank applied=%s", bool(ranking))
         if ranking:
             ranked = [*ranking, *(path for path in ranked if path not in set(ranking))]
