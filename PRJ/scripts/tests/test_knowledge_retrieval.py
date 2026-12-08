@@ -269,6 +269,21 @@ def test_llm_file_pick_records_each_case_once(tmp_path):
     assert again["paths"] == ["a.ts"]  # an existing record is never called again
 
 
+def test_llm_file_pick_lists_the_product_manifest_when_given(tmp_path, capsys):
+    import argparse
+    import llm_file_pick as lp
+    golden = tmp_path / "golden.json"
+    golden.write_text(json.dumps({"repos": [{"id": "r", "commit": "0" * 40, "analysis_paths": []}],
+                                  "cases": [{"id": "k1", "repo": "r", "request": "q"}]}))
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"r": ["src/b.ts", "README.md", "src/a.ts"]}))
+    args = argparse.Namespace(golden=str(golden), repos_root=str(tmp_path / "none"), manifest=str(manifest), limit=0,
+                              dry_run=True, confirm_live=False, out=str(tmp_path), model="m", concurrency=1)
+    assert lp.pick(args) == 0  # no git call: the clone does not exist
+    out = capsys.readouterr().out
+    assert "파일 목록(3개):\nREADME.md\nsrc/a.ts\nsrc/b.ts" in out
+
+
 def test_score_keeps_the_whole_bundle_and_file_precision():
     result = ev.score(["r", "a", "a", "b", *[f"f{i}" for i in range(10)]], ["a", "x"])
     assert result["bundle"] == ["r", "a", "b", *[f"f{i}" for i in range(10)]] and len(result["ranked"]) == 10

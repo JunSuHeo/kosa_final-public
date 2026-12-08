@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [골든셋 v4: 웹 저장소 27개로 코드 검색 비교 확장](2026-12-08-retrieval-golden-v4/README.md)
 - [같은 커밋 새로고침이 원본 UI 준비를 새로 만들지 않게 수정](2026-12-07-native-refresh-noop/README.md)
 - [원본 UI 번들 내보내기·가져오기](2026-12-07-native-ui-bundle-transfer/README.md)
 - [코드 그래프 시각화 탭](2026-12-07-code-graph-view/README.md)
