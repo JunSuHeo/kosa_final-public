@@ -291,3 +291,16 @@ def test_render_hides_prd_title_that_names_the_source():
     s["prd"]["title"] = "Luna 평가 · reading-1"
     text = cb.render(s)
     assert "Luna" not in text and "- 섹션: 개요" in text
+
+
+def test_blind_sheet_scores_five_criteria(tmp_path):
+    before = snapshot()
+    studio = tmp_path / "studio"
+    studio.mkdir()
+    (studio / "reading-1.json").write_text(json.dumps({"case": "reading-1", "idea": "i", "edit": {"target": "block-1", "label": "저장 · 확인"},
+        "generation": {"proposal": {"candidate": before}}, "revision": {"proposal": {"candidate": edited(before)}}}))
+    sheet = cb.blind_sheet(tmp_path / "out", studio, seed=1)[1]
+    header = "| 후보 | 요청 반영 1~5 | 요청 외 변경 없음 1~5 | 일관성 1~5 | 사용 가능성 1~5 | 구체성 1~5 | 근거와 사유 |"
+    assert header in sheet and "| A | | | | | | |" in sheet
+    for item in ("| 요청 반영 |", "| 요청 외 변경 없음 |", "| 일관성 |", "| 사용 가능성 |", "| 구체성 |"):
+        assert item in sheet
