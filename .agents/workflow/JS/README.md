@@ -38,6 +38,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [개발자 역할·프로젝트 기획 공유·API 명세](2026-11-30-developer-api-spec/README.md)
 - [Wireframes 병합 오류 수정](2026-11-30-wireframes-merge-fix/README.md)
 - [로컬 업무 연결 준비 점검](2026-12-07-local-business-connection-prep/README.md)
+- [성능 개선 지점과 반복 평가 지표 조사](2026-12-07-perf-metrics-scan/README.md)
 - [코드 검색 평가지표와 골든셋 v3](2026-12-07-retrieval-golden-v3/README.md)
 - [임베딩 모델 비교](2026-12-07-retrieval-embedding-models/README.md)
 - [기능 카드 검색과 로컬 LLM 선택](2026-12-07-retrieval-feature-cards/README.md)
