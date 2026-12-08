@@ -210,6 +210,37 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
         raise ModelError("모델 결과가 지정된 응답 형식과 일치하지 않습니다.", usage=usage) from None
 
 
+def json_completion(system, user, max_tokens, timeout):
+    """One live JSON-object call outside a job (the planning file pick); returns the text. Failures raise."""
+    s = settings()
+    headers = {"Authorization": "Bearer " + s.api_key, "Content-Type": "application/json"}
+    with httpx.Client(timeout=timeout) as client:
+        if s.llm_provider == "openrouter":
+            response = client.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json={
+                "model": s.model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "response_format": {"type": "json_object"}, "max_tokens": max_tokens,
+                "reasoning": {"effort": "low"}, "provider": {"require_parameters": True},
+            })
+        else:
+            response = client.post("https://api.openai.com/v1/responses", headers=headers, json={
+                "model": s.model, "instructions": system, "input": user, "store": False,
+                "text": {"format": {"type": "json_object"}}, "max_output_tokens": max_tokens,
+                "reasoning": {"effort": "low"},
+            })
+    response.raise_for_status()
+    data = response.json()
+    if s.llm_provider == "openrouter":
+        choice = data["choices"][0]
+        if choice.get("finish_reason") != "stop":
+            raise ValueError("incomplete response")
+        return choice["message"].get("content") or ""
+    if data.get("status") != "completed":
+        raise ValueError("incomplete response")
+    return "".join(p.get("text", "") for item in data.get("output", []) for p in item.get("content", [])
+                   if p.get("type") == "output_text")
+
+
 def mock_result(stage, ctx, prompt_version=None):
     """Explicit local UI fixture. Never used as a fallback for live generation."""
     if stage in {"policy_extract", "policy_check", "experience", "semantic_review"}:

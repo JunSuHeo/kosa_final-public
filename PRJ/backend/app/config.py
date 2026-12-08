@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     source_embedding_url: str = ""
     source_embedding_model: str = ""
     source_hybrid_retrieval: bool = True
+    source_llm_pick: bool = True
     api_spec_evidence_pack: bool = True
     implementation_evidence_pack: bool = True
     review_evidence_pack: bool = True

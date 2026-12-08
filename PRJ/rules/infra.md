@@ -164,6 +164,8 @@ SOURCE_EMBEDDING_URL=http://127.0.0.1:11434
 SOURCE_EMBEDDING_MODEL=embeddinggemma
 # 기획 근거 하이브리드 검색. 기본 true. 바꾸면 API·worker 모두 같은 값으로 두고 저장소를 다시 분석한다.
 SOURCE_HYBRID_RETRIEVAL=true
+# live 모드 하이브리드 근거에 LLM 파일 선택을 순위 하나로 더한다. 기본 true. 요청과 파일 경로 목록이 AI 공급자로 간다. API에서 쓴다.
+SOURCE_LLM_PICK=true
 # API 명세 생성 때 추가 근거 묶음. 기본 true. 인덱스가 없으면 키워드로 진행하며 API·worker 모두 같은 값으로 둔다.
 API_SPEC_EVIDENCE_PACK=true
 # 구현 계획·역할 검토 추가 근거 묶음. 기본 true(측정 통과). 동의 범위 plan+stage_packs.v2 프로젝트에만 적용하며 API·worker 모두 같은 값으로 둔다.
