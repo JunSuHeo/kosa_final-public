@@ -203,7 +203,7 @@ FastAPI의 `mount`는 앱별로 판단한다.
 
 ## Studio vs 단독 LLM 비교 평가 하네스
 
-- `scripts/compare_baseline.py`: `plan`(호출·예약비 추정, 네트워크 없음), `baseline`(OpenRouter 단독 LLM 기준선, 실제 호출·비용 발생), `score`(Studio 저장 결과와 기준선을 `app/schema.py`의 `validate_snapshot`/`changes`로 동일 채점), `blind-sheet`(A/B/C 섞은 사람 평가 시트와 별도 매핑). 모델 ID는 `--model label=id`로만 받고 `--max-cost-usd`, `--confirm-live`, `OPENROUTER_API_KEY`가 없으면 호출하지 않는다.
+- `scripts/compare_baseline.py`: `plan`(호출·예약비 추정, 네트워크 없음), `baseline`(OpenRouter 단독 LLM 기준선, 실제 호출·비용 발생), `score`(Studio 저장 결과와 기준선을 `app/schema.py`의 `validate_snapshot`/`changes`로 동일 채점), `blind-sheet`(A/B/C 섞은 사람 평가 시트; 원 아이디어·수정 전·수정 후·edge·예외·검수 조건 표시, 2026-12-08 수정됨. `--sheet-dir`에는 `blind-sheet.md`만, 매핑·Studio 검토 시트는 필수 `--private-dir`에 쓰며 두 디렉토리가 겹치면 거부). 모델 ID는 `--model label=id`로만 받고 `--max-cost-usd`, `--confirm-live`, `OPENROUTER_API_KEY`가 없으면 호출하지 않는다.
 - 조건·지표·합격 기준·한계는 [comparison-evaluation-plan.md](../docs/comparison-evaluation-plan.md). 산출물은 `docs/comparison-evaluation/`(Git 제외).
 - 테스트는 mock만 사용하며 DB가 필요 없다. `PRJ/backend/`에서 `uv run pytest ../scripts/tests -q`. 실제 호출 결과로 이 하네스를 검증했다고 쓰지 않는다.
 

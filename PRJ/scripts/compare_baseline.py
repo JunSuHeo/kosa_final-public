@@ -4,7 +4,7 @@ Subcommands (run from PRJ/backend so app.schema imports):
   plan         print call/cost estimate; no network
   baseline     LIVE: call OpenRouter once per case/repeat for generation + one edit call (costs money)
   score        score Studio records (evaluate_luna.py output) and baseline records with app.schema
-  blind-sheet  shuffle outputs into A/B/C human-rating sheets; mapping saved separately
+  blind-sheet  shuffle outputs into A/B/C human-rating sheet (--sheet-dir); mapping and Studio review sheet go to a separate --private-dir
 
 Rules: failures stay in the denominator, failed calls are never retried, and a cumulative
 cost cap stops new calls. Model IDs are never hardcoded; pass --model label=id.
@@ -330,22 +330,30 @@ def report_markdown(summary):
 
 # ---------- blind sheet ----------
 
-def render(snapshot, edit_label=None):
+def render(snapshot):
     """Identical, source-neutral condensed view of a snapshot."""
     if not isinstance(snapshot, dict):
         return "(산출물 없음)"
     g = lambda d, k: d.get(k) if isinstance(d, dict) else None
-    out = ["PRD: " + str(g(g(snapshot, "prd"), "title"))]
+    # PRD title is left out: Studio fills it from the evaluation project name ("Luna 평가 · ..."), which reveals the source.
+    out = ["PRD"]
     out += ["- 섹션: " + str(s.get("title")) for s in (g(g(snapshot, "prd"), "sections") or []) if isinstance(s, dict)]
-    out += ["요구사항: " + "; ".join(str(r.get("title")) for r in snapshot.get("requirements") or [] if isinstance(r, dict))]
-    out += ["기능: " + "; ".join(str(f.get("title")) for f in snapshot.get("features") or [] if isinstance(f, dict))]
+    joined = lambda items: "; ".join(str(i) for i in items or [])
+    requirements = [r for r in snapshot.get("requirements") or [] if isinstance(r, dict)]
+    out += ["요구사항: " + joined(r.get("title") for r in requirements)]
+    out += [f"- 요구사항 {r.get('title')} 검수 조건: " + joined(r.get("acceptance")) for r in requirements]
+    features = [f for f in snapshot.get("features") or [] if isinstance(f, dict)]
+    out += ["기능: " + joined(f.get("title") for f in features)]
+    for f in features:
+        out += [f"- 기능 {f.get('title')} 예외: " + joined(f.get("exceptions")), f"- 기능 {f.get('title')} 검수 조건: " + joined(f.get("acceptance"))]
     flow = snapshot.get("flow") or {}
-    out += ["유저플로우 노드: " + "; ".join(f"{n.get('type')}:{n.get('title')}" for n in flow.get("nodes") or [] if isinstance(n, dict))]
+    nodes = [n for n in flow.get("nodes") or [] if isinstance(n, dict)]
+    titles = {n.get("id"): n.get("title") for n in nodes}
+    out += ["유저플로우 노드: " + "; ".join(f"{n.get('type')}:{n.get('title')}" for n in nodes)]
+    out += ["흐름 연결: " + joined(f"{titles.get(e.get('source'))} → {titles.get(e.get('target'))}" + (f" ({e.get('label')})" if e.get("label") else "") for e in flow.get("edges") or [] if isinstance(e, dict))]
     for w in snapshot.get("screens") or []:
         if isinstance(w, dict):
             out.append(f"화면 {w.get('title')} ({w.get('device')}): " + ", ".join(f"[{b.get('type')}] {b.get('label')}" for b in w.get("blocks") or [] if isinstance(b, dict)))
-    if edit_label:
-        out.append("수정 요청 버튼 label: " + edit_label)
     return "\n".join(out)
 
 
@@ -375,18 +383,27 @@ def view(source, record):
 
 def blind_sheet(out, studio_dir, seed):
     rng = random.Random(seed)
-    mapping, sheet = {}, ["# 블라인드 평가 시트", "", "각 항목 1~5점(1 사용 어려움, 3 수정 후 사용 가능, 5 바로 사용 가능). 라벨 A/B/C는 실행마다 무작위이며 어떤 시스템인지 모른 채 평가한다. 산출물 없음은 실패 결과다. 매핑은 평가 완료 전에 열지 않는다.", ""]
+    mapping, sheet = {}, ["# 블라인드 평가 시트", "", "실행마다 원 아이디어, 후보별 수정 요청, 수정 전(생성 결과)과 수정 후 산출물을 보고 각 항목을 1~5점(1 사용 어려움, 3 수정 후 사용 가능, 5 바로 사용 가능)으로 채점한다. 라벨 A/B/C는 실행마다 무작위이며 어떤 시스템인지 모른 채 평가한다. 생성·수정 결과 없음은 실패 결과다.", ""]
     found = candidates(out, studio_dir)
     for run in sorted(found):
         sources = sorted(found[run])
         rng.shuffle(sources)
         mapping[run] = {}
-        sheet += [f"## {run}", ""]
+        idea = next((found[run][s].get("idea") for s in sources if found[run][s].get("idea")), None)
+        sheet += [f"## {run}", "", "원 아이디어: " + str(idea), ""]
         for letter, source in zip("ABCDEFGH", sources):
             record = found[run][source]
             before, after, edit = view(source, record)
             mapping[run][letter] = source
-            sheet += [f"### 후보 {letter}", "", "```", render(after if isinstance(after, dict) else before, edit["label"] if edit else None), "```", ""]
+            if edit:
+                target = next((b.get("label") for w in (before.get("screens") if isinstance(before, dict) else None) or [] if isinstance(w, dict)
+                               for b in w.get("blocks") or [] if isinstance(b, dict) and b.get("id") == edit["target"]), None)
+                request = f"버튼 '{target}'의 label만 '{edit['label']}'로 변경. 그 외 모든 항목은 유지."
+            else:
+                request = "(수정 요청 없음: 생성 결과에서 수정할 버튼을 찾지 못해 수정 단계를 진행하지 않음)"
+            sheet += [f"### 후보 {letter}", "", "수정 요청: " + request, "", "수정 전 (생성 결과)", "```",
+                      render(before) if isinstance(before, dict) else "(생성 결과 없음: 실패)", "```", "", "수정 후", "```",
+                      render(after) if isinstance(after, dict) else "(수정 결과 없음: 실패)", "```", ""]
         sheet += ["| 후보 | 요청 반영 1~5 | 일관성 1~5 | 사용 가능성 1~5 | 근거와 사유 |", "| --- | --- | --- | --- | --- |"]
         sheet += [f"| {letter} | | | | |" for letter in mapping[run]] + [""]
     review = ["# Studio 검토 근거 타당성 시트 (Studio 전용)", "", "블라인드 점수를 모두 기록한 뒤 작성한다. 각 지적이 인용 근거로 뒷받침되고 수정 가치가 있는지 1~5점. 기준선에는 해당 항목이 없다.", "", "| 실행 | 검토 타당성 1~5 | 근거와 사유 |", "| --- | --- | --- |"]
@@ -429,6 +446,8 @@ def main(argv=None):
     sub.add_parser("score")
     b = sub.add_parser("blind-sheet")
     b.add_argument("--seed", type=int, required=True)
+    b.add_argument("--sheet-dir", type=Path, help="evaluator-facing blind-sheet.md only (default: OUT/blind-sheet)")
+    b.add_argument("--private-dir", type=Path, required=True, help="blind-mapping.json and studio-review-sheet.md; must not overlap --sheet-dir")
     args = p.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     if args.cmd in ("plan", "baseline"):
@@ -453,10 +472,15 @@ def main(argv=None):
         (OUT / "comparison-summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
         (OUT / "comparison-report.md").write_text(report_markdown(summary))
     else:
+        sheet_dir, private_dir = (args.sheet_dir or OUT / "blind-sheet").resolve(), args.private_dir.resolve()
+        if sheet_dir == private_dir or sheet_dir in private_dir.parents or private_dir in sheet_dir.parents:
+            raise SystemExit("--private-dir and --sheet-dir must not be the same or nested")
         mapping, sheet, review = blind_sheet(OUT, STUDIO_DIR, args.seed)
-        (OUT / "blind-mapping.json").write_text(json.dumps({"seed": args.seed, "mapping": mapping}, ensure_ascii=False, indent=2))
-        (OUT / "blind-sheet.md").write_text(sheet)
-        (OUT / "studio-review-sheet.md").write_text(review)
+        sheet_dir.mkdir(parents=True, exist_ok=True)
+        private_dir.mkdir(parents=True, exist_ok=True)
+        (sheet_dir / "blind-sheet.md").write_text(sheet)
+        (private_dir / "blind-mapping.json").write_text(json.dumps({"seed": args.seed, "mapping": mapping}, ensure_ascii=False, indent=2))
+        (private_dir / "studio-review-sheet.md").write_text(review)
 
 
 if __name__ == "__main__":
