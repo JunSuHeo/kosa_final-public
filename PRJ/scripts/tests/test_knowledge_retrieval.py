@@ -417,6 +417,7 @@ def test_content_rerank_records_each_case_once_and_keeps_failures(tmp_path):
         "q1": {"candidates": ["a.ts", "b.ts"], "ranking": ["b.ts", "a.ts"], "text": '{"paths": ["b.ts", "a.ts"]}',
                "prompt_chars": record["prompt_chars"]},
         "q2": {"candidates": ["a.ts", "b.ts"], "ranking": None, "text": None, "prompt_chars": failed["prompt_chars"]}}
+    assert cr.export({"second": [tmp_path, tmp_path / "none"]}, golden)["second"] == exported  # several directories
     assert cr.usage([record, failed])["failed"] == ["k2"] and cr.usage([record, failed])["usage"]["prompt_tokens"] == 5
 
 
@@ -433,11 +434,13 @@ def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
     prompt_chars = len(repositories.RERANK_SYSTEM) + len(repositories.rerank_prompt(
         "order", [(p, repositories.skeleton(files[p])) for p in cands]))
 
-    def stored(ranking, candidates=cands, chars=prompt_chars):
+    def stored(ranking, candidates=cands, chars=prompt_chars, second=None, second_chars=None):
         path = tmp_path / f"reranks-{len(ev.RERANKS)}.json"
         entry = {"candidates": candidates, "ranking": ranking, "prompt_chars": chars,
                  "text": None if ranking is None else json.dumps({"paths": [*ranking, "not/a/candidate.ts"]})}
-        path.write_text(json.dumps({s: {"order": entry} for s in ("content", "path", "repeat", "content40")}))
+        data = {s: {"order": entry} for s in ("content", "path", "repeat", "content40")}
+        data["second"] = {"order": {**entry, "ranking": second, "prompt_chars": second_chars or chars}}
+        path.write_text(json.dumps(data))
         monkeypatch.setenv("KNOWLEDGE_EVAL_RERANKS", str(path))
 
     stored(cands)
@@ -459,6 +462,18 @@ def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
     stored(cands[::-1], chars=prompt_chars + 1)
     with pytest.raises(RuntimeError, match="prompt differs"):
         ev.RERANK["rerank_fill"](ctx, "order")
+    # rerank_twice_* merge the product ranking with the second stored answer; one failed answer leaves the other.
+    stored(cands, second=cands[::-1])
+    for rule in ("rrf", "mean", "union"):
+        twice = [p for p in dict.fromkeys(ev.RERANK[f"rerank_twice_{rule}"](ctx, "order")) if p != "README.md"]
+        assert twice[:len(cands)] == ev.merge_rankings(cands, cands[::-1], rule)
+    stored(None, second=cands[::-1])
+    assert [p for p in dict.fromkeys(ev.RERANK["rerank_twice_rrf"](ctx, "order")) if p != "README.md"][:len(cands)] == cands[::-1]
+    stored(cands, second=None)
+    assert ev.RERANK["rerank_twice_mean"](ctx, "order") == base
+    stored(cands, second=cands, second_chars=prompt_chars + 1)
+    with pytest.raises(RuntimeError, match="second rerank differs"):
+        ev.RERANK["rerank_twice_union"](ctx, "order")
     # rerank_fill40 asks the product for 40 candidates; a smaller n proves the count reaches rerank_candidates.
     two = len(repositories.RERANK_SYSTEM) + len(repositories.rerank_prompt(
         "order", [(p, repositories.skeleton(files[p])) for p in cands[:2]]))
@@ -471,3 +486,13 @@ def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
     from app.config import settings
     assert repositories.fuse.__name__ == "wrapper" and repositories.LLM_PICK_WEIGHT == 2  # restored
     assert settings().ai_mode == "mock" and generation.json_completion.__name__ == "json_completion" and not repositories.RERANKS
+
+
+def test_merge_rankings_rules(monkeypatch):
+    first, second = ["a", "b", "c", "d", "e"], ["e", "a", "b", "c", "d"]
+    assert ev.merge_rankings(first, second, "mean") == ["a", "b", "e", "c", "d"]
+    assert ev.merge_rankings(first, second, "rrf") == ["a", "b", "e", "c", "d"]
+    assert ev.merge_rankings(["a", "b"], ["b", "a"], "rrf") == ["a", "b"]  # ties keep the first order
+    assert ev.merge_rankings(first, second, "union") == first  # both tops are inside the first ten
+    monkeypatch.setattr(ev, "TWICE_UNION_K", 1)
+    assert ev.merge_rankings(first, second, "union") == ["a", "e", "b", "c", "d"]

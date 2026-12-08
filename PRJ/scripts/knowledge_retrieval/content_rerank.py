@@ -6,7 +6,7 @@
   uv run --frozen python ../scripts/knowledge_retrieval/content_rerank.py ceiling --result BASE.json --manifest MANIFEST.json
   ... rerank --result BASE.json --manifest MANIFEST.json --golden GOLDEN --repos-root ROOT --out DIR [--mode path] [--split check] --dry-run
   ... rerank ... --confirm-live   # 케이스마다 1회. 기록 파일이 이미 있으면 다시 부르지 않는다
-  ... export --content DIR [--path DIR] [--repeat DIR] [--content40 DIR] --out RERANKS.json   # evaluate.py rerank_* 의 KNOWLEDGE_EVAL_RERANKS
+  ... export --content DIR [--path DIR] [--repeat DIR] [--content40 DIR] [--second DIR...] --out RERANKS.json   # evaluate.py rerank_* 의 KNOWLEDGE_EVAL_RERANKS
   ... usage DIR [DIR...]
   ... compare RESULT.json --left rerank_fill --right rerank_fill_repeat   # 확인용 짝 비교와 묶음 Jaccard
 
@@ -137,7 +137,7 @@ def rerank(args, post=llm_file_pick.default_post, env=None):
     result = json.loads(Path(args.result).read_text(encoding="utf-8"))
     cands = load_candidates(result, json.loads(Path(args.manifest).read_text(encoding="utf-8")), args.n)
     commits = {repo["id"]: repo["commit"] for repo in golden["repos"]}
-    cases = [c for c in golden["cases"] if args.split == "all" or is_check(c["id"])]
+    cases = [c for c in golden["cases"] if args.split == "all" or is_check(c["id"]) == (args.split == "check")]
     cases = cases[: args.limit] if args.limit else cases
     cache = {}
 
@@ -192,7 +192,7 @@ def export(dirs, golden):
     out = {}
     for name, directory in dirs.items():
         out[name] = {}
-        for path in sorted(Path(directory).glob("*.json")):
+        for path in sorted(p for d in ([directory] if isinstance(directory, (str, Path)) else directory) for p in Path(d).glob("*.json")):
             r = json.loads(path.read_text(encoding="utf-8"))
             out[name][requests[r["id"]]] = {"candidates": r["candidates"],
                                             "ranking": full_ranking(r["paths"], r["candidates"]) if r["status"] == "ok" else None,
@@ -256,7 +256,7 @@ def main(argv=None):
     r.add_argument("--repos-root", required=True)
     r.add_argument("--out", required=True, help="케이스별 호출 기록 디렉토리")
     r.add_argument("--mode", choices=("content", "path"), default="content")
-    r.add_argument("--split", choices=("all", "check"), default="all")
+    r.add_argument("--split", choices=("all", "check", "pick"), default="all")
     r.add_argument("--n", type=int, default=N)
     r.add_argument("--model", default=llm_file_pick.MODEL)
     r.add_argument("--concurrency", type=int, default=8)
@@ -269,6 +269,7 @@ def main(argv=None):
     e.add_argument("--path")
     e.add_argument("--repeat")
     e.add_argument("--content40", help="--n 40 호출 기록(docs/retrieval-rerank-top40-preregistration.md)")
+    e.add_argument("--second", nargs="+", help="두 번째 응답 기록 디렉토리들(docs/retrieval-rerank-twice-preregistration.md)")
     e.add_argument("--out", required=True)
     u = sub.add_parser("usage")
     u.add_argument("dirs", nargs="+")
@@ -285,7 +286,7 @@ def main(argv=None):
             return rerank(args)
         elif args.command == "export":
             dirs = {k: v for k, v in (("content", args.content), ("path", args.path), ("repeat", args.repeat),
-                                                 ("content40", args.content40)) if v}
+                                                 ("content40", args.content40), ("second", args.second)) if v}
             data = export(dirs, json.loads(Path(args.golden).read_text(encoding="utf-8")))
             Path(args.out).write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
             data = {k: len(v) for k, v in data.items()}
