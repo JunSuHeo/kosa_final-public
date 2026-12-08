@@ -9,6 +9,30 @@ from .planning import digest, validate_evidence
 from . import stage_evidence
 
 
+class MissingPoliciesError(RuntimeError):
+    def __init__(self, missing):
+        super().__init__("이전 업무 정책이 누락되었습니다.")
+        self.missing = missing
+
+
+class MissingDraftPartsError(RuntimeError):
+    def __init__(self, missing):
+        super().__init__("기존 기획 내용이 누락되었습니다.")
+        self.missing = missing
+
+
+def call_revision(context, job, partial, usage, persist, generate, check):
+    # A resumed retry must not repeat the first, rejected provider call.
+    if "revise_policy_retry" in partial:
+        return call("revise", context, job, partial, usage, persist, generate, "revise_policy_retry", check)
+    try:
+        return call("revise", context, job, partial, usage, persist, generate, check=check)
+    except (MissingPoliciesError, MissingDraftPartsError) as error:
+        key = "missing_policy_ids" if isinstance(error, MissingPoliciesError) else "missing_draft_parts"
+        return call("revise", {**context, key: error.missing}, job, partial, usage,
+                    persist, generate, "revise_policy_retry", check)
+
+
 def messages_for(job):
     with connect() as c:
         return c.execute(
@@ -61,7 +85,7 @@ def wait(job, partial, usage, conflicts):
     with connect() as c:
         c.execute("SELECT id FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],))
         current = c.execute("SELECT status FROM studio_jobs WHERE id=%s FOR UPDATE", (job["id"],)).fetchone()
-        if current["status"] not in {"running", "running_v2"}:
+        if current["status"] not in {"running", "running_v2", "running_v3"}:
             return
         c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage='policy_check',questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
                   (Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))
@@ -156,11 +180,42 @@ def evaluate(candidate, context, job, persist, generate, key):
     return result
 
 
-def saved_semantic_issues(c, proposal):
+def checklist_findings(result):
+    return [*result["issues"], *(
+        {"severity": "blocking", "target": "planning-semantic",
+         "message": conflict["title"] + " · " + conflict["reason"]}
+        for conflict in result["conflicts"]
+    )]
+
+
+def semantic_results(c, proposal):
+    """Return the archived and current assessments, each bound to this exact candidate."""
     if not proposal.get("job_id") or not proposal["candidate"].get("planning"):
-        return []
+        return [], []
     row = c.execute("SELECT partial FROM studio_jobs WHERE id=%s", (proposal["job_id"],)).fetchone()
-    validation = (row or {}).get("partial", {}).get("semantic_validation")
+    partial = (row or {}).get("partial", {})
+    validation = partial.get("semantic_validation")
     if not validation or validation["candidate_hash"] != digest(proposal["candidate"]):
-        return [{"severity": "blocking", "target": "planning", "message": "초안의 의미 검토를 다시 수행해 주세요."}]
-    return validation["issues"]
+        return [], [{"severity": "blocking", "target": "planning", "message": "초안의 의미 검토를 다시 수행해 주세요."}]
+    archived = validation["issues"]
+    latest = partial.get("checklist_semantic")
+    if partial.get("checklist_token") and latest is not None:
+        return archived, checklist_findings(latest)
+    return archived, archived
+
+
+def saved_semantic_issues(c, proposal):
+    return semantic_results(c, proposal)[1]
+
+
+def refresh_proposal_issues(c, proposal):
+    archived, current = semantic_results(c, proposal)
+    if archived == current:
+        return
+    # The stored list ends with the job's semantic findings. Remove only those copies,
+    # retaining independent schema, attachment, and repository checks.
+    issues = list(reversed(proposal["issues"]))
+    for finding in archived:
+        if finding in issues:
+            issues.remove(finding)
+    proposal["issues"] = list(reversed(issues)) + [i for i in current if i not in issues]

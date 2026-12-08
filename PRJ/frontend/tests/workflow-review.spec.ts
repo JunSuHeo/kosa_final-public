@@ -1,3 +1,4 @@
+import { confirmItems } from "./business-helpers";
 import { login } from "./business-helpers";
 import { test, expect } from "./server-fixture";
 test.beforeEach(async ({ page }) => {
@@ -80,7 +81,7 @@ test("초안 문서로 이동·강조하고 수정 대화와 확인본 저장을
     "마지막으로 저장한 업무 내용이에요",
   );
   await expect(
-    page.getByRole("button", { name: "현업 확인본 저장", exact: true }),
+    page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }),
   ).toHaveCount(0);
   await expect
     .poll(async () => (await readBundle(page, id)).project.current_version)
@@ -114,9 +115,7 @@ test("수정안과 삭제 내용을 마지막 확인본과 비교하고 모바�
     "마지막 확인본에서 달라진 내용",
   );
   await expect(page.locator(".review-changed")).toContainText(removed.title);
-  await expect(
-    page.locator(".issue.warning").filter({ hasText: "기존 내용 중" }),
-  ).toContainText(removed.content);
+  await expect(page.locator(".review-changed")).toContainText(removed.content);
   await page
     .locator(".review-guide")
     .first()
@@ -138,11 +137,9 @@ test("수정안과 삭제 내용을 마지막 확인본과 비교하고 모바�
     path: "test-results/hplan-review-mobile.png",
     fullPage: true,
   });
+  await confirmItems(page);
   await page
-    .getByRole("checkbox", { name: "위 확인 사항과 가정을 살펴봤어요" })
-    .check();
-  await page
-    .getByRole("button", { name: "현업 확인본 저장", exact: true })
+    .getByRole("button", { name: "현업 확인본으로 확정", exact: true })
     .click();
   await expect
     .poll(async () => (await readBundle(page, id)).project.current_version)
@@ -166,45 +163,31 @@ test("연결 오류는 기술 원문 대신 해결 행동을 안내하고 실패
   expect(response.ok()).toBeTruthy();
   await page.reload();
   await page.getByRole("button", { name: "내용 확인", exact: true }).click();
-  await expect(page.locator(".review-blockers")).toContainText(
-    "저장 전에 정리가 필요해요",
-  );
-  await expect(page.locator(".business-review")).not.toContainText(
-    "이동 대상 와이어프레임이 없습니다",
-  );
-  await page.getByRole("button", { name: "IT 상세 검토", exact: true }).click();
-  await page.getByText("시스템 검사 상세", { exact: true }).click();
-  await expect(page.locator(".review-technical")).toContainText(
-    "이동 대상 와이어프레임이 없습니다",
-  );
-  await page.getByRole("button", { name: "내용 확인", exact: true }).click();
+  await expect(page.locator(".draft-checklist")).toContainText("이 버튼을 누르면 어느 화면으로 이동해야 하나요?");
+  await expect(page.getByRole("button", { name: "IT 상세 검토", exact: true })).toBeDisabled();
   await expect(page.locator(".business-review")).toBeVisible();
-  await page
-    .getByRole("checkbox", { name: "위 확인 사항과 가정을 살펴봤어요" })
-    .check();
+  await confirmItems(page);
   await expect(
-    page.getByRole("button", { name: "현업 확인본 저장", exact: true }),
+    page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }),
   ).toBeDisabled();
   const blocked = await readBundle(page, id);
-  let requests = 0;
-  await page.route(`**/api/projects/${id}/jobs`, async (route) => {
-    requests++;
-    await route.fulfill({
-      status: 503,
-      json: { detail: "일시적으로 정리 요청을 전송하지 못했어요" },
-    });
-  });
-  await page
-    .getByRole("button", { name: "바꿀 내용 입력하기", exact: true })
-    .click();
-  const input = page.getByLabel("AI 수정 요청 입력");
-  await expect(input).toBeVisible();
-  expect(requests).toBe(0);
-  await input.fill("이동 대상이 없는 버튼의 연결을 없애 주세요.");
-  await page.getByRole("button", { name: "AI 수정 요청", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("일시적으로 정리 요청을 전송하지 못했어요");
-  await expect(input).toHaveValue("이동 대상이 없는 버튼의 연결을 없애 주세요.");
-  expect((await readBundle(page, id)).proposal.id).toBe(blocked.proposal.id);
-  await page.unroute(`**/api/projects/${id}/jobs`);
-  expect((await readBundle(page, id)).ai_revision.used).toBe(false);
+  await page.getByRole("button", {name: "이동 연결 해제", exact: true}).click();
+  await expect(page.getByText("반영 대기", {exact: true})).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", {name: "내용 확인", exact: true}).click();
+  await expect(page.getByText("선택한 답 · 이동 연결 해제")).toBeVisible();
+  const path = `**/api/projects/${id}/proposals/${blocked.proposal.id}/review/apply`;
+  await page.route(path, route => route.fulfill({status: 503, json: {detail: "반영 요청을 다시 시도해 주세요."}}));
+  await page.getByRole("button", {name: "변경 1건 반영하기"}).click();
+  await expect(page.getByRole("alert")).toContainText("반영 요청을 다시 시도해 주세요.");
+  await page.unroute(path);
+  await page.getByRole("button", {name: "변경 1건 반영하기"}).click();
+  await expect(page.locator(".business-review")).not.toHaveAttribute("data-proposal-id", blocked.proposal.id);
+  await expect(page.getByRole("heading", {name: "답을 반영한 결과"})).toBeVisible();
+  const result = await readBundle(page, id);
+  expect(result.project.current_version).toBe(0);
+  expect(result.ai_revision.used).toBe(false);
+  await confirmItems(page);
+  await page.getByRole("button", {name: "현업 확인본으로 확정"}).click();
+  await expect.poll(async () => (await readBundle(page, id)).project.current_version).toBe(1);
 });

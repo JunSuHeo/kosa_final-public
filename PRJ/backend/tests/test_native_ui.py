@@ -158,7 +158,13 @@ def test_new_conversation_pins_native_basis_and_uses_single_revision(client,mes,
     pid=created.json()['id']
     detail=bundle(client,pid)
     assert detail['revision']['snapshot']['native_ui']==native_ui.basis(fixed)
-    assert detail['job']['partial']['native_ui_protocol']=='mes.native.v1'
+    assert detail['job']['partial']['native_ui_protocol']=='native.source.v2'
+    with connect() as c:
+        stored = c.execute('SELECT status FROM studio_jobs WHERE id=%s', (detail['job']['id'],)).fetchone()
+        assert stored['status'] == 'queued_v3'
+        old_worker = c.execute("SELECT id FROM studio_jobs WHERE id=%s AND status IN ('queued','running','queued_v2','running_v2')", (detail['job']['id'],)).fetchone()
+        assert old_worker is None
+    assert detail['job']['status'] == 'queued'
     calls=[]
     original=worker.generate
     def generate(stage,ctx,job):
@@ -310,3 +316,16 @@ def test_native_role_review_has_new_prompt_and_fixed_ui_context(client,mes,monke
     assert captured['ctx']['native_ui']['screens'][0]['id']=='mes-plan'
     assert 'blocks에 없다는 이유로' in captured['system']
     assert captured['version']=='review.native.v1+roles.v1'
+
+
+def test_new_screen_cites_catalog_without_replacing_original(mes):
+    fixed = native_ui.basis(ready(mes))
+    before = {"native_ui": fixed, "screens": []}
+    screen = {"id": "dashboard", "title": "신규 대시보드", "blocks": [{"id": "summary"}], "reference_screen_ids": ["mes-plan"]}
+    candidate = {**before, "screens": [screen]}
+    assert native_ui.issues(before, candidate) == []
+    assert any("mes-plan" in line for line in native_ui.export_lines(candidate))
+    for invalid in ({"reference_screen_ids": ["unknown"]}, {"source_screen_id": "mes-plan"}, {"blocks": []}):
+        assert native_ui.issues(before, {**before, "screens": [{**screen, **invalid}]})
+    existing = {**before, "screens": [{"id": "dashboard", "source_screen_id": "mes-plan"}]}
+    assert native_ui.issues(existing, candidate)

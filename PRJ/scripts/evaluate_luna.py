@@ -2,6 +2,7 @@
 
 import copy
 import json
+from review_fixture import confirm_items
 from pathlib import Path
 import time
 from urllib.request import Request, urlopen
@@ -14,9 +15,9 @@ CASES = {
 }
 
 
-def api(path, body=None):
+def api(path, body=None, method=None):
     req = Request(
-        "http://localhost:8010" + path,
+        "http://localhost:8010" + path, method=method,
         data=json.dumps(body, ensure_ascii=False).encode() if body is not None else None,
         headers={"Authorization": "Bearer local:demo-user", "Content-Type": "application/json"},
     )
@@ -84,6 +85,7 @@ def run(key, idea):
     baseline = prop["candidate"]
     if "revision_job_id" not in record:
         budget()
+        confirm_items(path, api(path)["proposal"], lambda p, b: api(p, b, method="PUT"))
         api(path + "/proposals/" + prop["id"] + "/approve", {"expected_version": 0, "acknowledge_warnings": True})
         block = next(b for w in baseline["screens"] for b in w["blocks"] if b["type"] == "button")
         label = block["label"] + " · 확인"

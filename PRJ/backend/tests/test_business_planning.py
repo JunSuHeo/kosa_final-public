@@ -377,3 +377,19 @@ def test_question_description_compatible(extra):
     assert question.title == payload["title"]
     assert question.description == extra.get("description")
     assert question.options == payload["options"]
+
+
+def test_start_conversation_can_retry_same_request_after_source_lock(client, repos):
+    _, source, _, body = setup_business(client, repos)
+    body = {**body, "id": str(uuid4())}
+    with connect() as blocker:
+        blocker.execute("SELECT id FROM studio_sources WHERE id=%s FOR UPDATE", (source,))
+        response = client.post("/api/projects", json=body)
+        assert response.status_code == 503, response.text
+        assert "다시 눌러" in response.json()["detail"]
+    created = client.post("/api/projects", json=body)
+    assert created.status_code == 201, created.text
+    retry = client.post("/api/projects", json=body)
+    assert retry.status_code == 201 and created.json()["id"] == retry.json()["id"]
+    with connect() as c:
+        assert c.execute("SELECT count(*) AS n FROM studio_jobs WHERE project_id=%s", (body["id"],)).fetchone()["n"] == 1

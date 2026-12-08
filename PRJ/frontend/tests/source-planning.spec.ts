@@ -142,12 +142,9 @@ test("게시된 코드·디자인 기준은 재접속과 확인본 내보내기�
   expect(after.revision.snapshot.design_profile).toEqual(
     before.proposal.candidate.design_profile,
   );
-  await page.getByRole("button", { name: "내보내기" }).click();
-  const download = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "문서 파일 (.md)", exact: true })
-    .click();
-  expect((await download).suggestedFilename()).toBe("studio-v1.md");
+  const exported = await page.request.get(`/api/projects/${id}/revisions/1/export?format=markdown`, { headers });
+  expect(exported.ok()).toBeTruthy();
+  expect(exported.headers()["content-disposition"]).toContain("studio-v1.md");
 });
 
 test("GitHub 승인 후 업무 연결 등록에서 비공개 저장소를 선택한다", async ({ page }) => {

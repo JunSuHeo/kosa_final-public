@@ -1,3 +1,4 @@
+import { confirmItems } from "./business-helpers";
 import { login } from "./business-helpers";
 import { test, expect } from "./server-fixture";
 test.beforeEach(async ({ page }) => {
@@ -76,7 +77,6 @@ test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본�
   await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
   await expect(page.locator(".wire-thumbnail")).toHaveCount(3);
   await page.locator(".wire-thumbnail").first().click();
-  await page.getByRole("button", { name: "미리보기", exact: true }).click();
   await page.locator(".wire-page .wire-button").click();
   await expect(page.locator(".wire-view-title strong")).toHaveText(
     "새 항목 작성",
@@ -92,11 +92,9 @@ test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본�
     .getByRole("button", { name: "수정 내용 확인", exact: true })
     .click();
   expect((await readBundle(page, id)).project.current_version).toBe(1);
+  await confirmItems(page);
   await page
-    .getByRole("checkbox", { name: "위 확인 사항과 가정을 살펴봤어요" })
-    .check();
-  await page
-    .getByRole("button", { name: "현업 확인본 저장", exact: true })
+    .getByRole("button", { name: "현업 확인본으로 확정", exact: true })
     .click();
   await expect.poll(async () => (await readBundle(page, id)).project.current_version).toBe(2);
   await page.reload();
@@ -113,10 +111,11 @@ test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본�
   await expect(
     page.getByRole("button", { name: "현업 확인본 v2", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "내보내기" }).click();
+  await page.getByRole("button", { name: "다운로드", exact: true }).click();
+  await expect(page.getByRole("button", { name: "개발명세.md", exact: true })).toBeVisible();
   const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: "기획 데이터 (.json)", exact: true }).click();
-  expect((await downloaded).suggestedFilename()).toBe("studio-v2.json");
+  await page.getByRole("button", { name: "기획서.pdf", exact: true }).click();
+  expect((await downloaded).suggestedFilename()).toBe("기획서.pdf");
   expect(errors).toEqual([]);
 });
 
@@ -187,7 +186,7 @@ test("선택 역할 검토 후 전체 검토를 추가하고 같은 기획 원�
 }) => {
   const id = await begin(page);
   await draft(page);
-  await page.locator(".review-chat-card").click();
+  await confirm(page);
   await page.getByRole("button", { name: "IT 상세 검토", exact: true }).click();
   await page.getByRole("button", { name: "선택한 역할 분석", exact: true }).click();
   await expect(page.locator(".role-progress")).toContainText("1/5 역할 완료", {
@@ -202,7 +201,7 @@ test("선택 역할 검토 후 전체 검토를 추가하고 같은 기획 원�
   await expect(
     page.getByRole("tab", { name: "기획 내용", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
-  expect((await readBundle(page, id)).project.current_version).toBe(0);
+  expect((await readBundle(page, id)).project.current_version).toBe(1);
 });
 
 test("밝은 홈은 긴 업무명과 기획명에서도 가로로 넘치지 않는다", async ({

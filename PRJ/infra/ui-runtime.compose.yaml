@@ -16,6 +16,13 @@ services:
         bind: {create_host_path: false}
     ports: ["127.0.0.1:${UI_RUNTIME_PORT:-5190}:80"]
     restart: unless-stopped
+  pdf-capture:
+    volumes:
+      - type: bind
+        source: ${UI_RUNTIME_HOST_DIR:?Set the absolute ui-runtime out-root}
+        target: /var/lib/studio/ui-runtime
+        read_only: true
+        bind: {create_host_path: false}
   api:
     environment:
       UI_RUNTIME_URL: ${UI_RUNTIME_URL:-http://127.0.0.1:5190}

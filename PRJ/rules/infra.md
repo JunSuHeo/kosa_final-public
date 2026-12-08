@@ -130,6 +130,7 @@ sh scripts/e2e.sh
 
 ## 변경 후 확인
 
+- 기본 `test` 서비스는 계약 예시와 프런트엔드 공용 fixture를 각각 `/docs/spec`, `/frontend/tests`에 읽기 전용으로 마운트한다. `make test` 실행 시 두 경로를 포함한 체크아웃이 필요하다.
 - 해당 이미지 build·healthcheck·프록시·worker 재연결을 검증한다. API 재생성 뒤 프록시 확인 도구는 `scripts/verify_proxy_recovery.py`다.
 - migration·재시작·백업 복구는 격리 환경에서 한다. 사용자 volume의 `down -v` / prune을 사용하지 않는다.
 - 의존성 변경은 uv.lock / package-lock.json과 frozen 설치를 확인한다.
@@ -224,3 +225,23 @@ native-ui overlay는 DB coordinator, 기존 MES 실행기, package/lock만 읽�
 개발 Compose의 ui-builder도 API/worker와 같은 knowledge 설정을 상속한다. 분석 버전을 선택하는 준비 worker에서 이 설정이 빠지면 같은 커밋의 오래된 git-text.v2 실패 분석본을 선택할 수 있으므로 세 서버의 분석 버전을 일치시킨다.
 
 Supabase 개발 스택을 수동 갱신할 때도 Makefile의 DEV와 같이 `NATIVE_UI_AUTH_MODE=supabase`를 명시한다. `.env`의 mock 기본값이 준비 coordinator에 적용되지 않도록 실행 뒤 세 서버의 인증 모드를 확인한다. `make up`은 이 인자를 이미 포함한다.
+
+## 개발 인계 파일
+
+
+## 초안 검토 목록 배포
+
+API와 worker 배포 전에 기존 마이그레이션 절차로 018_draft_checklist.sql을 적용한다. 두 서버를 같은 버전으로 배포해야 checklist.v1/v2 작업을 처리할 수 있다.
+
+화면 확인 및 인계 기능 배포 전 기존 관리 명령으로 019_screen_actions.sql을 적용한다. revision 0 및 배포 전 버전의 비어 있는 화면 조치는 없음으로 취급한다.
+
+API와 worker 교체 전 migration 020_spec_publications.sql을 적용한다. 기존 인계 검사 기록만 있는 버전은 다섯 역할 분석 및 IT 최종 확정 이후 다운로드한다.
+설계 검토와 개발 후 실행 검수 분리 기능은 `023_spec_executions.sql`을 별도 DB에서 먼저 검증하고, 배포 전 명시적 migration 절차로 적용한다. API와 웹을 함께 갱신한다. 기존 발행 문서는 그대로 유지하며 실행 결과만 새 테이블에 기록한다.
+
+신규 개발자 초안 흐름 배포 전 021_developer_draft.sql을 적용한다. 이미 시작한 역할 분석에는 기존 절차를 유지한다.
+
+기획서 PDF의 그림은 `pdf-capture`가 렌더링한다. API와 작업 볼륨만 공유하며 외부 네트워크와 DB에 연결하지 않고 서비스 키를 받지 않는다. 원본 UI 오버레이는 원본 번들을 읽기 전용으로 마운트한다.
+
+### 원본 UI 지침 v2 대기열
+
+`022_native_ui_queue.sql` 적용 후 `native.source.v2` 기획 작업은 내부적으로 `queued_v3`·`running_v3`를 사용한다. 기존 `queued_v2`까지 처리하는 worker가 새 지침 작업을 가져가 실패시키지 않도록 분리하며, API 응답은 기존 `queued`·`running`을 유지한다. 배포 전 같은 DB의 API 쓰기와 실행 중인 기획 작업을 중지·완료하고 migration을 적용한 뒤 API와 worker를 함께 갱신한다. migration은 기존 대상 작업의 advisory lock을 얻지 못하면 중단하고 기존 데이터를 보존한다. 이전 worker는 새 작업을 처리하지 못하므로 모든 환경에서 worker를 갱신해야 한다. 롤백은 v3 작업을 완료하거나 취소한 후 수행한다.

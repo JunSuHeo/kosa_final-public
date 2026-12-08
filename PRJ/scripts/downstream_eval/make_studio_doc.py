@@ -149,6 +149,15 @@ def run(args):
         if args.stop_worker:
             subprocess.run(shlex.split(args.stop_worker), check=True, capture_output=True)
             record["worker_stopped_before_approval"] = True
+        reviewed = proposal
+        if reviewed:
+            token = reviewed["review_token"]
+            for item in reviewed["review_items"]:
+                if item["blocking"] or item["status"] == "confirmed":
+                    continue
+                item_path = f"/api/projects/{pid}" + f"/proposals/{reviewed['id']}/review/items/{item['id']}"
+                body = {"action": "confirm", "token": token}
+                token = must(request(api, "PUT", item_path, body))["token"]
         decision = request(api, "POST", f"/api/projects/{pid}/proposals/{proposal['id']}/approve",
                            {"expected_version": 0, "acknowledge_warnings": True})
         version = must(decision)["version"]

@@ -41,3 +41,5 @@ migration **015_ui_activation.sql**은 studio_ui_setups에 코드/앱/모델/프
 분리된 DB/Compose/포트/볼륨에서 모델 mock 경계, 실제 원본 빌드, 상태 복원, 성공 캐시, 실제 원본/변경 비교, IT 선택/검토/승인, 타인 접근·서명·실패·누락·재시도·기존 MES/승인/단일 수정 회귀를 검사한다. 실제 모델 검사는 합성 원본으로 별도 수행하고 mock과 결과를 구분한다. 결과는 verification.md와 SY 기록을 따른다.
 
 백업·복원은 쓰기/일반 worker/준비 coordinator/의존성 수집기/실행기를 중지하고 DB·native-ui·adapter-work를 같은 시점에 보관한다. DB의 준비·검토·capability 키, 번들 UUID/해시와 작업 원본을 함께 복원한다. 키 없는 DB 재생성/원본 볼륨 누락은 이전 검증의 복원으로 취급하지 않는다. DB transfer는 준비가 실행 중이면 거부하며 모든 작업 표/UID sequence와 번들은 별도로 확인한다. 환경 파일·GitHub/모델 키를 산출물이나 작업 기록에 넣지 않는다.
+
+신규 화면 시안은 고정 원본 카탈로그의 화면을 `reference_screen_ids`로 인용하고 독립된 블록으로 표시한다. 기존 화면 개선은 `source_screen_id`와 원본 요소 변경을 사용한다.

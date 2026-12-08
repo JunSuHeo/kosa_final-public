@@ -1,3 +1,4 @@
+from test_studio import approve
 from uuid import uuid4
 import psycopg
 import pytest
@@ -35,7 +36,7 @@ def test_transfer_dry_run_atomic_ownership_and_immutable_history(client, repos, 
     pid, source_id, snapshot, body = setup_business(client, repos)
     process(bundle(client, pid)['job']['id'])
     initial = job(client, pid, 'generate')
-    approved = client.post(f"/api/projects/{pid}/proposals/{initial['proposal']['id']}/approve", json={'expected_version': 0, 'acknowledge_warnings': True})
+    approved = approve(client, pid, initial['proposal'])
     assert approved.status_code == 200
     with connect() as c:
         c.execute("UPDATE studio_api_specs SET status='completed',result=%s WHERE project_id=%s", (Jsonb({'spec': {}, 'verification': {}}), pid))
@@ -84,7 +85,7 @@ def test_transfer_blocks_running_api_spec(client, repos, target):
     pid, _, _, _ = setup_business(client, repos)
     process(bundle(client, pid)['job']['id'])
     proposal = job(client, pid, 'generate')['proposal']
-    assert client.post(f"/api/projects/{pid}/proposals/{proposal['id']}/approve", json={'expected_version': 0, 'acknowledge_warnings': True}).status_code == 200
+    assert approve(client, pid, proposal).status_code == 200
     with connect() as c:
         c.execute("UPDATE studio_jobs SET status='completed'")
         assert c.execute("SELECT status FROM studio_api_specs").fetchone()['status'] == 'queued'
@@ -107,7 +108,7 @@ def test_transfer_into_a_target_with_a_later_column(client, repos, target, chang
     pid, *_ = setup_business(client, repos)
     process(bundle(client, pid)['job']['id'])
     initial = job(client, pid, 'generate')
-    approved = client.post(f"/api/projects/{pid}/proposals/{initial['proposal']['id']}/approve", json={'expected_version': 0, 'acknowledge_warnings': True})
+    approved = approve(client, pid, initial['proposal'])
     assert approved.status_code == 200
     with connect() as c:
         c.execute("UPDATE studio_api_specs SET status='completed',result=%s WHERE project_id=%s", (Jsonb({'spec': {}, 'verification': {}}), pid))

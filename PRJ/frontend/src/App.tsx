@@ -433,10 +433,10 @@ export default function App() {
       const p = await api<Project>("/api/projects", { id: operation.id, ...operation.payload });
       // POST success is authoritative; list refresh must not turn it into a retry.
       if (accountRef.current !== owner) return;
-      await refreshProjects().catch(handleError);
       const current = new URLSearchParams(location.search);
       if (accountRef.current === owner && !idRef.current && current.get("view") === "intake" && current.get("source") === source.id)
         navigate(p.id, undefined, false, true);
+      void refreshProjects().catch(handleError);
     }));
   const update = (fn: (s: Snapshot) => void) =>
     setEdit((previous) => {
@@ -740,6 +740,7 @@ export default function App() {
         {
           expected_version: bundle.project.current_version,
           acknowledge_warnings: ack,
+          review_token: bundle.proposal.review_token,
         },
       );
       if (accountRef.current !== owner || idRef.current !== id) return;
@@ -791,7 +792,7 @@ export default function App() {
       setEdit(null);
       setSelected(null);
     });
-  const exportFile = (format: "json" | "markdown") =>
+  const exportFile = (format: "pdf" | "spec") =>
     run(async () => {
       await download(
         `/api/projects/${projectId}/revisions/${visibleVersion}/export?format=${format}`,
@@ -1119,10 +1120,22 @@ export default function App() {
                 />
               ) : panel === "review" ? (
                 <Review
+                  refresh={refresh}
+                  applyError={!bundle.proposal?.screen_checks?.length && bundle.job?.status === "failed" && bundle.job.prompt_version?.startsWith("checklist.")
+                    && bundle.job.base_proposal_id === bundle.proposal?.id ? bundle.job.error : null}
                   visit={reviewVisit}
-                  proposal={bundle.proposal}
-                  confirmed={bundle.revision.snapshot}
-                  currentVersion={bundle.project.current_version}
+                  canViewItReview={identity?.account.role === "ADMINISTRATOR" || identity?.account.role === "DEVELOPER"}
+                  canDecide={allowed("specs.read")} canExport={allowed("plans.export")}
+                  onHandoffProposal={async () => {
+                    const id = bundle.project.id;
+                    if (idRef.current !== id) return;
+                    await refresh();
+                    if (idRef.current === id) setCandidate(true);
+                  }}
+                  proposal={viewIsCandidate ? bundle.proposal : null}
+                  confirmed={(historical ?? bundle.revision).snapshot}
+                  confirmedActions={(historical ?? bundle.revision).screen_actions}
+                  currentVersion={historical?.version ?? bundle.project.current_version}
                   onView={viewReviewDocument}
                   onDiscuss={discussReviewItem}
                   canRequestRevision={canRequestRevision}
@@ -1362,12 +1375,12 @@ export default function App() {
                     className="secondary small"
                     disabled={working || !allowed("plans.export")}
                     onClick={() => setExportMenu(!exportMenu)}
-                    aria-label="내보내기"
+                    aria-label="다운로드"
                     aria-expanded={exportMenu}
-                    title="선택한 확인본 내보내기"
+                    title="선택한 확인본 다운로드"
                   >
                     <ArrowDownToLine size={14} />
-                    <span>내보내기</span>
+                    <span>다운로드</span>
                     <ChevronDown size={12} />
                   </button>
                   {exportMenu && (
@@ -1377,13 +1390,11 @@ export default function App() {
                           {basis.name} · 현업 확인본 v{visibleVersion}
                         </small>
                       )}
-                      <button onClick={() => exportFile("markdown")}>
-                        <FileText size={15} />
-                        문서 파일 (.md)
+                      <button disabled={working} onClick={() => exportFile("pdf")}>
+                        <FileText size={15} /> 기획서.pdf
                       </button>
-                      <button onClick={() => exportFile("json")}>
-                        <FileText size={15} />
-                        기획 데이터 (.json)
+                      <button disabled={working} onClick={() => exportFile("spec")} title="IT 최종 확정 후 다운로드할 수 있습니다.">
+                        <FileText size={15} /> 개발명세.md
                       </button>
                     </div>
                   )}
@@ -1706,13 +1717,7 @@ export default function App() {
               </div>
             )}
             <footer className="workspace-footer">
-              <span>
-                {health.auth_mode === "mock" ? "로컬 인증" : "Supabase 인증"}
-                <i />{" "}
-                {health.ai_mode === "mock"
-                  ? "AI 데모 모드"
-                  : health.model.replace("openai/", "")}
-              </span>
+              {health.ai_mode === "mock" && <span>AI 데모 모드</span>}
               <span>
                 <ShieldCheck size={12} />{" "}
                 {edit

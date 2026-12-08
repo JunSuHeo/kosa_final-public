@@ -1,3 +1,4 @@
+import HandoffReview from "./HandoffReview";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -193,8 +194,10 @@ function SharedContent({
             ))}
             {plan.draft && <option value="draft">작성 중</option>}
           </select>
+
         </div>
       )}
+      {canReadSpec && typeof version === "number" && <HandoffReview key={version} projectId={projectId} version={version} shared canDecide={isLatest} canStart={isLatest} canExport canAnswer={false} />}
       {errorNotice}
       <div className="workspace-tabs" role="tablist" aria-label="기획 산출물">
         {[...tabs, ...(specVersion !== null ? [specTab] : [])].map(({ id, label, icon: Icon }) => (

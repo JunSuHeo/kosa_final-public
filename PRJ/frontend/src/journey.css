@@ -61,19 +61,6 @@
   .question-feedback-close { width: 44px; }
 }
 
-.decision-footer > .decision-warning {
-  display: block;
-  margin-bottom: 8px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.decision-warning p {
-  margin: 4px 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
 .review-return-mobile {
   display: none;
 }

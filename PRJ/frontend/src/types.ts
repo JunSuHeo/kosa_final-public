@@ -89,6 +89,7 @@ export type UiActivation = UiPreparation & {
   model?: {provider:string; model:string; ai_mode:string}; snapshot_id?: string; files?: string[]; prompt_version?: string;
 };
 export type Screen = {
+  reference_screen_ids?: string[];
   native_changes?: NativeChange[];
   id: string;
   node_id: string;
@@ -193,7 +194,31 @@ export type Change = {
   before: unknown;
   after: unknown;
 };
+export type ReviewItem = {
+  prompt: string;
+  choices: string[];
+  id: string;
+  title: string;
+  question: string;
+  answer: string;
+  blocking: boolean;
+  status: "open" | "recheck" | "queued" | "confirmed";
+};
+export type ScreenOutcome = "passed" | "failed" | "unverified";
+export type ScreenAction = {id: string; screen: string; screen_id: string; rule: string; kind: "fix" | "check";
+  summary: string; action: string; procedure: string};
+export type ScreenCheck = {id: string; screen: string; screen_id: string; rule: string;
+  procedure: string; outcome: ScreenOutcome};
 export type Proposal = {
+  screen_checks?: ScreenCheck[];
+  screen_actions?: ScreenAction[];
+  review_needs_preparation?: boolean;
+  review_correction_pending?: boolean;
+  validation?: { state: "running" | "blocked" | "ready"; reasons: string[] };
+  review_items: ReviewItem[];
+  review_token: string;
+  review_changes: Change[];
+  simulation_repairs?: string[];
   id: string;
   base_version: number;
   candidate: Snapshot;
@@ -202,6 +227,7 @@ export type Proposal = {
   diff: Change[];
 };
 export type Revision = {
+  screen_actions?: ScreenAction[];
   version: number;
   summary: string;
   created_at: string;

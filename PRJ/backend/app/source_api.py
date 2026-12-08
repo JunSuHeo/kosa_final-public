@@ -150,9 +150,9 @@ def project_source_access(c, p):
     return {"can_use": manages or assigned, "can_manage": manages}
 
 
-def require_project_source(c, p):
+def require_project_source(c, p, *, lock=True):
     if p["source_id"]:
-        accessible_source(c, p["source_id"], p["owner_id"], lock=True)
+        accessible_source(c, p["source_id"], p["owner_id"], lock=lock)
 
 
 def source_view(row):
@@ -322,11 +322,19 @@ def register_source(inp: SourceInput, owner: User):
 @router.post("/{source_id}/analyze")
 def refresh_source(source_id: UUID, owner: User):
     with connect() as c:
-        source = owned_source(c, source_id, owner, lock=True)
-        try:
-            sha, dirty = resolve(source)
-        except (RepositoryError, OSError) as error:
-            message = str(error) if isinstance(error, RepositoryError) else "저장소에 접근할 수 없습니다."
+        source = owned_source(c, source_id, owner)
+    message = None
+    try:
+        sha, dirty = resolve(source)
+    except (RepositoryError, OSError) as error:
+        message = str(error) if isinstance(error, RepositoryError) else "저장소에 접근할 수 없습니다."
+    with connect() as c:
+        current_source = owned_source(c, source_id, owner, lock=True)
+        if any(source.get(key) != current_source.get(key)
+               for key in ("kind", "repository", "ref", "current_snapshot_id")):
+            return {"status": "stale"}
+        source = current_source
+        if message is not None:
             c.execute("UPDATE studio_sources SET last_error=%s WHERE id=%s", (message, source_id))
             return {"status": "failed", "error": message}
         if native_ui.applies(source):

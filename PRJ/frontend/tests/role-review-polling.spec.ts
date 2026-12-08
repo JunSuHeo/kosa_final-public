@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import type { Role } from "../src/accounts/types";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const source = { id: "business-source", name: "발주 업무", description: "발주 개선", publication_id: "published", published_snapshot_id: "code", published_model: null };
@@ -7,7 +8,7 @@ const brief = { current_work: "발주", problem: "대기", desired_change: "승�
 const report = (status: string) => ({ id: "report-1", proposal_id: null, version: 1, snapshot_hash: "hash", status, ai_mode: "mock", model: "mock", agents: [] });
 
 // 역할 검토 상태 조회를 가짜 API로 제어한다. 실제 서비스·DB에는 연결하지 않는다.
-async function setup(page: Page, initial: string, expiresIn = 3600) {
+async function setup(page: Page, initial: string, expiresIn = 3600, role: Role = "ADMINISTRATOR") {
   const state = {
     gets: 0,
     inflight: 0,
@@ -17,7 +18,7 @@ async function setup(page: Page, initial: string, expiresIn = 3600) {
     queue: [] as (() => Promise<{ status: number; body: unknown }>)[],
   };
   const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export"];
-  const identity = { account: { id: "poll-owner", loginId: "worker", name: "담당자", role: "USER1", active: true }, policy: { USER1: Object.fromEntries(permissions.map((p) => [p, true])) } };
+  const identity = { account: { id: "poll-owner", loginId: "worker", name: "담당자", role, active: true }, policy: { [role]: Object.fromEntries(permissions.map((p) => [p, true])) } };
   const detail = { project: { id: A, source_id: source.id, title: "발주 업무", idea: "발주 승인 개선", current_version: 1, updated_at: new Date().toISOString(), conversation_brief: brief }, revision: { version: 1, snapshot }, proposal: null, job: null, messages: [], revisions: [], screen_previews: [] };
   await page.clock.install();
   await page.route("**/health", (route) => route.fulfill({ json: { auth_mode: "supabase", ai_mode: "mock", status: "ok" } }));
@@ -85,9 +86,17 @@ async function setup(page: Page, initial: string, expiresIn = 3600) {
   await page.getByLabel("비밀번호", { exact: true }).fill("fixture-password");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await page.getByRole("button", { name: "내용 확인", exact: true }).click();
-  await expect(page.getByRole("button", { name: "IT 상세 검토", exact: true })).toBeVisible();
   return state;
 }
+for (const role of ["USER1", "USER2"] as const) {
+  test(`${role} 기획자에게 IT 상세 검토 탭을 숨긴다`, async ({ page }) => {
+    const state = await setup(page, "completed", undefined, role);
+    await expect(page.getByRole("button", { name: "업무 내용 확인", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "IT 상세 검토", exact: true })).toHaveCount(0);
+    expect(state.gets).toBe(0);
+  });
+}
+
 // 가상 시계를 멈춰 이후 시간 경과를 runFor로만 진행한다.
 async function freeze(page: Page) {
   const now = await page.evaluate(() => Date.now());

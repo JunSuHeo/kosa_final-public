@@ -1,3 +1,4 @@
+import { businessText } from "./businessDisplay";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -57,6 +58,12 @@ const roles: { id: ReviewRole; name: string; checks: string[] }[] = [
     ],
   },
 ];
+function openCodeEvidence(id: string) {
+  const details = document.getElementById("role-code-evidence");
+  if (details instanceof HTMLDetailsElement) details.open = true;
+  document.getElementById(`review-evidence-${id}`)?.focus();
+}
+
 const statuses: Record<string, string> = {
   queued: "대기",
   running: "검토 중",
@@ -109,6 +116,7 @@ export type RoleReviewProps = {
   version: number;
   disabled: boolean;
   onLocate: (id: string) => void;
+  itemNames?: Record<string, string>;
 };
 
 export default function RoleReview({
@@ -117,6 +125,7 @@ export default function RoleReview({
   version,
   disabled,
   onLocate,
+  itemNames = {},
 }: RoleReviewProps) {
   const [report, setReport] = useState<RoleReport | null>(null);
   const [role, setRole] = useState<ReviewRole>("developer");
@@ -125,9 +134,9 @@ export default function RoleReview({
   const [working, setWorking] = useState(false);
   const alive = useRef(true);
   const path = `/api/projects/${projectId}/reviews`;
-  const target = proposalId ? { proposal_id: proposalId } : { version };
-  const query = proposalId ? `proposal_id=${proposalId}` : `version=${version}`;
-  const available = !!proposalId || version > 0;
+  const target = { version };
+  const query = `version=${version}`;
+  const available = !proposalId && version > 0;
   const currentKey = useRef(`${path}?${query}`);
   currentKey.current = `${path}?${query}`;
   useEffect(() => {
@@ -232,7 +241,6 @@ export default function RoleReview({
       <div className="eyebrow">
         {proposalId ? `수정안 · 확정본 v${version} 기준` : `확정본 v${version}`}
       </div>
-      {report?.commit_sha && <p className="subtle">코드 기준 <code>{report.commit_sha}</code></p>}
       <h3>다섯 관점으로 더 단단한 기획</h3>
       <p className="role-intro">
         역할마다 독립적으로 읽고, 근거와 수정 방향을 제안합니다.
@@ -298,7 +306,7 @@ export default function RoleReview({
         <p className="subtle">미분석 {remaining}개 역할은 전체 분석으로 함께 실행하거나 역할별로 분석할 수 있습니다.</p>
       )}
       {!available && (
-        <p className="subtle">기획 초안이 준비되면 검토할 수 있어요.</p>
+        <p className="subtle">현업이 기획서를 확정하면 검토할 수 있어요.</p>
       )}
       {disabled && (
         <p className="subtle">직접 편집 중에는 수정안을 먼저 저장해 주세요.</p>
@@ -361,31 +369,31 @@ export default function RoleReview({
                   }
                 </span>
                 <h4>{f.title}</h4>
-                <p>{f.rationale}</p>
+                <p>{businessText(f.rationale, itemNames)}</p>
                 {removedNotice(f.evidence.length, agent.result!.evidence_removed?.filter((r) => r.finding === i).length || 0)}
                 {f.evidence.map((e, j) => (
                   <button
                     className="finding-evidence"
                     key={j}
                     onClick={() => e.quote === undefined
-                      ? document.getElementById(`review-evidence-${e.target_id}`)?.focus()
+                      ? openCodeEvidence(e.target_id)
                       : onLocate(e.target_id)}
                     title={e.quote === undefined ? "검토 추가 근거 위치 보기" : "관련 항목 보기"}
                   >
-                    {e.quote !== undefined ? <q>{e.quote}</q>
-                      : e.path ? <code>{e.path}:{e.start_line}–{e.end_line}</code> : <q>코드 위치를 확인할 수 없음</q>}
+                    {e.quote !== undefined ? <q>{businessText(e.quote, itemNames)}</q>
+                      : null}
                     <span>
-                      {e.target_id}
+                      {e.quote === undefined ? "코드 근거 상세 보기" : itemNames[e.target_id] || "관련 항목 보기"}
                       <ArrowUpRight size={12} />
                     </span>
                   </button>
                 ))}
                 <strong className="finding-label">수정 제안</strong>
-                <p>{f.recommendation}</p>
+                <p>{businessText(f.recommendation, itemNames)}</p>
                 <strong className="finding-label">수정 후 확인</strong>
                 <ul>
                   {f.acceptance.map((a, j) => (
-                    <li key={j}>{a}</li>
+                    <li key={j}>{businessText(a, itemNames)}</li>
                   ))}
                 </ul>
               </article>
@@ -393,17 +401,18 @@ export default function RoleReview({
           </div>
         </>
       )}
-      {!!report?.evidence_locations?.length && (
-        <section className="review-evidence-locations" aria-label="검토 추가 근거 위치">
-          <strong className="finding-label">검토 추가 근거 위치</strong>
+      {(!!report?.evidence_locations?.length || report?.commit_sha) && (
+        <details id="role-code-evidence" className="review-evidence-locations">
+          <summary>코드 근거 상세</summary>
+          {report?.commit_sha && <p>검토 기준 커밋 <code>{report.commit_sha}</code></p>}
           <ul>
-            {report.evidence_locations.map((item) => (
+            {report?.evidence_locations?.map((item) => (
               <li key={item.evidence_id} id={`review-evidence-${item.evidence_id}`} tabIndex={-1}>
-                <code>{item.path}:{item.start_line}–{item.end_line}</code> · {item.evidence_id}
+                <code>{item.path}:{item.start_line}–{item.end_line}</code>
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
       <p className="role-note">
         AI 검토는 기획에 대한 제안입니다. 문서 연결 검사와 승인 조건은 별도로

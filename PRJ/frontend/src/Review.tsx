@@ -1,9 +1,20 @@
+import { businessNames, businessText } from "./businessDisplay";
+import { ScreenActions } from "./ScreenActions";
+import type { ScreenAction } from "./types";
+import HandoffReview from "./HandoffReview";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, CheckCheck } from "lucide-react";
+import DraftChecklist from "./DraftChecklist";
+import { CheckCheck } from "lucide-react";
 import type { Change, Proposal, Snapshot, Tab } from "./types";
 import RoleReview, { type RoleReviewProps } from "./RoleReview";
 
 const labels: Record<string, string> = {
+  target_screen_id: "이동할 화면",
+  planning: "업무 기준",
+  policies: "업무 정책",
+  statement: "업무 기준",
+  gaps: "미정 기준",
+  scenarios: "검수 시나리오",
   title: "이름",
   label: "표시 문구",
   content: "내용",
@@ -46,6 +57,20 @@ function readable(value: unknown): string {
       .join("\n");
   return String(value);
 }
+function changedLines(before: unknown, after: unknown, label: string): { label: string; before: string; after: string }[] {
+  if (JSON.stringify(before) === JSON.stringify(after)) return [];
+  if (Array.isArray(before) && Array.isArray(after)) {
+    return Array.from({ length: Math.max(before.length, after.length) }, (_, i) =>
+      changedLines(before[i], after[i], label + " · " + (i + 1))).flat();
+  }
+  if (before && after && typeof before === "object" && typeof after === "object") {
+    const old = Object.fromEntries(Object.entries(before));
+    const next = Object.fromEntries(Object.entries(after));
+    return Object.keys(labels).flatMap(key =>
+      changedLines(old[key], next[key], label + " · " + labels[key]));
+  }
+  return [{label, before: readable(before) || "없음", after: readable(after) || "없음"}];
+}
 function businessComparison(change: Change) {
   if (change.before && change.after && typeof change.before === "object" && typeof change.after === "object" && !Array.isArray(change.before)) {
     const before = change.before as Record<string, unknown>;
@@ -56,6 +81,7 @@ function businessComparison(change: Change) {
   return [{ label: "업무 내용", before: readable(change.before), after: readable(change.after) }];
 }
 const metadata: Record<string, string> = {
+  planning: "업무 기준과 시나리오",
   "prd:roles": "업무 담당자",
   "prd:platforms": "사용 환경",
   "prd:assumptions": "확인할 업무 기준",
@@ -112,8 +138,12 @@ function tabForChange(change: Change): Tab {
 }
 
 type BusinessProps = {
+  projectId: string;
+  applyError: string | null;
+  refresh: () => Promise<void>;
   proposal: Proposal | null;
   confirmed: Snapshot;
+  confirmedActions?: ScreenAction[];
   currentVersion: number;
   onView: (tab: Tab, id?: string) => void;
   onDiscuss: (id?: string) => void;
@@ -124,8 +154,9 @@ type BusinessProps = {
   canConfirm?: boolean;
 };
 function ChangeReview({
+  projectId, refresh, applyError,
   proposal,
-  confirmed,
+  confirmed, confirmedActions,
   currentVersion,
   onView,
   onDiscuss,
@@ -135,51 +166,14 @@ function ChangeReview({
   canEdit = true,
   canConfirm = true,
 }: BusinessProps) {
-  const [ack, setAck] = useState(false);
   const snapshot = proposal?.candidate || confirmed;
   const items = documentItems(snapshot);
-  const warnings =
-    proposal?.issues.filter((x) => x.severity === "warning") || [];
-  const blocking =
-    proposal?.issues.filter((x) => x.severity === "blocking") || [];
+  const names = {...businessNames(confirmed), ...businessNames(snapshot)};
   const changes =
     proposal?.diff.filter(
       (x) =>
         !["implementation", "design_profile", "source_context"].includes(x.key),
     ) || [];
-  const removed = changes.filter((x) => x.kind === "removed");
-  const removedBlocks = confirmed.screens.flatMap((screen) =>
-    screen.blocks
-      .filter(
-        (block) =>
-          !snapshot.screens.some((s) =>
-            s.blocks.some((b) => b.id === block.id),
-          ),
-      )
-      .map((block) => ({ title: block.label, screen: screen.title })),
-  );
-  const name = (id: string) =>
-    items.find((x) => x.id === id)?.title ||
-    (
-      { prd: "기획 내용", flow: "업무 흐름", snapshot: "기획 전체" } as Record<
-        string,
-        string
-      >
-    )[id] ||
-    "관련 업무 문서";
-  const locateIssue = (id: string) => {
-    const item = items.find((x) => x.id === id);
-    const edge = snapshot.flow.edges.find((x) => x.id === id);
-    onView(
-      item?.tab ||
-        (id === "prd" ? "prd" : edge || id === "flow" ? "flow" : "prd"),
-      item?.id || edge?.source,
-    );
-  };
-  const firstWarning = warnings.find((issue) => issue.target !== "implementation") ?? warnings[0];
-  const firstWarningText = firstWarning?.target === "prd"
-    ? snapshot.prd.assumptions[0] || firstWarning.message
-    : firstWarning?.message;
   const guides: { tab: Tab; title: string; description: string }[] = [
     {
       tab: "prd",
@@ -246,6 +240,21 @@ function ChangeReview({
               ? "요청한 업무가 반영됐는지 살펴보고, 필요한 부분은 기획 파트너와 수정할 수 있어요."
               : "저장된 확인본은 그대로 보관됩니다. 변경이 필요하면 대화로 새 수정안을 만들어 주세요."}
           </p>
+          {!proposal && <ScreenActions actions={confirmedActions} />}
+          {proposal && applyError && <p role="alert">변경 사항을 반영하지 못했어요. {applyError} 저장한 답을 확인하고 다시 반영해 주세요.</p>}
+          {proposal && <DraftChecklist projectId={projectId} proposal={proposal} working={working}
+            canEdit={canEdit} canConfirm={canConfirm} refresh={refresh} onDecide={onDecide} onScreen={id => onView("wireframes", id)} />}
+          {proposal && proposal.review_changes?.length > 0 && <section className="review-changed" id="review-results" tabIndex={-1}>
+            <h4>답을 반영한 결과</h4>
+            {proposal.review_changes.map(change => <details key={change.key}>
+              <summary>{changeTitle(change)}</summary>
+              {changedLines(change.before, change.after, changeTitle(change)).map(field => <div key={field.label}>
+                <strong>{field.label}</strong>
+                <p>반영 전</p><pre>{businessText(field.before || "없음", names)}</pre>
+                <p>반영 후</p><pre>{businessText(field.after || "없음", names)}</pre>
+              </div>)}
+            </details>)}
+          </section>}
           {proposal && proposal.base_version > 0 && (
             <section className="review-changed">
               <h4>마지막 확인본에서 달라진 내용</h4>
@@ -265,8 +274,8 @@ function ChangeReview({
                         <section key={field.label}>
                           <h5>{field.label}</h5>
                           <dl>
-                            <div><dt>이전 업무</dt><dd>{field.before || "없음"}</dd></div>
-                            <div><dt>이번 업무</dt><dd>{field.after || "없음"}</dd></div>
+                            <div><dt>이전 업무</dt><dd>{businessText(field.before || "없음", names)}</dd></div>
+                            <div><dt>이번 업무</dt><dd>{businessText(field.after || "없음", names)}</dd></div>
                           </dl>
                         </section>
                       ))}
@@ -370,104 +379,6 @@ function ChangeReview({
           )}
           {proposal && (
             <>
-              <h4 id="business-review-warnings" tabIndex={-1}>업무상 확인해 주세요</h4>
-              {warnings
-                .filter((x) => x.target !== "implementation")
-                .map((issue, index) => (
-                  <div className="issue warning" key={index}>
-                    <AlertTriangle size={16} />
-                    <div>
-                      <strong>{name(issue.target)}</strong>
-                      <p>
-                        {issue.target === "prd"
-                          ? "아래 내용은 아직 확인이 필요한 업무 기준이에요. 실제 업무와 맞는지 살펴봐 주세요."
-                          : issue.target === "snapshot"
-                            ? "기존 내용 중 이번 초안에서 제외한 항목이 있어요. 업무에 필요한 내용이 빠지지 않았는지 확인해 주세요."
-                            : issue.message === "예외 동작을 보강해 주세요."
-                              ? "평소와 다르게 처리해야 하는 상황을 더 정해야 해요."
-                              : issue.message === "검수 조건이 비어 있습니다."
-                                ? "어떤 상태가 되면 업무가 완료되는지 더 정해야 해요."
-                                : "이 항목의 업무 처리 기준을 확인해 주세요."}
-                      </p>
-                      {issue.target === "prd" && (
-                        <ul>
-                          {snapshot.prd.assumptions.map((text, i) => (
-                            <li key={i}>{text}</li>
-                          ))}
-                        </ul>
-                      )}
-                      {issue.target === "snapshot" && (
-                        <ul>
-                          {removed.map((change) => (
-                            <li key={change.key}>
-                              {changeTitle(change)}
-                              <p>{readable(change.before)}</p>
-                            </li>
-                          ))}
-                          {removedBlocks.map((block, i) => (
-                            <li key={`block-${i}`}>
-                              {block.screen} · {block.title}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <button
-                        className="text-button"
-                        onClick={() => locateIssue(issue.target)}
-                      >
-                        해당 문서 보기
-                      </button>
-                      {items.some((x) => x.id === issue.target) && (
-                        <button
-                          className="text-button"
-                          disabled={working || !canEdit || !canRequestRevision}
-                          onClick={() => onDiscuss(issue.target)}
-                        >
-                          이 내용 수정하기
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              {warnings.some((x) => x.target === "implementation") && (
-                <p>
-                  기존 시스템에서 확인하지 못한 범위는 전달 자료에 남겨
-                  두었어요. IT 담당자의 추가 확인이 필요해요.
-                </p>
-              )}
-              {!warnings.length && (
-                <p>
-                  시스템 검사에서 추가 확인 사항이 발견되지 않았어요. 실제
-                  업무와 맞는지는 문서를 보고 확인해 주세요.
-                </p>
-              )}
-              {blocking.length > 0 && (
-                <section className="review-blockers">
-                  <h4>저장 전에 정리가 필요해요</h4>
-                  <p>
-                    문서와 화면 사이에 연결이 빠졌거나 서로 맞지 않는 부분이
-                    있어 저장을 기다리고 있어요. 내용을 직접 확인해 주세요.
-                  </p>
-                  {[...new Set(blocking.map((x) => x.target))].map((target) => (
-                    <div className="review-blocker-item" key={target}>
-                      <p>확인이 필요한 문서: {name(target)}</p>
-                      <button
-                        className="text-button"
-                        onClick={() => locateIssue(target)}
-                      >
-                        해당 문서 보기
-                      </button>
-                    </div>
-                  ))}
-                  {canRequestRevision && <button
-                    className="secondary"
-                    disabled={working || !canEdit}
-                    onClick={() => onDiscuss()}
-                  >
-                    바꿀 내용 입력하기
-                  </button>}
-                </section>
-              )}
               <details className="review-diff">
                 <summary>자세한 변경 내역</summary>
                 <div className="diff-counts">
@@ -490,13 +401,13 @@ function ChangeReview({
                         {change.before != null && (
                           <div className="before">
                             <span>이전 내용</span>
-                            <pre>{readable(change.before)}</pre>
+                            <pre>{businessText(readable(change.before), names)}</pre>
                           </div>
                         )}
                         {change.after != null && (
                           <div className="after">
                             <span>이번 내용</span>
-                            <pre>{readable(change.after)}</pre>
+                            <pre>{businessText(readable(change.after), names)}</pre>
                           </div>
                         )}
                       </div>
@@ -508,110 +419,55 @@ function ChangeReview({
           )}
         </div>
       )}
-      {proposal && (
-        <div className="decision-footer">
-          {firstWarning && (
-            <div className="decision-warning">
-              <strong>확인 사항 {warnings.length}개</strong>
-              <p>{firstWarningText}</p>
-              <button className="text-button" onClick={() => {
-                const heading = document.getElementById("business-review-warnings");
-                heading?.focus({ preventScroll: true });
-                heading?.scrollIntoView({ block: "start" });
-              }}>
-                확인 사항 모두 보기
-              </button>
-            </div>
-          )}
-          {warnings.length > 0 && (
-            <label className="ack">
-              <input
-                type="checkbox"
-                checked={ack}
-                onChange={(e) => setAck(e.target.checked)}
-              />{" "}
-              위 확인 사항과 가정을 살펴봤어요
-            </label>
-          )}
-          <div>
-            <button
-              className="secondary"
-              disabled={working || !canEdit}
-              onClick={() => onDecide("reject", false)}
-            >
-              이 초안 사용 안 함
-            </button>
-            <button
-              className="primary"
-              disabled={
-                working ||
-                !canConfirm ||
-                blocking.length > 0 ||
-                (warnings.length > 0 && !ack)
-              }
-              onClick={() => onDecide("approve", ack)}
-            >
-              <Check size={16} />
-              현업 확인본 저장
-            </button>
-          </div>
-          <small>
-            {working
-              ? "진행 중인 작업이 끝나면 저장할 수 있어요."
-              : blocking.length
-                ? "AI가 문서와 화면의 연결을 정리한 뒤 저장할 수 있어요."
-                : warnings.length && !ack
-                  ? "업무상 확인 사항을 살펴보고 위 항목을 체크해 주세요."
-                  : "저장한 확인본도 새 수정안으로 보완할 수 있어요."}
-          </small>
-        </div>
-      )}
     </>
   );
 }
 export default function Review(
-  props: RoleReviewProps & BusinessProps & { busy: boolean; visit: number },
+  props: RoleReviewProps & BusinessProps & { busy: boolean; visit: number; canViewItReview: boolean; canDecide: boolean; canExport: boolean; onHandoffProposal: () => Promise<void> },
 ) {
   const [view, setView] = useState<"changes" | "roles">("changes");
   useEffect(() => setView("changes"), [props.visit]);
+  const confirmed = !props.proposalId && props.version > 0 && !props.disabled;
+  const showItReview = props.canViewItReview && confirmed && view === "roles";
   return (
     <>
       <div className="review-mode" role="group" aria-label="확인 방식">
         <button
-          className={view === "changes" ? "active" : ""}
+          className={showItReview ? "" : "active"}
           onClick={() => setView("changes")}
         >
           업무 내용 확인
         </button>
-        <button
-          className={view === "roles" ? "active" : ""}
-          onClick={() => setView("roles")}
-        >
-          IT 상세 검토
-        </button>
+        {props.canViewItReview && (
+          <button
+            className={showItReview ? "active" : ""}
+            disabled={!confirmed}
+            title={confirmed ? undefined : "기획서를 확정한 뒤 사용할 수 있습니다."}
+            onClick={() => setView("roles")}
+          >
+            IT 상세 검토
+          </button>
+        )}
       </div>
-      {view === "changes" ? (
+      {!showItReview ? (
         <ChangeReview
           key={props.proposal?.id || "confirmed"}
           {...props}
           working={props.working || props.busy || !!props.disabled}
         />
       ) : (
-        <>
-          {!!props.proposal?.issues.length && (
-            <details className="review-technical">
-              <summary>시스템 검사 상세</summary>
-              {props.proposal.issues.map((issue, i) => (
-                <p key={i}>{issue.message}</p>
-              ))}
-            </details>
-          )}
+        <div className="it-review-scroll">
           <RoleReview
             key={`${props.projectId}:${props.proposalId || props.version}`}
             {...props}
+            itemNames={businessNames(props.confirmed)}
             disabled={props.disabled || props.canEdit === false}
           />
-        </>
+          <HandoffReview key={`${props.projectId}:${props.version}`} projectId={props.projectId} version={props.version}
+            canDecide={props.canDecide} canStart={props.canEdit !== false} canExport={props.canExport}
+            canAnswer={props.canEdit !== false && !props.proposal && props.version === props.currentVersion}
+            onProposal={async () => { await props.onHandoffProposal(); setView("changes"); }} />
+        </div>
       )}
     </>
   );

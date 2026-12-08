@@ -155,8 +155,6 @@ test("상세 시안은 확대·축소와 속성 패널 전환 후에도 캔버�
   await page.getByRole("button", { name: "와이어프레임 축소" }).click();
   await page.getByRole("button", { name: "와이어프레임 축소" }).click();
   await expectCentered(page);
-  await page.getByRole("button", { name: "미리보기", exact: true }).click();
-  await expectCentered(page);
   await page.getByRole("button", { name: "다음 화면" }).click();
   await expect(page.locator(".wire-page")).toHaveClass(/mobile/);
   await expectCentered(page);

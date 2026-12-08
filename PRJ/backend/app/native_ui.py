@@ -128,7 +128,7 @@ def model_context(c, fixed, request, preferred=()):
 def issues(before, candidate):
     fixed = before.get("native_ui")
     if not fixed:
-        if candidate.get("native_ui") or any(screen.get("native_changes") for screen in candidate["screens"]):
+        if candidate.get("native_ui") or any(screen.get("native_changes") or screen.get("reference_screen_ids") for screen in candidate["screens"]):
             return [{"severity": "blocking", "target": "screens", "message": "원본 UI 기준은 새 업무 시작 시에만 고정할 수 있습니다."}]
         return []
     messages = []
@@ -140,6 +140,14 @@ def issues(before, candidate):
     screens = {s["id"]: s for s in catalog["screens"]}
     for screen in candidate["screens"]:
         source = screens.get(screen.get("source_screen_id"))
+        references = screen.get("reference_screen_ids") or []
+        if references:
+            previous = next((s for s in before["screens"] if s["id"] == screen["id"]), {})
+            if (previous.get("source_screen_id") or screen.get("source_screen_id") or screen.get("native_changes")
+                    or not screen["blocks"] or any(ref not in screens or screens[ref].get("source_only") for ref in references)
+                    or any(b.get("source_element_id") for b in screen["blocks"])):
+                messages.append("신규 시안은 검증된 참고 화면과 독립된 기획 블록이 필요합니다.")
+            continue
         if not source:
             messages.append("검증된 원본 화면에 연결되지 않은 시안이 있습니다.")
             continue
@@ -162,7 +170,7 @@ def issues(before, candidate):
     return [{"severity": "blocking", "target": "screens", "message": message} for message in sorted(set(messages))]
 
 
-def mock_screens(result, context):
+def mock_screens(result, context, reference_new=False):
     """Use the same declared catalog in isolated mock journeys; never call a model to build an adapter."""
     import copy
     result = copy.deepcopy(result)
@@ -171,6 +179,8 @@ def mock_screens(result, context):
     entries = native['screens']
     request = context.get('request', '') + ' ' + context.get('idea', '')
     for screen in result.get('screens', []):
+        if screen.get('reference_screen_ids'):
+            continue
         existing = screen.get('source_screen_id')
         source = next((entry for entry in entries if entry['id'] == existing), None)
         if existing and not source:
@@ -178,6 +188,12 @@ def mock_screens(result, context):
         if not source:
             source = max(entries, key=lambda entry: sum(word in entry['title'] for word in screen['title'].split())
                          + (10 if '생산계획' in request and 'ProductionPlanEntryPage' in entry['path'] else 0))
+        if reference_new and not existing and any(term in request for term in ('신규 화면', '새 화면', '새 대시보드', '신규 기능')):
+            screen['reference_screen_ids'] = [source['id']]
+            screen['native_changes'] = []
+            for block in screen['blocks']:
+                block['source_element_id'] = None
+            continue
         screen['source_screen_id'] = source['id']
         screen['native_changes'] = screen.get('native_changes', [])
         if not existing:
@@ -207,6 +223,9 @@ def export_lines(snapshot):
              '- 아래 근거는 검증된 화면·요소 참조이며 코드 원문 인용과 구분합니다.', '', '## 검증된 원본 UI 변경']
     for screen in snapshot['screens']:
         source = screens.get(screen.get('source_screen_id'))
+        if screen.get("reference_screen_ids"):
+            lines += ['', f"### {screen['title']} · 신규 화면"] + [
+                f"- 참고 화면: {screens[ref]['title']} ({ref})" for ref in screen["reference_screen_ids"] if ref in screens]
         if not source:
             continue
         elements = {element['id']:element for element in source['elements']}

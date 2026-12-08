@@ -2,13 +2,14 @@
 import argparse
 import json
 import time
+from review_fixture import confirm_items
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 
-def api(path, body=None):
+def api(path, body=None, method=None):
     data = json.dumps(body, ensure_ascii=False).encode() if body is not None else None
-    with urlopen(Request("http://localhost:8010" + path, data=data, headers={
+    with urlopen(Request("http://localhost:8010" + path, method=method, data=data, headers={
         "Content-Type": "application/json", "Authorization": "Bearer local:demo-user"}), timeout=30) as r:
         return json.load(r)
 
@@ -26,6 +27,7 @@ def main():
     baseline = state["proposal"]["candidate"]
     screen = next(w for w in baseline["screens"] if "수정" in w["title"])
     block = next(b for b in screen["blocks"] if b["type"] == "button" and "저장" in b["label"])
+    confirm_items(path, state["proposal"], lambda p, b: api(p, b, method="PUT"))
     api(path + "/proposals/" + state["proposal"]["id"] + "/approve", {"expected_version": 0, "acknowledge_warnings": True})
     request = f"와이어프레임 '{screen['title']}'의 버튼 {block['id']} 표시 텍스트를 정확히 '변경 저장하기'로 바꿔줘. 다른 항목의 내용, ID, 연결, 위치, 순서는 그대로 유지해줘."
     job = api(path + "/jobs", {"base_version": 1, "request": request, "target_id": block["id"]})

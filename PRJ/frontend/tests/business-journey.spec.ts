@@ -1,3 +1,4 @@
+import { confirmItems } from "./business-helpers";
 import { test, expect, headers } from "./server-fixture";
 import { begin, businessSource, confirm, draft, login, readBundle } from "./business-helpers";
 
@@ -199,7 +200,7 @@ for (const method of ["닫기", "ESC", "건너뛰기"]) {
     await expect(page.locator(".review-chat-card")).toBeFocused();
     expect(await page.evaluate(() => document.body.style.overflow)).toBe("");
     await page.locator(".review-chat-card").click();
-    await expect(page.locator(".decision-footer")).toBeVisible();
+    await expect(page.locator(".draft-checklist")).toBeVisible();
     await page.reload();
     await expect(page.locator(".studio")).toBeVisible();
     await expect(dialog).toHaveCount(0);
@@ -301,7 +302,7 @@ for (const width of [1440, 390]) {
     await dialog.getByRole("button", { name: "건너뛰기" }).click();
     expect(await background.boundingBox()).toEqual(before);
     await page.locator(".review-chat-card").click();
-    await expect(page.locator(".decision-footer")).toBeVisible();
+    await expect(page.locator(".draft-checklist")).toBeVisible();
   });
 }
 
@@ -338,7 +339,7 @@ test("모바일에서 초안 검토와 확인본 재열기가 올바른 화면�
   await draft(page);
   await expect(page.locator(".message.user").filter({ hasText: "답변: 입력하는 업무" })).toHaveCount(1);
   await page.locator(".review-chat-card").click();
-  await expect(page.locator(".decision-footer")).toContainText(/확인 사항 [1-9]\d*개/);
+  await expect(page.locator(".draft-checklist")).toContainText(/검토할 항목 · \d+\/[1-9]\d* 완료/);
   await page.getByRole("button", { name: "내용 보기" }).nth(2).click();
   await page.getByRole("tab", { name: "화면 시안" }).click();
   await expect(page.getByRole("button", { name: "검토로 돌아가기" })).toBeVisible();
@@ -352,8 +353,8 @@ test("모바일에서 초안 검토와 확인본 재열기가 올바른 화면�
     return bounds.right <= canvas.right && bounds.top < 400;
   })).toBe(true);
   await page.getByRole("button", { name: "검토로 돌아가기" }).click();
-  await page.getByRole("checkbox", { name: "위 확인 사항과 가정을 살펴봤어요" }).check();
-  await page.getByRole("button", { name: "현업 확인본 저장", exact: true }).click();
+  await confirmItems(page);
+  await page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }).click();
   await expect(page.getByRole("complementary").getByText("현업 확인본 v1 · 읽기 전용")).toBeVisible();
   await page.getByRole("button", { name: "업무 선택", exact: true }).click();
   await page.getByRole("button", { name: /확인본 보기/ }).click();

@@ -42,10 +42,27 @@ def generated(client):
     return pid, result
 
 
+def confirm_items(client, pid, proposal, version=0):
+    pending = bundle(client, pid)["proposal"]
+    if pending and pending["id"] == proposal["id"] and pending["base_version"] == version:
+        if pending.get("review_needs_preparation"):
+            client.post(f"/api/projects/{pid}/proposals/{pending['id']}/review/prepare", json={}).raise_for_status()
+            pending = bundle(client, pid)["proposal"]
+        token = pending["review_token"]
+        for item in pending["review_items"]:
+            if not item["blocking"] and item["status"] != "confirmed":
+                saved = client.put(f"/api/projects/{pid}/proposals/{proposal['id']}/review/items/{item['id']}",
+                                   json={"action": "confirm", "token": token})
+                assert saved.status_code == 200, saved.text
+                token = saved.json()["token"]
+
+
 def approve(client, pid, proposal, version=0):
+    confirm_items(client, pid, proposal, version)
     return client.post(
         f"/api/projects/{pid}/proposals/{proposal['id']}/approve",
-        json={"expected_version": version, "acknowledge_warnings": True},
+        json={"expected_version": version, "acknowledge_warnings": True,
+              "review_token": (bundle(client, pid)["proposal"] or {}).get("review_token")},
     )
 
 
@@ -126,8 +143,9 @@ def test_warning_requires_ack_and_double_approval_is_idempotent(client):
     assert (
         client.post(url + "/approve", json={"expected_version": 0}).status_code == 409
     )
+    confirm_items(client, pid, prop)
     with ThreadPoolExecutor(2) as pool:
-        responses = list(pool.map(lambda _: approve(client, pid, prop), range(2)))
+        responses = list(pool.map(lambda _: client.post(url + "/approve", json={"expected_version": 0, "acknowledge_warnings": True}), range(2)))
     assert all(r.status_code == 200 for r in responses)
     assert [r.json()["version"] for r in responses] == [1, 1]
     assert len(bundle(client, pid)["revisions"]) == 2
@@ -342,7 +360,7 @@ def test_strict_output_schema_requires_all_properties():
 
 
 def test_revise_output_without_unchanged_artifacts_stays_blocked(client, monkeypatch):
-    """An incomplete explicit revision stays blocked without a second model call."""
+    """A repeatedly incomplete revision cannot replace the confirmed planning."""
     from app import worker
 
     pid, result = generated(client)
@@ -363,11 +381,9 @@ def test_revise_output_without_unchanged_artifacts_stays_blocked(client, monkeyp
     assert r.status_code == 201, r.text
     process(r.json()["id"])
     result = bundle(client, pid)
-    proposal = result["proposal"]
-    assert stages == ["revise"]
-    assert proposal["candidate"]["flow"] == {"nodes": [], "edges": []}
-    assert {"severity": "blocking", "target": "snapshot", "message": "PRD·요구사항·기능·흐름·와이어프레임을 모두 작성해 주세요."} in proposal["issues"]
-    assert approve(client, pid, proposal, 1).status_code == 409
+    assert stages == ["revise", "revise"]
+    assert result["job"]["status"] == "failed"
+    assert result["proposal"] is None
     after = bundle(client, pid)
     assert after["project"]["current_version"] == 1
     assert after["revision"]["snapshot"] == confirmed and confirmed["flow"]["nodes"]

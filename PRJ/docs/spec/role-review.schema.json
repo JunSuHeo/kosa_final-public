@@ -26,6 +26,17 @@
     "Finding": {
       "additionalProperties": false,
       "properties": {
+        "verification_target": {
+          "default": "judgment",
+          "description": "문서 누락, 실제 화면 재시험, 판단 필요 중 하나. 특정 문구 자체가 검증 대상이면 acceptance에 명세서에 “필수 문장” 문장이 있다 형식을 사용한다.",
+          "enum": [
+            "specification",
+            "runtime",
+            "judgment"
+          ],
+          "title": "Verification Target",
+          "type": "string"
+        },
         "severity": {
           "enum": [
             "critical",

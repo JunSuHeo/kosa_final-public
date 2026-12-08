@@ -84,7 +84,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - 와이어프레임은 제한된 JSON block 타입을 React 컴포넌트로 표시한다. 기획 산출물의 AI HTML/JS/CSS를 실행하지 않는다.
   사용자가 승인한 원본 UI 어댑터 작성은 별도 경로다. 모델이 만든 어댑터는 키·DB·네트워크 없는 작업별 격리 실행기로 검증하고, admin(IT) 소유자의 코드·원본 비교 검토/승인 뒤 별도 origin에서만 사용한다(docs/spec/repository-native-ui.md). Studio 앱에서 어댑터 코드를 실행하지 않는다.
   흐름도 역시 검증된 JSON 노드/간선만 React Flow로 렌더한다. 연결 ID와 시작/종료/도달성을 검증한다.
-- export는 지정된 불변 revision의 Markdown/JSON만 즉시 생성한다. pending proposal과 LLM을 읽지 않는다.
+- export는 지정된 불변 revision의 Markdown/JSON/기획서 PDF를 즉시 생성한다. 개발 인계 Markdown은 해당 revision의 IT상세검토가 완료되어야 제공한다. pending proposal과 LLM을 읽지 않는다.
   새 export는 DB 큐/저장 파일 없이 즉시 다운로드 응답하므로 과거 파일 만료/공유 볼륨 계약을 적용하지 않는다.
 - 실제 관찰·REA 정적 분석·추론을 docs/reverse-engineering.md에서 구분한다. 원본 대상 코드를 Studio 앱 번들에 넣지 않는다.
   대상 코드는 별도로 빌드한 번들로만, 다른 origin의 sandbox iframe(allow-scripts만)에서 네트워크를 막고 실행한다(docs/source-ui-runtime.md).

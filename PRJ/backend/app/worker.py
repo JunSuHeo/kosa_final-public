@@ -1,4 +1,4 @@
-from . import native_ui
+from . import native_ui, simulation_recovery, draft_structure, checklist_evidence
 import copy
 import json
 import logging
@@ -10,7 +10,7 @@ from .generation import structured_completion
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
-from . import draft_revision, job_queue, stage_evidence
+from . import business_review, draft_checklist, draft_revision, job_queue, stage_evidence
 from .generation import BUSINESS_DRAFT_VERSION, QUESTION_DISCUSSION_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
@@ -33,6 +33,30 @@ def dropped_ids(original, candidate):
             ("task", plan.get("tasks", [])), ("acceptance", plan.get("acceptance", [])),
         ) for item in items}
     return sorted(ids(original) - ids(candidate))
+
+
+def missing_draft_parts(before, after):
+    parts = [("prd", lambda x: x["prd"]["sections"]), ("requirements", lambda x: x["requirements"]),
+             ("features", lambda x: x["features"]), ("flow", lambda x: x["flow"]["nodes"]),
+             ("screens", lambda x: x["screens"])]
+    missing = [key for key, contents in parts if contents(before) and not contents(after)]
+    if missing:
+        return missing
+    references = set()
+
+    def collect(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key in {"source", "target"} or key.endswith(("_id", "_ids")):
+                    references.update(x for x in (item if isinstance(item, list) else [item]) if isinstance(x, str))
+                collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+
+    collect({**after, "planning": after.get("planning") or before.get("planning")})
+    missing.extend(key for key in dropped_ids(before, after) if key.split(":", 1)[1] in references)
+    return missing
 
 
 def restore_dropped(original, candidate, job_id):
@@ -102,7 +126,7 @@ def _process(job_id):
         project = c.execute(
             "SELECT * FROM studio_projects WHERE id=%s", (job["project_id"],)
         ).fetchone()
-        explicit_revision = job["prompt_version"] in {draft_revision.PROMPT_VERSION, "revision.v2"}
+        explicit_revision = job["prompt_version"] in {draft_revision.PROMPT_VERSION, "revision.v2", *draft_revision.CHECKLIST_VERSIONS}
         if not explicit_revision and draft_revision.state(c, project)["has_draft"]:
             raise RuntimeError("초안이 이미 생성됐습니다. 바꿀 내용을 직접 적어 AI에 수정을 요청해 주세요.")
         revision = c.execute(
@@ -115,6 +139,7 @@ def _process(job_id):
                                  (job["base_proposal_id"], job["project_id"])).fetchone()
             if not proposal or proposal["base_version"] != job["base_version"]:
                 raise RuntimeError("초안 기준이 변경되었습니다. 현재 초안에서 다시 시작해 주세요.")
+            pipeline.refresh_proposal_issues(c, proposal)
             revision = proposal["candidate"]
     s = settings()
     if (job["provider"], job["model"], job["ai_mode"]) != (
@@ -131,7 +156,7 @@ def _process(job_id):
         raise RuntimeError(
             "기준 버전이 변경되었습니다. 현재 확정본에서 다시 시작해 주세요."
         )
-    running = "running_v2" if job["status"].endswith("_v2") else "running"
+    running = "running_v3" if job["status"].endswith("_v3") else "running_v2" if job["status"].endswith("_v2") else "running"
     if not persist(job_id, status=running):
         return
     log.info("planning_job_claimed job=%s prompt_version=%s", job_id, job["prompt_version"])
@@ -168,6 +193,9 @@ def _process(job_id):
             target = next((screen for screen in revision.get("screens", []) if screen["id"] == context["target_id"]
                            or any(block["id"] == context["target_id"] for block in screen["blocks"])), None)
             preferred = ([target.get("source_screen_id")] if target else []) + [screen.get("source_screen_id") for screen in revision.get("screens", [])]
+            if target and target.get("reference_screen_ids"):
+                preferred = target["reference_screen_ids"] + preferred
+            preferred.extend(ref for s in revision.get("screens", []) for ref in s.get("reference_screen_ids", []))
             query = project["idea"] + " " + job["request"] + " " + json.dumps(context.get("conversation_brief"), ensure_ascii=False) + " " + json.dumps(context.get("documents", []), ensure_ascii=False)[:12000]
             with connect() as c:
                 partial["native_ui_context"] = native_ui.model_context(c, revision["native_ui"], query, preferred)
@@ -244,25 +272,83 @@ def _process(job_id):
                     ),
                 )
         return
+    def structural_repair(value):
+        catalog = None
+        if value.get("native_ui"):
+            with connect() as c:
+                catalog = native_ui.catalog_for(c, value["native_ui"])
+        return draft_structure.repair_structure(value,catalog)
+
+    structural_notes = []
     if job["kind"] in {"revise", "repair"}:
         if explicit_revision:
             revision_context = {key: context[key] for key in (
                 "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents", "native_ui"
             ) if key in context}
             revision_context["request_message_id"] = str(partial["history_cutoff"])
+            if partial.get("checklist_token"):
+                plan = proposal["review_answers"].get(draft_checklist.PLAN_KEY, {})
+                revision_context["review_answers"] = (draft_checklist.current_fixes(proposal) + plan.get("legacy_answers", [])
+                    if partial.get("business_correction") else draft_checklist.revision_answers(proposal))
+                has_saved_answers = any(a["answer"] != draft_checklist.VALIDATE_RULE for a in revision_context["review_answers"])
+                if partial.get("revalidate"):
+                    answers = list(revision_context["review_answers"])
+                    seen = {(a["target"], a["question"]) for a in answers}
+                    for issue in proposal["issues"]:
+                        if issue["severity"] == "blocking" and (issue["target"], issue["message"]) not in seen:
+                            answers.append({"target": issue["target"], "question": issue["message"],
+                                "answer": "기존에 정한 업무 기준에 맞춰 검증한다. 결정이 필요한 사항은 질문으로 남긴다."})
+                    revision_context["review_answers"] = answers
             original_planning = revision.get("planning")
+            repaired_policy_evidence = set()
+            recovered_evidence = {}
+            if original_planning and partial.get("checklist_token"):
+                policy_messages = pipeline.messages_for(job)
+                with connect() as c:
+                    recovered_evidence = checklist_evidence.saved_answers(c, job, proposal, policy_messages)
+                    revision_context["saved_review_answers"] = checklist_evidence.saved_decisions(c, job, proposal, policy_messages)
+                if recovered_evidence and partial.get("revalidate") and not has_saved_answers:
+                    fixed, structural_notes = structural_repair(revision)
+                    fixed = copy.deepcopy(fixed)
+                    repaired_policy_evidence = checklist_evidence.restore(fixed["planning"]["policies"],
+                                                                         recovered_evidence,policy_messages)
+                    if repaired_policy_evidence:
+                        structural_notes.append("저장한 답변을 확정 업무 기준에 다시 연결")
+
+
 
             def check_revision(result):
+                missing = missing_draft_parts(revision, result)
+                if missing:
+                    raise pipeline.MissingDraftPartsError(missing)
                 if not original_planning or result.get("planning") in (None, original_planning):
                     return
                 policies = result["planning"]["policies"]
-                if not {p["id"] for p in original_planning["policies"]} <= {p["id"] for p in policies}:
-                    raise RuntimeError("이전 업무 정책이 누락되었습니다.")
+                missing = {p["id"] for p in original_planning["policies"]} - {p["id"] for p in policies}
+                if missing:
+                    raise pipeline.MissingPoliciesError(sorted(missing))
+                if recovered_evidence:
+                    repaired_policy_evidence.update(checklist_evidence.restore(policies, recovered_evidence, policy_messages,
+                                                                               current_message=revision_context["request_message_id"]))
                 removed = validate_evidence(policies, pipeline.messages_for(job), basis, original_planning["policies"], context.get("documents"))
                 if removed:
                     partial.setdefault("policy_evidence_removed", {})["revise"] = removed
 
-            candidate = copy.deepcopy(pipeline.call("revise", revision_context, job, partial, usage, persist, generate, check=check_revision))
+            if partial.get("revalidate") and not has_saved_answers and not structural_notes:
+                fixed, structural_notes = structural_repair(revision)
+            if structural_notes:
+                candidate = fixed
+            elif (partial.get("business_correction") and plan.get("repair_simulation")
+                    and not revision_context["review_answers"]):
+                candidate = copy.deepcopy(revision)
+            elif partial.get("revalidate") and not revision_context["review_answers"]:
+                candidate = copy.deepcopy(revision)
+            elif (partial.get("business_correction") and plan.get("text_edits")
+                    and len(plan["text_edits"]) == len(revision_context["review_answers"])):
+                from .business_review import apply_text_edits
+                candidate = apply_text_edits(revision, plan["text_edits"])
+            else:
+                candidate = copy.deepcopy(pipeline.call_revision(revision_context, job, partial, usage, persist, generate, check_revision))
             if pack and candidate.get("implementation") == revision_context["snapshot"].get("implementation"):
                 candidate["implementation"] = revision["implementation"]
             if not original_planning:
@@ -341,10 +427,22 @@ def _process(job_id):
         candidate = pipeline.enrich(candidate, context, job, persist, generate)
     if context.get("documents"):
         candidate["document_sources"] = copy.deepcopy(context["documents"])
+    def align_native_inputs(value):
+        if not value.get("native_ui"):
+            return value
+        from . import screen_review
+        with connect() as c:
+            catalog = native_ui.catalog_for(c, value["native_ui"])
+        edits = screen_review.optional_field_edits(value, catalog)
+        return business_review.apply_text_edits(value, edits) if edits else value
+
+    candidate, notes = structural_repair(candidate)
+    candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
+    simulation_notes = structural_notes + notes + simulation_notes
     issues, diff = review(revision, candidate)
     semantic = {"issues": [], "conflicts": []}
     answers_allowed = job["prompt_version"] != BUSINESS_DRAFT_VERSION
-    if explicit_revision and not diff:
+    if explicit_revision and not diff and not partial.get("revalidate"):
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
     if enhanced:
         semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_initial")
@@ -369,6 +467,7 @@ def _process(job_id):
     if dropped:  # an automatic repair fixes links; it may not delete planning items
         log.info("repair_discarded job=%s dropped=%s", job_id, ",".join(dropped[:20]))
     elif needs_repair:
+        previous_experience = {key: copy.deepcopy(candidate["planning"][key]) for key in ("traces", "scenarios", "simulation") if key in candidate.get("planning", {})}
         if basis:
             repaired["source_context"] = basis
             if pack:
@@ -381,7 +480,10 @@ def _process(job_id):
             repaired["design_profile"] = revision["design_profile"]
         candidate = repaired
         if enhanced:
-            candidate = pipeline.enrich(candidate, {**context, "issues": issues}, job, persist, generate, "experience_repaired")
+            candidate = pipeline.enrich(candidate, {**context, "issues": issues, "previous_experience": previous_experience}, job, persist, generate, "experience_repaired")
+        candidate, notes = structural_repair(candidate)
+        candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
+        simulation_notes = notes + simulation_notes
         issues, diff = review(revision, candidate)
         if enhanced:
             semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
@@ -393,14 +495,39 @@ def _process(job_id):
         with connect() as c:
             previous = (pipeline.saved_semantic_issues(c, proposal) if proposal["job_id"] else
                         [i for i in proposal["issues"] if i["target"] == "planning-semantic"])
-        semantic["issues"] = draft_revision.unchanged_issues(previous, revision, candidate, diff)
+        if partial.get("checklist_token"):
+            answers = revision_context["review_answers"]
+            context_for_review = {**context, "planning_policies": candidate["planning"]["policies"],
+                                  "previous_findings": previous, "review_answers": answers,
+                                  "saved_review_answers": revision_context.get("saved_review_answers", [])}
+            remaining = [i for i in previous if not checklist_evidence.provenance_issue(i, repaired_policy_evidence)]
+            if partial.get("revalidate") and repaired_policy_evidence and not has_saved_answers and not any(
+                    i["severity"] == "blocking" for i in remaining):
+                semantic["issues"] = remaining
+            else:
+                if recovered_evidence:
+                    context_for_review["saved_policy_answers"] = recovered_evidence
+                result = pipeline.evaluate(candidate, context_for_review, job, persist, generate, "checklist_semantic")
+                semantic["issues"] = [i for i in pipeline.checklist_findings(result)
+                                      if not checklist_evidence.provenance_issue(i, repaired_policy_evidence)]
+        else:
+            semantic["issues"] = draft_revision.unchanged_issues(previous, revision, candidate, diff)
         issues += semantic["issues"]
+    if enhanced and not answers_allowed:
+        for conflict in semantic["conflicts"]:
+            finding = {"severity": "blocking", "target": "planning-semantic",
+                       "message": conflict["title"] + " · " + conflict["reason"]}
+            if finding not in semantic["issues"]:
+                semantic["issues"].append(finding)
+                issues.append(finding)
     if enhanced or (explicit_revision and candidate.get("planning")):
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
         if not persist(job_id, partial=partial, usage=usage):
             return
     blocked = any(issue["severity"] == "blocking" for issue in issues)
     summary = "기획 초안 작성" if job["kind"] == "generate" else "기획 연결 오류 정리" if job["kind"] == "repair" else job["request"][:160]
+    if partial.get("checklist_token"):
+        summary = "검토 답변 일괄 반영"
     with connect() as c:
         p = c.execute(
             "SELECT * FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],)
@@ -424,9 +551,16 @@ def _process(job_id):
         if enhanced or explicit_revision:
             issues += semantic["issues"]
         c.execute("UPDATE studio_proposals SET status='superseded' WHERE project_id=%s AND status='pending'", (p["id"],))
+        answers, review_changes = {}, []
+        if partial.get("checklist_token"):
+            answers = draft_checklist.carry_answers(proposal, candidate, issues, diff,
+                                                 preserve_queued=bool(partial.get("business_correction")))
+            _, review_changes = review(revision, candidate)
+        if simulation_notes:
+            answers["_simulation_repairs"] = {"notes": simulation_notes}
         c.execute(
-            "INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(job_id) DO NOTHING",
+            "INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff,review_answers,review_changes) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(job_id) DO NOTHING",
             (
                 uuid.uuid4(),
                 p["id"],
@@ -435,7 +569,7 @@ def _process(job_id):
                 Jsonb(candidate),
                 summary,
                 Jsonb(issues),
-                Jsonb(diff),
+                Jsonb(diff), Jsonb(answers), Jsonb(review_changes),
             ),
         )
         c.execute(

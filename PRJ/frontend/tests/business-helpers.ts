@@ -123,17 +123,23 @@ export async function draft(page: Page, { keepFeedbackOpen = false } = {}) {
       .getByRole("button", { name: "건너뛰기", exact: true }).click();
   }
 }
+export async function confirmItems(page: Page) {
+  await expect(page.getByRole("region", {name: "초안 검토 목록"})).toBeVisible();
+  const buttons = page.getByRole("button", { name: "네, 맞아요", exact: true });
+  while (await buttons.count()) {
+    const count = await buttons.count();
+    await buttons.first().click();
+    await expect(buttons).toHaveCount(count - 1);
+  }
+}
 export async function confirm(page: Page) {
   await page.locator(".review-chat-card").click();
-  const ack = page.getByRole("checkbox", {
-    name: "위 확인 사항과 가정을 살펴봤어요",
-  });
-  if (await ack.count()) await ack.check();
+  await confirmItems(page);
   await page
-    .getByRole("button", { name: "현업 확인본 저장", exact: true })
+    .getByRole("button", { name: "현업 확인본으로 확정", exact: true })
     .click();
   await expect(
-    page.getByRole("button", { name: "현업 확인본 저장", exact: true }),
+    page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }),
   ).toHaveCount(0);
 }
 export async function readBundle(page: Page, id: string) {

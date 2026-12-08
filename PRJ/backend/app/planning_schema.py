@@ -116,7 +116,16 @@ class Assignment(Model):
     value: Scalar
 
 
+class FixtureControl(Model):
+    screen_id: str
+    id: str = Field(min_length=1, max_length=80)
+    type: Literal["table", "button"]
+    label: str = Field(min_length=1, max_length=120)
+    columns: list[str] = Field(max_length=12)
+
+
 class Simulation(Model):
+    fixture_controls: list[FixtureControl] = Field(default_factory=list, max_length=80)
     fields: list[SimField] = Field(max_length=80)
     inputs: list[InputBinding] = Field(max_length=80)
     tables: list[SimTable] = Field(max_length=20)

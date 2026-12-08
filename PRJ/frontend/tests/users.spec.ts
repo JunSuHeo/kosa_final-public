@@ -1,3 +1,4 @@
+import { confirmItems } from "./business-helpers";
 import { expect, test, headers, loginHeaders } from "./server-fixture";
 import type { Page } from "@playwright/test";
 import { businessSource, login } from "./business-helpers";
@@ -266,15 +267,12 @@ test("업무 배정으로 같은 업무의 기획을 분리하고 배정 해제 
       await user.getByRole("dialog", { name: "기획 질문 평가" })
         .getByRole("button", { name: "건너뛰기", exact: true }).click();
       await user.locator(".review-chat-card").click();
-      const ack = user.getByRole("checkbox", {
-        name: "위 확인 사항과 가정을 살펴봤어요",
-      });
-      if (await ack.count()) await ack.check();
+      await confirmItems(user);
       await user
-        .getByRole("button", { name: "현업 확인본 저장", exact: true })
+        .getByRole("button", { name: "현업 확인본으로 확정", exact: true })
         .click();
       await expect(
-        user.getByRole("button", { name: "현업 확인본 저장", exact: true }),
+        user.getByRole("button", { name: "현업 확인본으로 확정", exact: true }),
       ).toHaveCount(0);
     }
     const own = await (

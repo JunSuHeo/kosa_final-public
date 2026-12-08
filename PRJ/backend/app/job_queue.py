@@ -1,23 +1,27 @@
 """Internal dispatch states are independent of the job status shown to users."""
 from .db import connect
+from .draft_revision import CHECKLIST_VERSIONS
 from .generation import BUSINESS_DRAFT_VERSION, DISCUSSION_VERSION
 
-POLLABLE = ["queued", "running", "queued_v2", "running_v2"]
+POLLABLE = ["queued", "running", "queued_v2", "running_v2", "queued_v3", "running_v3"]
 IN_PROGRESS = [*POLLABLE, "awaiting_answers"]
-VERSIONED_PROMPTS = {DISCUSSION_VERSION, BUSINESS_DRAFT_VERSION}
+VERSIONED_PROMPTS = {DISCUSSION_VERSION, BUSINESS_DRAFT_VERSION, *CHECKLIST_VERSIONS}
 
 
 def require_schema():
     with connect() as c:
-        if not c.execute("SELECT 1 FROM studio_schema_migrations WHERE name='016_planning_queue.sql'").fetchone():
-            raise RuntimeError("Apply migration 016_planning_queue.sql before starting the API and worker.")
+        for name in ("021_developer_draft.sql", "022_native_ui_queue.sql"):
+            if not c.execute("SELECT 1 FROM studio_schema_migrations WHERE name=%s", (name,)).fetchone():
+                raise RuntimeError(f"Apply migration {name} before starting the API and worker.")
 
 
-def queued(prompt_version):
+def queued(prompt_version, partial=None):
+    if (partial or {}).get("native_ui_protocol") == "native.source.v2":
+        return "queued_v3"
     return "queued_v2" if prompt_version in VERSIONED_PROMPTS else "queued"
 
 
 def public_job(job):
-    if job and job["status"] in {"queued_v2", "running_v2"}:
-        return {**job, "status": job["status"].removesuffix("_v2")}
+    if job and job["status"] in {"queued_v2", "running_v2", "queued_v3", "running_v3"}:
+        return {**job, "status": job["status"].rsplit("_", 1)[0]}
     return job

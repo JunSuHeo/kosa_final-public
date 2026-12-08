@@ -60,7 +60,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 개발자(developer)·기획자(planner)·보안(security)·UI/UX(ux)·QA(qa)가 같은 저장된 snapshot을 독립적으로 검토한다. 생성 job과 별도 큐이며 `queued → running → completed | partial | failed`다. 각 역할은 `queued → running → completed | failed`다. 최대 세 역할을 동시에 호출한다. 일부 실패 시 완료 결과를 보존하고 실패 역할만 재시도한다. worker 재시작은 미완료 역할부터 재개한다.
 
-- `POST /api/projects/{id}/reviews`: `proposal_id` 또는 `version>=1` 중 하나와 선택적 `role`(`developer|planner|security|ux|qa`). role 생략 또는 null은 전체 역할, 지정하면 해당 역할만 실행한다. 새 실행은 pending proposal 또는 확정 revision만 허용한다. 같은 대상의 같은 역할 요청은 동일 보고서를 반환하고 다시 실행하지 않는다. 실행이 끝난 보고서에는 아직 요청하지 않은 역할만 추가할 수 있다. 전체 요청도 미분석 역할만 추가하며 완료·실패 결과는 보존한다. 진행 중 새 역할 추가는 409다.
+- `POST /api/projects/{id}/reviews`: `version>=1`과 선택적 `role`(`developer|planner|security|ux|qa`). role 생략 또는 null은 전체 역할, 지정하면 해당 역할만 실행한다. 새 실행과 재시도는 확정 revision만 허용한다. 기존 proposal 보고서는 조회할 수 있다. 같은 대상의 같은 역할 요청은 동일 보고서를 반환하고 다시 실행하지 않는다. 실행이 끝난 보고서에는 아직 요청하지 않은 역할만 추가할 수 있다. 전체 요청도 미분석 역할만 추가하며 완료·실패 결과는 보존한다. 진행 중 새 역할 추가는 409다.
 - `GET /api/projects/{id}/reviews?proposal_id=...` 또는 `?version=...`: 해당 대상의 검토 또는 null. 소유권 확인 후 조회한다.
 - `POST /api/projects/{id}/reviews/{review_id}/retry`: `{role}`. 진행 중 재시도와 완료 역할의 재시도는 409다.
 
@@ -223,3 +223,33 @@ Screen의 source_screen_id/presentation, Block의 source_element_id/presentation
 - [MES 원본 UI 준비·시안 계약 v1](native-ui.md): 고정 번들, 준비 gate, 선언된 변경과 실패 처리.
 
 - [저장소 공통 원본 UI 활성화 v1](repository-native-ui.md): admin(IT)의 앱 선택·AI 어댑터·격리 검증·코드/원본 비교 승인과 기존 MES 보존.
+
+## 확정본 IT상세검토와 파일 제공
+
+현업 확정 후 기획서는 PDF로 제공한다. 개발 인계는 같은 버전의 개발·기획·보안·UX·QA 분석이 모두 성공하면 시작한다. GET handoff는 분석 상태와 조치 목록을 반환한다. POST handoff는 기존 분석에서 초안을 복원한다. 배정 개발자의 공유 경로에서는 전체 분석과 실패 역할 재시도도 시작한다.
+
+초안 상태는 not_started, draft, blocked, completed이다. POST handoff/decision은 generation을 검사하고 명세 반영·설계 검토·업무 변경 요청·IT 최종 확정을 기록한다. POST handoff/answers로 현업이 보완한 업무 기준은 수정안이 되고 현업이 확정하면 새 버전에서 다시 분석한다. 최종 발행은 현재 버전의 미해결 질문·변경 요청이 없고 모든 조치가 명세에 반영됐으며 실행 검수 외 설계 검토가 완료돼야 한다. 개발 후 실행 검수의 대기는 명세 발행을 막지 않는다.
+
+상태 응답의 `runtime_checks`는 실행 검수의 index·제목·검수 기준과 pending/passed/failed 상태·근거·기록 시각을 제공한다. 명세 발행 후 같은 decision 경로에 verify/fail, generation, execution_generation, index, evidence를 보내 실행 결과를 별도로 기록한다. 누락·오래된 실행 generation은 409이며 빈 근거는 422다. 발행한 명세 문장·최종 문서는 변경할 수 없다. 새 확인본이 생기면 이전 버전의 결과 기록도 409다. 발행 전 실제로 확인한 실행 결과는 보존한다. 명세 발행은 실제 실행 검수의 통과를 뜻하지 않는다는 안내를 다운로드 문서에도 포함한다.
+
+`format=pdf`는 `기획서.pdf`를 반환한다. PDF는 기획내용(요구사항 표 포함), 업무흐름, 화면시안 순서로 구성한다. 업무흐름도와 화면시안은 서비스와 같은 렌더러를 사용한다. 시안은 확정본과 직전 버전의 화면을 짝지으며, 이전 시안이 없는 원본 화면은 같은 원본 번들의 변경 전 화면과 비교한다. 비교 대상이 없는 신규 화면에는 이전 화면이 없음을 표시한다. 캡처 실패 시 재시도할 수 있도록 503을 반환한다. IT 최종 확정이 끝난 버전의 `format=spec`은 개발명세만 담은 `개발명세.md`를 반환한다. 완료 버전의 `format=handoff`는 같은 기획서와 개발명세서를 합친 Markdown을 반환한다. 소유자 다운로드는 plans.export, 배정 개발자 다운로드는 공유 API `GET /api/shared/projects/{id}/revisions/{version}/handoff/export`와 specs.read·plans.read를 사용한다. 공유 상태 조회는 같은 경로에서 /export를 뺀 주소로 준비 여부만 반환한다. 인계 문서는 업무 필드로 구성하며 저장소 경로·코드 근거·구현 메타데이터·원본 문서 인용은 가져오지 않는다.
+
+## 초안 검토 목록
+
+프로젝트 상세의 proposal.review_items는 항목 ID, 질문, 표시 상태와 허용 선택지를 제공한다. 작성자는 PUT /api/projects/{project_id}/proposals/{proposal_id}/review/items/{item_id}에 현재 review_token, action(confirm/change), answer를 보낸다. 응답 token은 다음 쓰기의 기준이다. POST .../review/apply에 실행 UUID id와 token을 보내면 서버가 저장된 답을 한 작업으로 반영한다. 같은 ID·기준 요청 재전송은 같은 작업을 반환한다. 최신 초안이나 답이 달라지면 409다. review_changes는 바로 전 초안과의 차이다. 미확인·미반영·차단 항목이 남으면 acknowledge_warnings만으로 승인할 수 없다.
+
+화면 확인 결과는 review/screens/{check_id}에서 해당 초안 검토 토큰으로 기록한다. 화면 확인 항목이 있는 승인 요청은 review_token을 전달해야 한다. 확정본의 screen_actions에는 해당 버전에 인계된 화면별 IT 조치가 보관된다.
+
+모의 검수 전용 표와 저장 버튼은 planning.simulation.fixture_controls에 보관하며 원본 화면과 분리한다. [모의 실행과 저장·재조회 검증](../planning-simulation.md)을 참조한다.
+
+### 신규 IT 검토의 개발명세 자동 보완
+
+최초 검토 시작 시 버전별 절차를 고정한다. 이전에 분석 또는 인계 검사를 시작한 버전은 기존 절차를 사용한다. 신규 버전은 개발자 초안 생성, 같은 초안에 대한 다섯 역할 분석, 근거 기반 자동 보완을 순서대로 진행한다. 실패 후 재시도하면 이미 확보한 초안과 완료된 역할 결과를 재사용한다.
+
+handoff 상태의 `auto_spec`으로 화면을 선택한다. 신규 흐름에서 `draft_changes`는 처음 반영한 문장과 근거, `items`는 역할별 후속 조치와 검증 상태를 제공한다. decision의 `answer`는 개발자의 답으로 명세와 검수 절차를 함께 수정한다. 화면 동작 재시험은 별도 검증 결과를 입력해야 완료된다. 명세를 최종 확정해야 같은 버전의 기획서와 함께 다운로드할 수 있다.
+
+개발 인계 화면의 상태 응답에는 항목 ID를 표시 이름에 연결하는 `item_names`가 포함된다. 확정 기획서 미리보기는 항목 제목의 ID 접두어를 생략하고, 다운로드는 문서 버전과 참조 식별자를 사용한다.
+
+### 원본 UI v2 작업 대기열
+
+`native.source.v2` 기획 작업은 DB에서 `queued_v3`/`running_v3`로 격리하며 공개 API는 `queued`/`running`을 반환한다. `022_native_ui_queue.sql`의 잠금 검사와 배포 순서는 [인프라 안내](../../rules/infra.md#원본-ui-지침-v2-대기열)를 따른다. 확정본·작업별 지침 버전은 바꾸지 않는다.

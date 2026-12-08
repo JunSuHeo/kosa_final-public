@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb, set_json_loads
 from .job_queue import POLLABLE
 
 TABLES = ('studio_sources', 'studio_code_snapshots', 'studio_ui_preparations', 'studio_ui_setups', 'studio_source_publications',
-          'studio_projects', 'studio_revisions', 'studio_api_specs', 'studio_jobs', 'studio_proposals',
+          'studio_projects', 'studio_revisions', 'studio_handoff_reviews', 'studio_spec_workflows', 'studio_spec_executions', 'studio_api_specs', 'studio_jobs', 'studio_proposals',
           'studio_messages', 'studio_attachments', 'studio_reviews', 'studio_review_agents', 'studio_source_assignments')
 OWNED = ('studio_sources', 'studio_projects', 'studio_attachments', 'studio_ui_preparations', 'studio_ui_setups')
 
