@@ -6,7 +6,7 @@
   uv run --frozen python ../scripts/knowledge_retrieval/content_rerank.py ceiling --result BASE.json --manifest MANIFEST.json
   ... rerank --result BASE.json --manifest MANIFEST.json --golden GOLDEN --repos-root ROOT --out DIR [--mode path] [--split check] --dry-run
   ... rerank ... --confirm-live   # 케이스마다 1회. 기록 파일이 이미 있으면 다시 부르지 않는다
-  ... export --content DIR [--path DIR] [--repeat DIR] --out RERANKS.json   # evaluate.py rerank_* 의 KNOWLEDGE_EVAL_RERANKS
+  ... export --content DIR [--path DIR] [--repeat DIR] [--content40 DIR] --out RERANKS.json   # evaluate.py rerank_* 의 KNOWLEDGE_EVAL_RERANKS
   ... usage DIR [DIR...]
   ... compare RESULT.json --left rerank_fill --right rerank_fill_repeat   # 확인용 짝 비교와 묶음 Jaccard
 
@@ -268,6 +268,7 @@ def main(argv=None):
     e.add_argument("--content", required=True)
     e.add_argument("--path")
     e.add_argument("--repeat")
+    e.add_argument("--content40", help="--n 40 호출 기록(docs/retrieval-rerank-top40-preregistration.md)")
     e.add_argument("--out", required=True)
     u = sub.add_parser("usage")
     u.add_argument("dirs", nargs="+")
@@ -283,7 +284,8 @@ def main(argv=None):
         elif args.command == "rerank":
             return rerank(args)
         elif args.command == "export":
-            dirs = {k: v for k, v in (("content", args.content), ("path", args.path), ("repeat", args.repeat)) if v}
+            dirs = {k: v for k, v in (("content", args.content), ("path", args.path), ("repeat", args.repeat),
+                                                 ("content40", args.content40)) if v}
             data = export(dirs, json.loads(Path(args.golden).read_text(encoding="utf-8")))
             Path(args.out).write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
             data = {k: len(v) for k, v in data.items()}
