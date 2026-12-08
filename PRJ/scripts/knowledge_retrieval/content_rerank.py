@@ -21,51 +21,26 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import statistics
 import subprocess
 import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1] / "backend")]  # app: fuse, RULE_FILES, SECRET only (no settings)
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[1] / "backend")]  # app: fuse, weights and the product rerank helpers (no settings)
 import evaluate  # noqa: E402
 import llm_file_pick  # noqa: E402  (MODEL, REASONING_EFFORT, MAX_TOKENS, default_post, Refused)
+from app import repositories  # noqa: E402  (재정렬 후보·골격·프롬프트·파싱은 제품 코드와 하나다)
 
-N = 30
-SKELETON_CHARS = 1200  # 파일당 골격 글자 수 상한
-LINE_CHARS = 160
-IMPORT_LINES = 6
+N = repositories.RERANK_CANDIDATES
 STRATEGY = "llm_vote_w2"
 SYSTEM = {
-    "content": ("너는 이 저장소를 맡은 개발자다. 기획 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 기존 파일이 앞에 오도록 "
-                "후보 파일의 순위를 다시 매긴다. 각 후보는 경로와 파일 골격(주석 첫 줄, import 일부, 클래스·함수·필드 선언 등 일부 줄)만 보인다."),
+    "content": repositories.RERANK_SYSTEM,
     "path": ("너는 이 저장소를 맡은 개발자다. 기획 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 기존 파일이 앞에 오도록 "
              "후보 파일의 순위를 다시 매긴다. 파일 내용은 볼 수 없으니 경로로 판단한다."),
 }
-USER = """기획 요청:
-{request}
+USER = repositories.RERANK_USER
 
-후보 파일 {count}개(현재 검색 순위 순서):
-
-{candidates}
-
-후보 전체를 이 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 순서로 다시 정렬하라.
-후보 경로를 그대로 한 번씩 모두 쓰고, 다음 JSON 한 개로만 답하라: {{"paths": ["경로", ...]}}"""
-
-IMPORT = re.compile(r"^(import\b|from\s+\S+\s+import\b|package\b|using\b|#include\b|(const|let|var)\s+.*=\s*require\()")
-DECLARATION = re.compile(
-    r"^(export\b|(abstract\s+|final\s+|static\s+)*(public|protected|private)\b|(abstract\s+|final\s+)?(class|interface|enum|record)\s+\w"
-    r"|(async\s+)?(function|def)\s+\w|type\s+\w+\s*=|@(RestController|Controller|Service|Repository|Entity|Component|Mapper|Configuration)\b"
-    r"|@\w+\(|<\w+[^>]*\b(id|namespace)=\")")
-METHOD = re.compile(r"^(async\s+)?(?!(if|for|while|switch|catch|return|else|do|try|new|await)\b)[A-Za-z_$][\w$]*\s*(<[^>]*>)?\([^;]*\)\s*(:\s*[^={;]+)?\{\s*$")
-TOP_BINDING = re.compile(r"^(const|let|var)\s+[A-Za-z_$][\w$]*")
-COMMENT = re.compile(r"^(/\*\*?|\*|//+|#+|<!--|\"\"\"|''')\s*")
-
-
-def is_rule(path):
-    from app.repositories import RULE_FILES
-    return path.rsplit("/", 1)[-1].casefold() in RULE_FILES
 
 
 def final_order(retrievers):
@@ -79,65 +54,34 @@ def final_order(retrievers):
 
 
 def candidates(order, files, n=N):
-    """융합 순위에서 분석 파일이고 규칙 파일이 아닌 경로 앞 n개(근거 묶음에 들어갈 수 있는 후보)."""
-    return [path for path in order if path in files and not is_rule(path)][:n]
+    """융합 순위에서 분석 파일이고 규칙 파일이 아닌 경로 앞 n개(근거 묶음에 들어갈 수 있는 후보). 제품 rerank_candidates."""
+    return repositories.rerank_candidates(order, files, n)
 
 
-def skeleton(text, cap=SKELETON_CHARS):
-    """언어 무관 줄 골라내기: 주석 첫 줄, import 앞 IMPORT_LINES 줄, 선언처럼 보이는 줄(파일 순서). 비밀 패턴 줄은 뺀다."""
-    from app.repositories import SECRET
-    comment, imports, declarations = None, [], []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or SECRET.search(line):
-            continue
-        line = line[:LINE_CHARS]
-        if comment is None and COMMENT.match(line):
-            body = COMMENT.sub("", line).strip(" */-")
-            if len(re.findall(r"\w", body)) >= 3 and not re.search(r"[{};]", body):
-                comment = line
-                continue
-        if IMPORT.match(line):
-            imports.append(line)
-        elif DECLARATION.match(line) or METHOD.match(line) or (raw[:1] not in (" ", "\t") and TOP_BINDING.match(line)):
-            declarations.append(line)
-    lines = ([comment] if comment else []) + imports[:IMPORT_LINES] + declarations
-    if not declarations:  # 설정·스타일 파일 등: 비어 있지 않은 앞줄
-        lines = [l.strip()[:LINE_CHARS] for l in text.splitlines() if l.strip() and not SECRET.search(l)][:20]
-    out, size = [], 0
-    for line in lines:
-        if size + len(line) + 1 > cap:
-            out.append("…")
-            break
-        out.append(line)
-        size += len(line) + 1
-    return "\n".join(out)
+def skeleton(text, cap=repositories.RERANK_SKELETON_CHARS):
+    """제품 골격 규칙: 주석 첫 줄, import 앞 몇 줄, 선언처럼 보이는 줄(파일 순서). 비밀 패턴 줄은 뺀다."""
+    return repositories.skeleton(text, cap)
 
 
 def build_messages(request, items, mode):
     """items: [(path, skeleton)]. mode content 는 골격을, path 는 경로만 보인다."""
     if mode == "content":
-        blocks = "\n\n".join(f"### {i}. {path}\n~~~\n{body}\n~~~" for i, (path, body) in enumerate(items, 1))
+        user = repositories.rerank_prompt(request, items)
     else:
-        blocks = "\n".join(f"{i}. {path}" for i, (path, _) in enumerate(items, 1))
-    user = USER.format(request=request, count=len(items), candidates=blocks)
+        user = USER.format(request=request, count=len(items), candidates="\n".join(f"{i}. {path}" for i, (path, _) in enumerate(items, 1)))
     return [{"role": "system", "content": SYSTEM[mode]}, {"role": "user", "content": user}]
 
 
 def parse_ranking(text, cands):
-    """(후보 안 경로 순서, 후보 밖 경로 수). 깨진 JSON 은 ValueError. 중복은 첫 위치만."""
-    data = json.loads(text)
-    paths = data.get("paths") if isinstance(data, dict) else None
-    if not isinstance(paths, list):
-        raise ValueError("no paths list")
+    """(후보 안 경로 순서, 후보 밖 경로 수). 깨진 JSON 은 ValueError. 중복은 첫 위치만. 순서는 제품 parse_ranking."""
+    kept = repositories.parse_ranking(text, cands)
     allowed = set(cands)
-    kept = [p for p in dict.fromkeys(p for p in paths if isinstance(p, str)) if p in allowed]
-    return kept, sum(1 for p in paths if p not in allowed)
+    return kept, sum(1 for p in json.loads(text)["paths"] if p not in allowed)
 
 
 def full_ranking(ranking, cands):
-    """LLM 순서 뒤에 LLM이 빠뜨린 후보를 원래 순서로 붙인다."""
-    return [*ranking, *(p for p in cands if p not in ranking)]
+    """LLM 순서 뒤에 LLM이 빠뜨린 후보를 원래 순서로 붙인다(제품 full_ranking)."""
+    return repositories.full_ranking(ranking, cands)
 
 
 def rerank_one(case, items, mode, out_dir, api_key, post, model):
@@ -242,7 +186,8 @@ def usage(records):
 
 
 def export(dirs, golden):
-    """{원천: {요청: {"candidates": [...], "ranking": 전체 순서 또는 실패 시 null}}}."""
+    """{원천: {요청: {"candidates": [...], "ranking": 전체 순서 또는 실패 시 null, "text": 응답 원문 또는 null, "prompt_chars"}}}.
+    text·prompt_chars 는 evaluate.py rerank_fill 이 제품 planning_rerank 에 저장 응답을 넣어 재현할 때 쓴다."""
     requests = {c["id"]: c["request"] for c in golden["cases"]}
     out = {}
     for name, directory in dirs.items():
@@ -250,7 +195,8 @@ def export(dirs, golden):
         for path in sorted(Path(directory).glob("*.json")):
             r = json.loads(path.read_text(encoding="utf-8"))
             out[name][requests[r["id"]]] = {"candidates": r["candidates"],
-                                            "ranking": full_ranking(r["paths"], r["candidates"]) if r["status"] == "ok" else None}
+                                            "ranking": full_ranking(r["paths"], r["candidates"]) if r["status"] == "ok" else None,
+                                            "text": r["text"] if r["status"] == "ok" else None, "prompt_chars": r["prompt_chars"]}
     return out
 
 

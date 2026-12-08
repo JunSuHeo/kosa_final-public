@@ -412,8 +412,11 @@ def test_content_rerank_records_each_case_once_and_keeps_failures(tmp_path):
     failed = cr.rerank_one({**case, "id": "k2"}, items, "content", tmp_path, "key", lambda *a: (500, {}), "m")
     assert failed["status"] == "failed" and failed["error"] == "HTTP 500"
     golden = {"cases": [{"id": "k1", "request": "q1"}, {"id": "k2", "request": "q2"}]}
-    assert cr.export({"content": tmp_path}, golden)["content"] == {
-        "q1": {"candidates": ["a.ts", "b.ts"], "ranking": ["b.ts", "a.ts"]}, "q2": {"candidates": ["a.ts", "b.ts"], "ranking": None}}
+    exported = cr.export({"content": tmp_path}, golden)["content"]
+    assert exported == {
+        "q1": {"candidates": ["a.ts", "b.ts"], "ranking": ["b.ts", "a.ts"], "text": '{"paths": ["b.ts", "a.ts"]}',
+               "prompt_chars": record["prompt_chars"]},
+        "q2": {"candidates": ["a.ts", "b.ts"], "ranking": None, "text": None, "prompt_chars": failed["prompt_chars"]}}
     assert cr.usage([record, failed])["failed"] == ["k2"] and cr.usage([record, failed])["usage"]["prompt_tokens"] == 5
 
 
@@ -424,23 +427,39 @@ def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
     base = ev.LLM_VOTE["llm_vote_w2"](ctx, "order")
     order = repositories.fuse(*ev.FUSE_CALLS[-1], weights=[repositories.KEYWORD_WEIGHT, 1, repositories.GRAPH_WEIGHT, 2])
     files = ctx["snapshot"]["analysis"]["files"]
-    cands = [p for p in order if p in files and p != "README.md"][:6]
+    cands = [p for p in order if p in files and p != "README.md"][:30]  # all candidates, as the product takes 30
 
-    def stored(ranking, candidates=cands):
+    # rerank_fill goes through the product planning_rerank: the stored answer text replaces the call.
+    prompt_chars = len(repositories.RERANK_SYSTEM) + len(repositories.rerank_prompt(
+        "order", [(p, repositories.skeleton(files[p])) for p in cands]))
+
+    def stored(ranking, candidates=cands, chars=prompt_chars):
         path = tmp_path / f"reranks-{len(ev.RERANKS)}.json"
-        path.write_text(json.dumps({s: {"order": {"candidates": candidates, "ranking": ranking}} for s in ("content", "path", "repeat")}))
+        entry = {"candidates": candidates, "ranking": ranking, "prompt_chars": chars,
+                 "text": None if ranking is None else json.dumps({"paths": [*ranking, "not/a/candidate.ts"]})}
+        path.write_text(json.dumps({s: {"order": entry} for s in ("content", "path", "repeat")}))
         monkeypatch.setenv("KNOWLEDGE_EVAL_RERANKS", str(path))
 
     stored(cands)
     assert ev.RERANK["rerank_fill"](ctx, "order") == base  # identity ranking: llm_vote_w2
     stored(cands[::-1])
     filled = [p for p in dict.fromkeys(ev.RERANK["rerank_fill"](ctx, "order")) if p != "README.md"]
-    assert filled[:6] == cands[::-1] and len(ev.FUSE_CALLS[-1]) == 4
+    assert filled[:len(cands)] == cands[::-1] and len(ev.FUSE_CALLS[-1]) == 4
+    stored(cands[:0:-1])  # a candidate left out follows the model's order, as measured
+    assert [p for p in dict.fromkeys(ev.RERANK["rerank_fill"](ctx, "order")) if p != "README.md"][:len(cands)] == [*cands[:0:-1], cands[0]]
+    stored(cands[::-1])
     voted = ev.RERANK["rerank_vote_w4"](ctx, "order")
     assert voted != base and ev.FUSE_CALLS[-1][4] == cands[::-1]
     stored(None)
     assert ev.RERANK["rerank_path_fill"](ctx, "order") == base  # a failed call keeps the default order
+    assert ev.RERANK["rerank_fill"](ctx, "order") == base  # the product fallback
     stored(cands[::-1], cands[1:] + cands[:1])
     with pytest.raises(RuntimeError, match="candidates differ"):
         ev.RERANK["rerank_fill_repeat"](ctx, "order")
+    stored(cands[::-1], chars=prompt_chars + 1)
+    with pytest.raises(RuntimeError, match="prompt differs"):
+        ev.RERANK["rerank_fill"](ctx, "order")
+    from app import generation
+    from app.config import settings
     assert repositories.fuse.__name__ == "wrapper" and repositories.LLM_PICK_WEIGHT == 2  # restored
+    assert settings().ai_mode == "mock" and generation.json_completion.__name__ == "json_completion" and not repositories.RERANKS

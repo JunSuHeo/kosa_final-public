@@ -257,7 +257,7 @@ export function CodePreview({ preview, onConfirm, working }: {
         <li key={reason}>{exclusionLabels[reason] || reason} {count}개</li>
       )}</ul>
       <p>{model
-        ? `아래 코드가 ${model.provider} / ${model.model}에 전송됩니다. 이 범위를 고를 때 요청 문장과 분석 파일 경로 목록(코드 내용 제외)이 같은 공급자에 먼저 전달될 수 있습니다. 기획·검토 기록에 발췌가 보관되며 공급자 보관은 연결 정책을 따릅니다. ${scopeSentence(preview)}`
+        ? `아래 코드가 ${model.provider} / ${model.model}에 전송됩니다. 이 범위를 고를 때 요청 문장, 분석 파일 경로 목록, 상위 후보 파일 최대 30개의 골격(주석 첫 줄·import·클래스·함수 선언 줄 일부)이 같은 공급자에 먼저 전달될 수 있습니다. 기획·검토 기록에 발췌가 보관되며 공급자 보관은 연결 정책을 따릅니다. ${scopeSentence(preview)}`
         : `로컬 데모에서는 외부 AI 공급자에 코드를 전송하지 않습니다. 기획·검토 기록에 발췌가 보관됩니다. ${scopeSentence(preview)}`}</p>
       <Evidence evidence={context.evidence} />
       <button className="primary" disabled={working} onClick={onConfirm}>코드 범위 확인하고 기획 시작</button>

@@ -24,7 +24,8 @@ Strategies (add one by registering a function in STRATEGIES):
                  hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
   fuse_*         llm_vote_w2 with one or more fusion rules changed (FUSION, docs/retrieval-miss-fusion-preregistration.md)
   rerank_*       llm_vote_w2 with the last fusion's top candidates reordered by a stored LLM rerank (RERANK,
-                 KNOWLEDGE_EVAL_RERANKS from content_rerank.py export, docs/retrieval-content-rerank-preregistration.md)
+                 KNOWLEDGE_EVAL_RERANKS from content_rerank.py export, docs/retrieval-content-rerank-preregistration.md);
+                 rerank_fill and rerank_fill_repeat go through the product planning_rerank with the stored answers
 recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle), precision@bundle the
 share of bundle files that are expected; each score keeps the whole bundle order ("bundle"), and each case keeps the
 full keyword/vector/graph/LLM pick rankings of the last fusion per strategy ("retrievers"). ndcg@10 uses
@@ -217,9 +218,9 @@ def hybrid_variant(fuse_keyword, demote_tests):
     return strategy
 
 
-def hybrid(ctx, request, picks=None):
+def hybrid(ctx, request, picks=None, rerank=None):
     from app.repositories import planning_context
-    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"], picks=picks)
+    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"], picks=picks, rerank=rerank)
     if context["retrieval"] != "hybrid":  # a silent fallback would understate the strategy
         raise RuntimeError("retrieval fell back to " + context["retrieval"])
     return [item["path"] for item in context["evidence"]]
@@ -331,7 +332,7 @@ def llm_vote(weight):
     """hybrid_tests with a stored LLM file pick (KNOWLEDGE_EVAL_LLM_PICKS: JSON {request: [paths]}) passed to the
     product planning_context, which adds it to both fusions with LLM_PICK_WEIGHT (set to weight for the call).
     hybrid() refuses a fallback, so this matches the earlier simulation that appended the pick to every fuse call."""
-    def strategy(ctx, request):
+    def strategy(ctx, request, rerank=None):
         from app import repositories
         from app.config import settings
         settings().source_hybrid_retrieval = True
@@ -339,7 +340,7 @@ def llm_vote(weight):
         saved = repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS
         repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS = weight, True
         try:
-            return hybrid(ctx, request, picks)
+            return hybrid(ctx, request, picks, rerank)
         finally:
             repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS = saved
     return strategy
@@ -488,11 +489,49 @@ def rerank(source, mode, weight=None):
     return strategy
 
 
-# docs/retrieval-content-rerank-preregistration.md: candidates (all cases) and check-split diagnostics
+def product_rerank(source):
+    """llm_vote_w2 through the product content rerank (planning_context's rerank argument, planning_rerank in live
+    mode) with the stored model answer in place of the call; measured as rerank("content", "fill") before the product
+    took it. The live candidates must equal the stored ones and the product prompt must have the stored size (same
+    skeletons). A failed call (no stored text) keeps llm_vote_w2's order, as the product fallback does."""
+    def strategy(ctx, request):
+        from app import generation, repositories
+        from app.config import settings
+        path = os.environ["KNOWLEDGE_EVAL_RERANKS"]
+        if path not in RERANKS:
+            RERANKS[path] = json.loads(Path(path).read_text(encoding="utf-8"))
+        stored = RERANKS[path][source][request]
+
+        def completion(system, user, max_tokens, timeout):
+            if len(system) + len(user) != stored["prompt_chars"]:
+                raise RuntimeError("rerank prompt differs from the measured one")
+            if stored["text"] is None:
+                raise ValueError("the stored call failed")
+            return stored["text"]
+
+        def rerank(snapshot, candidates):
+            if candidates != stored["candidates"]:
+                raise RuntimeError("rerank candidates differ from the live fusion")
+            return repositories.planning_rerank(snapshot, request, candidates)
+
+        config = settings()
+        saved = config.ai_mode, config.source_content_rerank, generation.json_completion
+        config.ai_mode, config.source_content_rerank, generation.json_completion = "live", True, completion
+        repositories.RERANKS.clear()
+        try:
+            return LLM_VOTE["llm_vote_w2"](ctx, request, rerank)
+        finally:
+            config.ai_mode, config.source_content_rerank, generation.json_completion = saved
+            repositories.RERANKS.clear()
+    return strategy
+
+
+# docs/retrieval-content-rerank-preregistration.md: candidates (all cases) and check-split diagnostics.
+# rerank_fill (and its repeat) now run the product rerank with the stored answers.
 RERANK = {
-    "rerank_fill": rerank("content", "fill"), "rerank_vote_w2": rerank("content", "vote", 2),
+    "rerank_fill": product_rerank("content"), "rerank_vote_w2": rerank("content", "vote", 2),
     "rerank_vote_w4": rerank("content", "vote", 4),
-    "rerank_path_fill": rerank("path", "fill"), "rerank_fill_repeat": rerank("repeat", "fill"),
+    "rerank_path_fill": rerank("path", "fill"), "rerank_fill_repeat": product_rerank("repeat"),
 }
 
 STRATEGIES = {

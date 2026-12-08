@@ -595,7 +595,149 @@ def planning_picks(snapshot_id, request, call=True):
     return picks
 
 
-def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBED, picks=None):
+# Content rerank: the same candidates, skeleton, prompt, parsing and fill that scripts/knowledge_retrieval/content_rerank.py
+# measured as rerank_fill (docs/retrieval-content-rerank-results-2026-12-08.md); the script imports these.
+RERANK_CANDIDATES = 30
+RERANK_SKELETON_CHARS = 1200  # per file
+RERANK_LINE_CHARS = 160
+RERANK_IMPORT_LINES = 6
+RERANK_MAX_TOKENS = 8_000
+RERANK_TIMEOUT_SECONDS = 15  # measured 4.8 s mean, 5.6 s p90, 8.0 s max over 476 calls; a slower call keeps the fused order
+RERANK_SYSTEM = ("너는 이 저장소를 맡은 개발자다. 기획 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 기존 파일이 앞에 오도록 "
+                 "후보 파일의 순위를 다시 매긴다. 각 후보는 경로와 파일 골격(주석 첫 줄, import 일부, 클래스·함수·필드 선언 등 일부 줄)만 보인다.")
+RERANK_USER = """기획 요청:
+{request}
+
+후보 파일 {count}개(현재 검색 순위 순서):
+
+{candidates}
+
+후보 전체를 이 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 순서로 다시 정렬하라.
+후보 경로를 그대로 한 번씩 모두 쓰고, 다음 JSON 한 개로만 답하라: {{"paths": ["경로", ...]}}"""
+SKELETON_IMPORT = re.compile(r"^(import\b|from\s+\S+\s+import\b|package\b|using\b|#include\b|(const|let|var)\s+.*=\s*require\()")
+SKELETON_DECLARATION = re.compile(
+    r"^(export\b|(abstract\s+|final\s+|static\s+)*(public|protected|private)\b|(abstract\s+|final\s+)?(class|interface|enum|record)\s+\w"
+    r"|(async\s+)?(function|def)\s+\w|type\s+\w+\s*=|@(RestController|Controller|Service|Repository|Entity|Component|Mapper|Configuration)\b"
+    r"|@\w+\(|<\w+[^>]*\b(id|namespace)=\")")
+SKELETON_METHOD = re.compile(r"^(async\s+)?(?!(if|for|while|switch|catch|return|else|do|try|new|await)\b)[A-Za-z_$][\w$]*\s*(<[^>]*>)?\([^;]*\)\s*(:\s*[^={;]+)?\{\s*$")
+SKELETON_TOP_BINDING = re.compile(r"^(const|let|var)\s+[A-Za-z_$][\w$]*")
+SKELETON_COMMENT = re.compile(r"^(/\*\*?|\*|//+|#+|<!--|\"\"\"|''')\s*")
+RERANKS = {}  # (snapshot, request digest, provider, model) -> (candidates, ranking); creation reuses its preview's rerank
+MAX_RERANKS = 256
+RERANK_LOCK = threading.Lock()
+
+
+def rerank_candidates(order, files, n=RERANK_CANDIDATES):
+    """The first n analysed, non-rule paths of a fused order: the files the evidence bundle can take."""
+    return [path for path in order if path in files and PurePosixPath(path.lower()).name not in RULE_FILES][:n]
+
+
+def skeleton(text, cap=RERANK_SKELETON_CHARS):
+    """Language-agnostic line pick: the first comment, the first imports, declaration-like lines in file order.
+    Lines matching SECRET are dropped."""
+    comment, imports, declarations = None, [], []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or SECRET.search(line):
+            continue
+        line = line[:RERANK_LINE_CHARS]
+        if comment is None and SKELETON_COMMENT.match(line):
+            body = SKELETON_COMMENT.sub("", line).strip(" */-")
+            if len(re.findall(r"\w", body)) >= 3 and not re.search(r"[{};]", body):
+                comment = line
+                continue
+        if SKELETON_IMPORT.match(line):
+            imports.append(line)
+        elif SKELETON_DECLARATION.match(line) or SKELETON_METHOD.match(line) or (raw[:1] not in (" ", "\t") and SKELETON_TOP_BINDING.match(line)):
+            declarations.append(line)
+    lines = ([comment] if comment else []) + imports[:RERANK_IMPORT_LINES] + declarations
+    if not declarations:  # config or style files: the first non-empty lines
+        lines = [l.strip()[:RERANK_LINE_CHARS] for l in text.splitlines() if l.strip() and not SECRET.search(l)][:20]
+    out, size = [], 0
+    for line in lines:
+        if size + len(line) + 1 > cap:
+            out.append("…")
+            break
+        out.append(line)
+        size += len(line) + 1
+    return "\n".join(out)
+
+
+def rerank_prompt(request, items):
+    """items: [(path, skeleton)] in the fused order."""
+    blocks = "\n\n".join(f"### {i}. {path}\n~~~\n{body}\n~~~" for i, (path, body) in enumerate(items, 1))
+    return RERANK_USER.format(request=request, count=len(items), candidates=blocks)
+
+
+def parse_ranking(text, candidates):
+    """Candidates in the model's order, first occurrence only; other paths are dropped. ValueError on malformed JSON."""
+    data = json.loads(text)
+    paths = data.get("paths") if isinstance(data, dict) else None
+    if not isinstance(paths, list):
+        raise ValueError("no paths list")
+    allowed = set(candidates)
+    return [path for path in dict.fromkeys(p for p in paths if isinstance(p, str)) if path in allowed]
+
+
+def full_ranking(ranking, candidates):
+    """The model's order, then the candidates it left out in their fused order."""
+    return [*ranking, *(path for path in candidates if path not in ranking)]
+
+
+def planning_rerank(snapshot, request, candidates, call=True):
+    """The model's order of the candidates judged on their paths and skeletons; None keeps the fused order.
+
+    Rankings vary between calls, so each is kept per snapshot, request and model with the candidates it ranked:
+    call=False only reads, and a ranking of other candidates is never reused. Live mode only; any failure
+    means no rerank."""
+    s = settings()
+    if not (s.ai_mode == "live" and s.source_content_rerank and candidates):
+        return None
+    key = (str(snapshot["id"]), hashlib.sha256(request.encode()).hexdigest(), s.llm_provider, s.model)
+    with RERANK_LOCK:
+        cached = RERANKS.get(key)
+    if cached and cached[0] == candidates:
+        return cached[1]
+    if not call:
+        return None
+    from . import generation
+    files = snapshot["analysis"]["files"]
+    try:
+        user = rerank_prompt(request, [(path, skeleton(files[path])) for path in candidates])
+        text = generation.json_completion(RERANK_SYSTEM, user, RERANK_MAX_TOKENS, RERANK_TIMEOUT_SECONDS)
+        ranking = full_ranking(parse_ranking(text, candidates), candidates)
+    except (httpx.HTTPError, AttributeError, LookupError, TypeError, ValueError) as error:
+        log.warning("planning_content_rerank_failed type=%s", type(error).__name__)  # the fused order stays
+        return None
+    with RERANK_LOCK:
+        RERANKS[key] = (list(candidates), ranking)
+        while len(RERANKS) > MAX_RERANKS:
+            RERANKS.pop(next(iter(RERANKS)), None)
+    return ranking
+
+
+def cached_rerank(request):
+    """planning_context's rerank argument that only reads the cache: project creation inside its lock."""
+    return lambda snapshot, candidates: planning_rerank(snapshot, request, candidates, call=False)
+
+
+def reranked(compute, request):
+    """compute(rerank) runs planning_context in its own connection and returns its result. When the candidates it
+    met have no cached ranking, the model is called after that connection closed and compute runs once more."""
+    seen = {}
+
+    def rerank(snapshot, candidates):
+        seen.update(snapshot=snapshot, candidates=candidates,
+                    ranking=planning_rerank(snapshot, request, candidates, call=False))
+        return seen["ranking"]
+
+    result = compute(rerank)
+    if seen and seen["ranking"] is None and planning_rerank(seen["snapshot"], request, seen["candidates"]) is not None:
+        result = compute(rerank)
+    return result
+
+
+def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBED, picks=None, rerank=None):
     """Keyword + pgvector + weighted two-hop graph ranks fused by RRF; rule files get a separate share."""
     rule = {path for path, *_ in chunks if PurePosixPath(path.lower()).name in RULE_FILES}
     keyword = [path for path in sorted(seed_paths, key=lambda path: (-seed_paths[path], path)) if path not in rule]
@@ -629,6 +771,11 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
         graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
                  if path in files and path not in rule]
         ranked = fuse(voting, semantic, graph, *pick, weights=[keyword_weight, 1, GRAPH_WEIGHT, *pick_weight])
+    if semantic and rerank:  # the model's order of the final fusion's first candidates, then the rest as fused
+        ranking = rerank(snapshot, rerank_candidates(ranked, snapshot["analysis"]["files"]))
+        log.info("planning_content_rerank applied=%s", bool(ranking))
+        if ranking:
+            ranked = [*ranking, *(path for path in ranked if path not in set(ranking))]
     order = {path: rank for rank, path in enumerate(ranked)}
     # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
     lines_before = {}
@@ -669,12 +816,13 @@ def secret_key(snapshot):
                                       for entry in analysis["manifest"])
 
 
-def planning_context(source, snapshot, request, c=None, vector=EMBED, picks=None):
+def planning_context(source, snapshot, request, c=None, vector=EMBED, picks=None, rerank=None):
     """Select bounded evidence deterministically; commit content never executes.
 
     vector: EMBED embeds the request here; a precomputed vector or None (no vector search) avoids
     calling the embedding server inside a caller's locking transaction. picks: the LLM file pick from
-    planning_picks (snapshot paths only), never computed here."""
+    planning_picks (snapshot paths only), never computed here. rerank(snapshot, candidates): the content rerank's
+    order (planning_rerank through reranked or cached_rerank) or None, asked only in the hybrid mix."""
     analysis = snapshot["analysis"]
     hybrid = settings().source_hybrid_retrieval
     words = {word.casefold() for word in re.findall(r"[\w]+", request) if len(word) >= 2}
@@ -725,7 +873,7 @@ def planning_context(source, snapshot, request, c=None, vector=EMBED, picks=None
                 index = {"embedding_model": index["embedding_model"], "links": derived[0], "modules": derived[1]}
     modules = None
     if hybrid:
-        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector, picks)
+        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector, picks, rerank)
         modules = index["modules"] if index else None
     else:
         retrieval = "keyword"

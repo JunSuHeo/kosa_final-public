@@ -4,6 +4,7 @@ from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+import re
 import threading
 from uuid import uuid4
 
@@ -836,7 +837,7 @@ def test_project_creation_reuses_the_preview_llm_pick(client, repos, monkeypatch
         monkeypatch.setattr(module, "planning_vector", lambda snapshot_id, request: "[1,0]")
     real = repositories.planning_context
 
-    def context(source, snapshot, idea, c=None, vector=repositories.EMBED, picks=None):
+    def context(source, snapshot, idea, c=None, vector=repositories.EMBED, picks=None, rerank=None):
         result = real(source, snapshot, idea)  # keyword evidence; the pick decides how much of it is kept
         result["evidence"] = result["evidence"][:1 + len(picks or [])]
         return result
@@ -869,4 +870,146 @@ def test_project_creation_reuses_the_preview_llm_pick(client, repos, monkeypatch
     assert stored == preview["context"] and len(calls) == 1  # creation never calls the model for a pick
     # Without the preview's pick (another process, eviction) the confirmed evidence cannot be rebuilt: 409.
     repositories.LLM_PICKS.clear()
+    assert create(preview["fingerprint"]).status_code == 409 and len(calls) == 1
+
+
+def test_content_rerank_reorders_only_the_hybrid_mix(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded=(): {"src/other.py": 0})
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls")])
+    asked = []
+
+    def rerank(ranking):
+        return lambda snap, candidates: asked.append(candidates) or (ranking(candidates) if ranking else None)
+
+    plain = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]")
+    # The final fusion's analysed, non-rule paths are the candidates; the model's order leads the evidence.
+    reversed_ = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]", None,
+                                              rerank(lambda candidates: candidates[::-1]))
+    candidates = asked[-1]
+    assert candidates and not set(candidates) & {"README.md", "AGENTS.md", "package.json", "Makefile"}
+    assert candidates == repositories.rerank_candidates(candidates, snapshot["analysis"]["files"])
+    code = [item["path"] for item in reversed_["evidence"] if item["path"] in candidates]
+    assert list(dict.fromkeys(code)) == candidates[::-1] and reversed_["retrieval"] == "hybrid"
+    assert sorted(map(str, plain["evidence"])) == sorted(map(str, reversed_["evidence"]))  # same budget, new order
+    # No ranking (failure, cache miss) keeps the fused order; keyword_graph and keyword never ask.
+    assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]", None, rerank(None)) == plain
+    asked.clear()
+    fallback = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), None)
+    assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), None, None,
+                                         rerank(lambda candidates: candidates[::-1])) == fallback
+    repositories.planning_context(source, snapshot, "order", None, None, None, rerank(lambda candidates: candidates[::-1]))
+    assert asked == []
+
+
+def test_planning_rerank_is_live_only_cached_and_falls_back_on_failure(monkeypatch, caplog):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_content_rerank", True)
+    candidates = ["src/order.py", "src/mapper.py", "src/other.py"]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("mock mode must not call a model")
+
+    monkeypatch.setattr(generation, "json_completion", forbidden)
+    monkeypatch.setattr(httpx, "Client", forbidden)
+    assert repositories.planning_rerank(snapshot, "order", candidates) is None  # AI_MODE=mock
+
+    monkeypatch.setattr(config, "ai_mode", "live")
+    prompts = []
+
+    def completion(system, user, max_tokens, timeout):
+        prompts.append((system, user, max_tokens, timeout))
+        return json.dumps({"paths": ["src/other.py", "../etc/passwd", "src/other.py", "src/order.py"]})
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    assert repositories.planning_rerank(snapshot, "order", candidates, call=False) is None
+    # Paths outside the candidates are dropped; a candidate left out follows in its fused order.
+    assert repositories.planning_rerank(snapshot, "order", candidates) == ["src/other.py", "src/order.py", "src/mapper.py"]
+    system, user, max_tokens, timeout = prompts[0]
+    assert system == repositories.RERANK_SYSTEM and (max_tokens, timeout) == (8_000, repositories.RERANK_TIMEOUT_SECONDS)
+    assert "후보 파일 3개(현재 검색 순위 순서):\n\n### 1. src/order.py\n~~~\ndef order_0(): pass\n" in user
+    assert "### 2. src/mapper.py\n~~~\ndef load(): pass\n~~~" in user
+    # The same snapshot, request, model and candidates reuse the ranking, with or without call.
+    assert (repositories.planning_rerank(snapshot, "order", candidates)
+            == repositories.planning_rerank(snapshot, "order", candidates, call=False)
+            == repositories.cached_rerank("order")(snapshot, candidates))
+    assert len(prompts) == 1
+    assert repositories.planning_rerank(snapshot, "order", candidates[:2], call=False) is None  # other candidates
+    monkeypatch.setattr(config, "llm_model", "other-model")
+    assert repositories.planning_rerank(snapshot, "order", candidates, call=False) is None
+    monkeypatch.setattr(config, "source_content_rerank", False)
+    assert repositories.planning_rerank(snapshot, "order", candidates) is None and len(prompts) == 1
+    monkeypatch.setattr(config, "source_content_rerank", True)
+    assert repositories.planning_rerank(snapshot, "order", []) is None and len(prompts) == 1
+
+    for failure in (httpx.ReadTimeout("slow"), ValueError("incomplete response")):
+        def failing(*args, failure=failure):
+            raise failure
+        monkeypatch.setattr(generation, "json_completion", failing)
+        assert repositories.planning_rerank(snapshot, "failing " + type(failure).__name__, candidates) is None
+    monkeypatch.setattr(generation, "json_completion", lambda *args: "{broken")
+    caplog.clear()
+    assert repositories.planning_rerank(snapshot, "broken", candidates) is None
+    assert "planning_content_rerank_failed type=JSONDecodeError" in caplog.text and "{broken" not in caplog.text
+    assert not any(key[1] == __import__("hashlib").sha256(b"broken").hexdigest() for key in repositories.RERANKS)
+
+
+def test_project_creation_reuses_the_preview_rerank(client, repos, monkeypatch):
+    config = settings()
+    monkeypatch.setattr(config, "source_llm_pick", False)
+    source = register(client, "alpha")
+    snapshot = queue(client, source)
+    repositories.process_analysis(snapshot["id"])
+    url = f"/api/sources/{source}/snapshots/{snapshot['id']}/preview"
+    for module in (source_api, main):  # a vector hit, as if the knowledge index answered
+        monkeypatch.setattr(module, "planning_vector", lambda snapshot_id, request: "[1,0]")
+    real = repositories.planning_context
+
+    def context(source, snapshot, idea, c=None, vector=repositories.EMBED, picks=None, rerank=None):
+        result = real(source, snapshot, idea)  # keyword evidence; the rerank orders it, as hybrid_evidence does
+        paths = list(dict.fromkeys(item["path"] for item in result["evidence"]))
+        ranking = rerank(snapshot, paths) if rerank and vector is not None else None
+        if ranking:
+            result["evidence"].sort(key=lambda item: ranking.index(item["path"]))
+        return result
+
+    monkeypatch.setattr(source_api, "planning_context", context)
+    calls = []
+
+    def completion(system, user, max_tokens, timeout):
+        assert system == repositories.RERANK_SYSTEM
+        calls.append(user)
+        listed = re.findall(r"^### \d+\. (.+)$", user, re.M)
+        assert len(listed) >= 2
+        turn = len(calls) % len(listed)
+        return json.dumps({"paths": listed[turn:] + listed[:turn]})  # every call ranks differently
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    assert client.post(url, json={"idea": "alpha search"}).status_code == 200 and calls == []  # mock mode
+
+    monkeypatch.setattr(config, "ai_mode", "live")
+    monkeypatch.setattr(config, "source_content_rerank", False)
+    plain = client.post(url, json={"idea": "alpha search"}).json()
+    assert calls == []  # the flag is off
+    monkeypatch.setattr(config, "source_content_rerank", True)
+
+    def create(fingerprint):
+        return client.post("/api/projects", json={
+            "id": str(uuid4()), "idea": "alpha search", "source_id": source, "code_snapshot_id": snapshot["id"],
+            "code_consent": fingerprint, "consent_scope": "plan+stage_packs.v2",
+        })
+
+    preview = client.post(url, json={"idea": "alpha search"}).json()
+    assert len(calls) == 1 and preview["fingerprint"] != plain["fingerprint"]
+    assert client.post(url, json={"idea": "alpha search"}).json() == preview and len(calls) == 1
+    response = create(preview["fingerprint"])
+    assert response.status_code == 201, response.text
+    stored = client.get(f"/api/projects/{response.json()['id']}").json()["revision"]["snapshot"]["source_context"]
+    assert stored == preview["context"] and len(calls) == 1  # creation never calls the model for a rerank
+    # Without the preview's rerank (another process, eviction) the confirmed evidence cannot be rebuilt: 409.
+    repositories.RERANKS.clear()
     assert create(preview["fingerprint"]).status_code == 409 and len(calls) == 1

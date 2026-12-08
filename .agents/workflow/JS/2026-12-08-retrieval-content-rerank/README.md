@@ -1,7 +1,7 @@
 # 파일 내용 재정렬 측정
 
 - 날짜: 2026-12-08 (Asia/Seoul)
-- 상태: 완료(측정·기록). 제품 반영 없음(반영 조건은 충족, 결정은 JS). 브랜치 `feat/retrieval-content-rerank` 로컬 커밋까지, push·PR 없음
+- 상태: 완료(측정·기록·제품 반영). 2026-12-08 JS 결정으로 `rerank_fill`을 제품에 반영(아래 "제품 반영"). 브랜치 `feat/retrieval-content-rerank` 로컬 커밋까지, push·PR은 메인 세션
 - 담당 팀원: JS
 - 참여 AI 에이전트·담당 범위: Claude(dev-opus) — 평가 스크립트 추가·유료 측정·기록
 - 공동 작업의 대표 기록·관련 팀원 기록: 해당 없음
@@ -92,6 +92,27 @@
 | PRJ/backend | `uv run pytest ../scripts/tests -q` | 통과(98 passed) | 저장소 코드 변경 없음, 회귀 확인용 |
 | — | 서비스 DB·`planning-studio-*` 컨테이너 | 사용 안 함 | 격리 DB도 만들지 않음 |
 
+## 제품 반영 (2026-12-08)
+
+- 결정(JS): `rerank_fill`을 제품에 반영한다. 근거: 확인용 MES 근거 묶음 recall 0.947 → 0.971(+2.5%p, +1.2 ~ +4.0), 반영 조건 충족. 파일 골격이 코드 전송 확인 전에 AI 공급자로 가는 것을 허용("그냥 넘겨도 상관없어")하되 확인 화면 문구와 명세에 적는다.
+- 구현:
+  - `PRJ/backend/app/repositories.py`: 후보(`rerank_candidates`, 최종 융합의 분석·비규칙 파일 앞 30개), 골격(`skeleton`, 줄 160자·파일 1,200자·import 6줄·`SECRET` 줄 제외), 프롬프트(`RERANK_SYSTEM`·`RERANK_USER`·`rerank_prompt`), 파싱(`parse_ranking`·`full_ranking`: 목록 밖 경로 버림, 빠뜨린 후보는 원래 순서로 뒤)를 평가 스크립트에서 옮겼다. `content_rerank.py`는 이 함수들을 가져다 쓴다(한 곳에서 관리).
+  - `planning_rerank`: live·`SOURCE_CONTENT_RERANK`(기본 true, `SOURCE_LLM_PICK`과 같음)·후보가 있을 때만 `generation.json_completion`(reasoning low, 8,000토큰, 15초) 호출. 결과는 스냅샷·요청 해시·공급자·모델 키로 후보 목록과 함께 `RERANKS`(256개)에 저장, 후보가 다르면 재사용 안 함. 실패(HTTP·시간 초과·깨진 JSON)는 기존 순서, 예외 종류만 로그.
+  - `hybrid_evidence`: 벡터 후보가 있는 하이브리드 경로에서 최종 융합 뒤 `rerank(snapshot, candidates)`를 묻고, 순서가 오면 그 순서 + 나머지 융합 순서로 근거를 채운다. `source_context` 계약은 그대로.
+  - 미리보기(`source_api.preview`): `reranked`가 연결 안에서 근거를 한 번 계산해 후보를 얻고, 캐시가 없으면 연결을 닫은 뒤 모델을 불러 한 번 더 계산한다(잠금 밖). 직접 생성(`main.create_project`)은 잠금 안에서 `cached_rerank`로 캐시만 읽고, 없으면 근거가 달라 기존 409 재확인. 게시 업무 대화 시작은 잠금 전에 `reranked`로 캐시를 채운다(파일 선택이 새로 고르는 것과 같음).
+  - 시간 제한 15초: 측정 476회 지연 평균 4.8초, 90번째 5.6초, 99번째 6.5초, 최대 8.0초. 최대의 약 2배로 두어 정상 호출은 자르지 않고, 파일 선택(20초)과 합친 미리보기 최악 대기를 제한했다.
+- 동의: `frontend/src/Sources.tsx` 확인 문구에 "상위 후보 파일 최대 30개의 골격(주석 첫 줄·import·클래스·함수 선언 줄 일부)"이 먼저 전달될 수 있다고 추가. 명세 `docs/spec/README.md` preview 항목, `rules/backend.md`·`rules/infra.md`, `.env.example` 갱신.
+- 재측정(제품 경로, 유료 호출 0): 저장 응답(`out/rr-content`)을 `content_rerank.py export`로 `out/rr-reranks-product.json`(응답 원문·프롬프트 길이 포함)에 내보내고, `evaluate.py` `rerank_fill`이 `json_completion`만 저장 응답으로 바꿔 제품 `planning_rerank`를 거치게 했다. 476개 모두 후보 일치, 제품 프롬프트 길이 = 측정 프롬프트 길이(골격 동일), 근거 묶음이 측정 `rerank_fill`과 476/476 일치. 확인용 MES recall 0.9467 → 0.9712, precision 0.1803 → 0.1851, 전체 recall 0.944 → 0.9715(측정과 같음).
+- 한계: 제품 호출은 설정한 공급자의 API 형식(OpenAI는 Responses API)을 쓰며 측정은 Chat Completions였다(파일 선택과 같은 차이). 실제 미리보기 지연은 파일 선택(평균 2.5초) + 재정렬(평균 약 5초)만큼 늘며 live에서 다시 재지 않았다. 캐시는 프로세스 메모리라 API 재시작·다중 프로세스에서는 생성이 409로 재확인을 요청한다. 비용 금액 미확인(1회 입력 약 6천 토큰).
+
+| 실행 위치 | 명령·확인 방법 | 결과 | 근거·한계 |
+| --- | --- | --- | --- |
+| PRJ/ | `docker compose -p studio-content-rerank-test --profile test run --build --rm test` 후 `down -v` | 673 passed, 4 skipped(opt-in) | mock, 격리 `studio_test`(tmpfs). 새 테스트 3개(순서 반영·조건 미충족 미호출, live 전용·캐시·실패 대체, 미리보기 재정렬 재사용·지문 동일·캐시 없으면 409) |
+| PRJ/backend | `uv run pytest ../scripts/tests -q` | 98 passed | 순수 테스트. `rerank_fill` 제품 경로·대체·후보/프롬프트 불일치 오류 |
+| PRJ/frontend | `npm run build`(tsc + vite) | 통과 | 문구 변경. lint·단위 테스트 스크립트는 없음 |
+| PRJ/backend | `evaluate.py --golden golden_v3_reviewed.json --strategies llm_vote_w2,rerank_fill`(476) | 종료 0, 오류 0, 묶음 476/476 일치 | 실제 실행, 격리 pgvector `studio-content-rerank-product` 127.0.0.1:54399(tmpfs, 끝나고 `down -v`), Graphify scratch venv, Ollama `embeddinggemma`, 저장 응답 |
+| — | 서비스 DB·`planning-studio-*` 컨테이너 | 사용 안 함 | 재시작 없음 |
+
 ## 단계별 인계
 
 ### 1. 내용 재정렬 측정 (2026-12-08, 완료)
@@ -104,3 +125,8 @@
 - 미확인: 시뮬레이터의 vector 조각 위치 근사, 정답 품질 표본은 코드 재확인 안 함, 하류(기획 생성) 품질 영향 미측정.
 - 다음 작업 후보: (1) 정답 필수/참고 등급을 사전 등록으로 정함 (2) 재정렬 N=40 사전 등록 후 유료 측정 (3) 파일당 조각 수 변경은 하류 평가와 함께.
 - scratch 스크립트(`/private/tmp/claude-501/s/832470765279/scratchpad/`의 `sim.py`·`analyze.py`·`simrun.py`·`ub.py`·`pattern.py`)는 보존되지 않을 수 있다. 다시 필요하면 결과 문서 4절 방법대로 만든다.
+
+### 3. 제품 반영 (2026-12-08, 완료)
+
+- 완료: 위 "제품 반영" 절. 로컬 커밋까지.
+- 남은 작업: push·PR(메인 세션), live 미리보기 지연 실측, 비용 금액 확인.
