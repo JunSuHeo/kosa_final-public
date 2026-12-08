@@ -1,0 +1,2528 @@
+{
+ "strategy": "rerank_fill",
+ "source": ".research/retrieval-gv3/out/rr-main/result-2026-12-08T014517+0000.json + out/rr-reranks.json",
+ "misses": [
+  {
+   "id": "fe-a-46",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/material/inventory/StockHistorySection.tsx",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 32,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "page",
+   "bytes": 4433,
+   "lines": 129,
+   "usable_chunks": 8,
+   "skeleton_chars": 604,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-b-22",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/types/production/workResult.interface.ts",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 28,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "types/model",
+   "bytes": 3492,
+   "lines": 91,
+   "usable_chunks": 6,
+   "skeleton_chars": 342,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-b-27",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/utils/unitConvert.ts",
+   "check": true,
+   "n_exp": 2,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "budget_skipped",
+   "sub": "budget_skipped",
+   "cand_rank": 24,
+   "llm_rank": 16,
+   "live_pos": 16,
+   "base_pos": 24,
+   "cutoff": 24,
+   "ranks": {
+    "keyword": 32,
+    "vector": null,
+    "graph": 1,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "config/util/common",
+   "bytes": 2327,
+   "lines": 56,
+   "usable_chunks": 4,
+   "skeleton_chars": 743,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-b-40",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/eqipment.ts",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 69,
+    "vector": null,
+    "graph": 39,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "constants/enum",
+   "bytes": 7748,
+   "lines": 200,
+   "usable_chunks": 13,
+   "skeleton_chars": 567,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-b-44",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/work-order/workOrderEntryHelpers.ts",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 14,
+   "ranks": {
+    "keyword": 25,
+    "vector": 39,
+    "graph": 21,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "page",
+   "bytes": 10343,
+   "lines": 271,
+   "usable_chunks": 17,
+   "skeleton_chars": 1116,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "fe-b-46",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/equipment/periodic-inspection/PeriodicInspectionEditPage.tsx",
+   "check": true,
+   "n_exp": 6,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 13,
+   "llm_rank": 14,
+   "live_pos": 14,
+   "base_pos": 13,
+   "cutoff": 10,
+   "ranks": {
+    "keyword": null,
+    "vector": 13,
+    "graph": 18,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "page",
+   "bytes": 10773,
+   "lines": 220,
+   "usable_chunks": 14,
+   "skeleton_chars": 1144,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-c-12",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/components/common/InputWithLabel.tsx",
+   "check": true,
+   "n_exp": 4,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 209,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "component",
+   "bytes": 1034,
+   "lines": 38,
+   "usable_chunks": 3,
+   "skeleton_chars": 115,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-c-16",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/components/common/SelectWithLabel.tsx",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 32,
+   "base_pos": 32,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 59,
+    "vector": null,
+    "graph": 9,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "component",
+   "bytes": 1270,
+   "lines": 44,
+   "usable_chunks": 3,
+   "skeleton_chars": 116,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-c-20",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/management/useSalesLedgerList.ts",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "budget_skipped",
+   "sub": "budget_skipped",
+   "cand_rank": 11,
+   "llm_rank": 13,
+   "live_pos": 13,
+   "base_pos": 11,
+   "cutoff": 16,
+   "ranks": {
+    "keyword": 38,
+    "vector": 7,
+    "graph": 3,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": true,
+   "category": "hook",
+   "bytes": 5704,
+   "lines": 188,
+   "usable_chunks": 12,
+   "skeleton_chars": 455,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-c-45",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useCrudForm.ts",
+   "check": false,
+   "n_exp": 3,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 49,
+   "base_pos": 49,
+   "cutoff": 14,
+   "ranks": {
+    "keyword": 28,
+    "vector": null,
+    "graph": 17,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "hook",
+   "bytes": 2299,
+   "lines": 63,
+   "usable_chunks": 4,
+   "skeleton_chars": 220,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-a-10",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentOrderDetailRepository.java",
+   "check": false,
+   "n_exp": 1,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 34,
+   "base_pos": 34,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 36,
+    "vector": null,
+    "graph": 8,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 4767,
+   "lines": 115,
+   "usable_chunks": 8,
+   "skeleton_chars": 624,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-a-43",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/entity/WorkOrder.java",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 42,
+   "base_pos": 42,
+   "cutoff": 27,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 12,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 8092,
+   "lines": 241,
+   "usable_chunks": 15,
+   "skeleton_chars": 1175,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-b-11",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 54,
+   "base_pos": 54,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 186,
+    "vector": 38,
+    "graph": 20,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 297,
+   "lines": 12,
+   "usable_chunks": 1,
+   "skeleton_chars": 105,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-b-13",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "n_exp": 6,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 35,
+   "base_pos": 35,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 47,
+    "vector": null,
+    "graph": 9,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-b-15",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/UnitPrice.java",
+   "check": true,
+   "n_exp": 8,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 123,
+    "vector": null,
+    "graph": null,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 2991,
+   "lines": 110,
+   "usable_chunks": 7,
+   "skeleton_chars": 1198,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-b-15",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java",
+   "check": true,
+   "n_exp": 8,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 28,
+    "vector": null,
+    "graph": null,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 297,
+   "lines": 12,
+   "usable_chunks": 1,
+   "skeleton_chars": 105,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-b-16",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentResultRepository.java",
+   "check": true,
+   "n_exp": 7,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 104,
+    "vector": 36,
+    "graph": 32,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 9006,
+   "lines": 219,
+   "usable_chunks": 14,
+   "skeleton_chars": 1184,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-b-17",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentOrderDetail.java",
+   "check": false,
+   "n_exp": 8,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 37,
+   "base_pos": 37,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 30,
+    "vector": 33,
+    "graph": 6,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 4456,
+   "lines": 128,
+   "usable_chunks": 8,
+   "skeleton_chars": 1145,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-b-18",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentOrderDetailRepository.java",
+   "check": true,
+   "n_exp": 6,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 49,
+   "base_pos": 49,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 92,
+    "vector": null,
+    "graph": 19,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 4767,
+   "lines": 115,
+   "usable_chunks": 8,
+   "skeleton_chars": 624,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-b-20",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 53,
+   "base_pos": 53,
+   "cutoff": 14,
+   "ranks": {
+    "keyword": 63,
+    "vector": null,
+    "graph": 20,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-b-35",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/service/UnitPriceService.java",
+   "check": false,
+   "n_exp": 3,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 34,
+   "base_pos": 34,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 7,
+    "vector": 33,
+    "graph": 48,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "service",
+   "bytes": 11494,
+   "lines": 276,
+   "usable_chunks": 18,
+   "skeleton_chars": 1169,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-b-44",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/customer/repository/CustomerRepository.java",
+   "check": false,
+   "n_exp": 4,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 32,
+   "base_pos": 32,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 8,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 1436,
+   "lines": 35,
+   "usable_chunks": 3,
+   "skeleton_chars": 587,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-b-46",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkOrderService.java",
+   "check": false,
+   "n_exp": 4,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 23,
+   "llm_rank": 12,
+   "live_pos": 12,
+   "base_pos": 23,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 35,
+    "vector": 14,
+    "graph": 5,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "service",
+   "bytes": 18326,
+   "lines": 432,
+   "usable_chunks": 27,
+   "skeleton_chars": 1191,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-b-49",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/sales/entity/SalesOrder.java",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 16,
+   "llm_rank": 14,
+   "live_pos": 14,
+   "base_pos": 16,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 64,
+    "vector": 7,
+    "graph": 44,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 5259,
+   "lines": 158,
+   "usable_chunks": 10,
+   "skeleton_chars": 1171,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-c-13",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/item/repository/ItemRepository.java",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 41,
+   "base_pos": 41,
+   "cutoff": 14,
+   "ranks": {
+    "keyword": 67,
+    "vector": null,
+    "graph": 12,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 3071,
+   "lines": 65,
+   "usable_chunks": 4,
+   "skeleton_chars": 1020,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-c-23",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardSupport.java",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 39,
+   "base_pos": 39,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 11,
+    "vector": null,
+    "graph": 58,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "service",
+   "bytes": 6562,
+   "lines": 169,
+   "usable_chunks": 11,
+   "skeleton_chars": 1188,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-c-23",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardLogisticsService.java",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 33,
+   "base_pos": 33,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 8,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "service",
+   "bytes": 15120,
+   "lines": 361,
+   "usable_chunks": 23,
+   "skeleton_chars": 1125,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-c-31",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/item/repository/ItemRepository.java",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 40,
+   "base_pos": 40,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 14,
+    "vector": 33,
+    "graph": 23,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 3071,
+   "lines": 65,
+   "usable_chunks": 4,
+   "skeleton_chars": 1020,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-c-37",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/GlobalExceptionHandler.java",
+   "check": true,
+   "n_exp": 2,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 25,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 51,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 10421,
+   "lines": 225,
+   "usable_chunks": 14,
+   "skeleton_chars": 1185,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-c-41",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/activitylog/service/UserActivityLogService.java",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 16,
+   "llm_rank": 18,
+   "live_pos": 18,
+   "base_pos": 16,
+   "cutoff": 16,
+   "ranks": {
+    "keyword": 17,
+    "vector": 14,
+    "graph": 3,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "service",
+   "bytes": 11093,
+   "lines": 286,
+   "usable_chunks": 18,
+   "skeleton_chars": 1172,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-c-43",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/dto/DashboardDto.java",
+   "check": false,
+   "n_exp": 8,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 25,
+    "vector": 36,
+    "graph": 80,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "dto",
+   "bytes": 20439,
+   "lines": 402,
+   "usable_chunks": 26,
+   "skeleton_chars": 1197,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "be-c-48",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardKpiService.java",
+   "check": true,
+   "n_exp": 6,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 37,
+   "base_pos": 37,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 12,
+    "vector": null,
+    "graph": 43,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "service",
+   "bytes": 9473,
+   "lines": 216,
+   "usable_chunks": 14,
+   "skeleton_chars": 677,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-c-48",
+   "repo": "mes-backend",
+   "path": "mes_dashboard/src/views/ThroughputBoard.tsx",
+   "check": true,
+   "n_exp": 6,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 31,
+   "base_pos": 31,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 5,
+    "vector": null,
+    "graph": 23,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "other",
+   "bytes": 24955,
+   "lines": 745,
+   "usable_chunks": 47,
+   "skeleton_chars": 1157,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "rw-36",
+   "repo": "realworld",
+   "path": "src/main/java/io/spring/graphql/UserMutation.java",
+   "check": true,
+   "n_exp": 6,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 8,
+   "llm_rank": 18,
+   "live_pos": 18,
+   "base_pos": 8,
+   "cutoff": 16,
+   "ranks": {
+    "keyword": null,
+    "vector": 11,
+    "graph": 3,
+    "llm_pick": 17
+   },
+   "in_llm_pick": true,
+   "in_baseline_bundle": true,
+   "category": "other",
+   "bytes": 3836,
+   "lines": 94,
+   "usable_chunks": 6,
+   "skeleton_chars": 949,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "rw-39",
+   "repo": "realworld",
+   "path": "src/main/java/io/spring/core/user/UserRepository.java",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 14,
+   "ranks": {
+    "keyword": null,
+    "vector": 33,
+    "graph": 32,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 497,
+   "lines": 22,
+   "usable_chunks": 2,
+   "skeleton_chars": 151,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "mt-10",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsAdminController.java",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "budget_skipped",
+   "sub": "budget_skipped",
+   "cand_rank": 7,
+   "llm_rank": 13,
+   "live_pos": 13,
+   "base_pos": 7,
+   "cutoff": 21,
+   "ranks": {
+    "keyword": null,
+    "vector": 1,
+    "graph": 24,
+    "llm_pick": 7
+   },
+   "in_llm_pick": true,
+   "in_baseline_bundle": true,
+   "category": "controller",
+   "bytes": 8495,
+   "lines": 207,
+   "usable_chunks": 13,
+   "skeleton_chars": 1167,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "mt-13",
+   "repo": "mall-tiny",
+   "path": "src/main/resources/mapper/ums/UmsResourceMapper.xml",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 18,
+   "ranks": {
+    "keyword": null,
+    "vector": 26,
+    "graph": 45,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 1964,
+   "lines": 54,
+   "usable_chunks": 4,
+   "skeleton_chars": 377,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "mt-13",
+   "repo": "mall-tiny",
+   "path": "src/main/resources/mapper/ums/UmsMenuMapper.xml",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 20,
+   "llm_rank": 19,
+   "live_pos": 19,
+   "base_pos": 20,
+   "cutoff": 18,
+   "ranks": {
+    "keyword": null,
+    "vector": 2,
+    "graph": 44,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "constants/enum",
+   "bytes": 2173,
+   "lines": 62,
+   "usable_chunks": 4,
+   "skeleton_chars": 353,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "mt-14",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/common/exception/Asserts.java",
+   "check": false,
+   "n_exp": 6,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 16,
+   "ranks": {
+    "keyword": null,
+    "vector": 34,
+    "graph": null,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 410,
+   "lines": 19,
+   "usable_chunks": 2,
+   "skeleton_chars": 228,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "mt-25",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/common/config/BaseRedisConfig.java",
+   "check": true,
+   "n_exp": 3,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_retriever",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 26,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": null,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "config/util/common",
+   "bytes": 3200,
+   "lines": 69,
+   "usable_chunks": 5,
+   "skeleton_chars": 668,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "mt-30",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsResourceController.java",
+   "check": false,
+   "n_exp": 2,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 35,
+   "base_pos": 35,
+   "cutoff": 16,
+   "ranks": {
+    "keyword": null,
+    "vector": 21,
+    "graph": 13,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "controller",
+   "bytes": 4122,
+   "lines": 101,
+   "usable_chunks": 7,
+   "skeleton_chars": 1135,
+   "skeleton_truncated": true
+  },
+  {
+   "id": "fe-d-26",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/work-order/useWorkOrderBoard.ts",
+   "check": false,
+   "n_exp": 7,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 17,
+   "ranks": {
+    "keyword": 172,
+    "vector": null,
+    "graph": 31,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "hook",
+   "bytes": 5438,
+   "lines": 155,
+   "usable_chunks": 10,
+   "skeleton_chars": 469,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-d-28",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/product-defect/defectBoardHelpers.ts",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 93,
+    "vector": null,
+    "graph": 27,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "page",
+   "bytes": 3231,
+   "lines": 87,
+   "usable_chunks": 6,
+   "skeleton_chars": 435,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-e-16",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useDebouncedValue.ts",
+   "check": false,
+   "n_exp": 3,
+   "request_type": "change",
+   "needs_graph": true,
+   "class": "rerank_low",
+   "sub": "rerank_low",
+   "cand_rank": 18,
+   "llm_rank": 17,
+   "live_pos": 17,
+   "base_pos": 18,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 101,
+    "llm_pick": 18
+   },
+   "in_llm_pick": true,
+   "in_baseline_bundle": false,
+   "category": "hook",
+   "bytes": 1018,
+   "lines": 27,
+   "usable_chunks": 2,
+   "skeleton_chars": 149,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-e-22",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useClientPagedList.ts",
+   "check": false,
+   "n_exp": 4,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 15,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 155,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "hook",
+   "bytes": 1651,
+   "lines": 55,
+   "usable_chunks": 4,
+   "skeleton_chars": 260,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "fe-e-28",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/utils/dateToday.ts",
+   "check": false,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 148,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "config/util/common",
+   "bytes": 1608,
+   "lines": 41,
+   "usable_chunks": 3,
+   "skeleton_chars": 291,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-d-05",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "feature",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_41plus",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 46,
+   "base_pos": 46,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 83,
+    "vector": null,
+    "graph": 17,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-d-07",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "n_exp": 2,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 58,
+    "vector": null,
+    "graph": null,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-d-09",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 31,
+   "base_pos": 31,
+   "cutoff": 11,
+   "ranks": {
+    "keyword": 87,
+    "vector": null,
+    "graph": 7,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-d-26",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 12,
+   "ranks": {
+    "keyword": 121,
+    "vector": null,
+    "graph": 21,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-d-30",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/purchase/repository/PurchaseOrderDetailRepository.java",
+   "check": false,
+   "n_exp": 6,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 19,
+   "ranks": {
+    "keyword": 91,
+    "vector": 22,
+    "graph": 42,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "repository/mapper",
+   "bytes": 1240,
+   "lines": 34,
+   "usable_chunks": 3,
+   "skeleton_chars": 615,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-d-30",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/purchase/entity/PurchaseOrderDetail.java",
+   "check": false,
+   "n_exp": 6,
+   "request_type": "bugfix",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "no_vote",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": null,
+   "base_pos": null,
+   "cutoff": 19,
+   "ranks": {
+    "keyword": null,
+    "vector": null,
+    "graph": 30,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "entity",
+   "bytes": 1674,
+   "lines": 69,
+   "usable_chunks": 5,
+   "skeleton_chars": 1041,
+   "skeleton_truncated": false
+  },
+  {
+   "id": "be-e-12",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "n_exp": 5,
+   "request_type": "policy",
+   "needs_graph": true,
+   "class": "outside_top30",
+   "sub": "fused_31_40",
+   "cand_rank": null,
+   "llm_rank": null,
+   "live_pos": 37,
+   "base_pos": 37,
+   "cutoff": 13,
+   "ranks": {
+    "keyword": 21,
+    "vector": null,
+    "graph": 7,
+    "llm_pick": null
+   },
+   "in_llm_pick": false,
+   "in_baseline_bundle": false,
+   "category": "error/exception",
+   "bytes": 3337,
+   "lines": 48,
+   "usable_chunks": 3,
+   "skeleton_chars": 324,
+   "skeleton_truncated": false
+  }
+ ],
+ "patterns": {
+  "total": 1389,
+  "misses": 53,
+  "by_repo": {
+   "mall-tiny": "6/112 (5.4%)",
+   "mes-backend": "30/588 (5.1%)",
+   "mes-fe": "15/569 (2.6%)",
+   "realworld": "2/120 (1.7%)"
+  },
+  "by_split_mes": {
+   "check-MES": "22/568 (3.9%)",
+   "check-other": "6/126 (4.8%)",
+   "pick-MES": "23/589 (3.9%)",
+   "pick-other": "2/106 (1.9%)"
+  },
+  "by_nexp": {
+   "1": "1/98 (1.0%)",
+   "2-3": "15/585 (2.6%)",
+   "4-5": "22/505 (4.4%)",
+   "6+": "15/201 (7.5%)"
+  },
+  "by_rt": {
+   "bugfix": "10/265 (3.8%)",
+   "change": "10/316 (3.2%)",
+   "feature": "12/475 (2.5%)",
+   "policy": "21/333 (6.3%)"
+  },
+  "by_ng": {
+   "false": "0/344 (0.0%)",
+   "true": "53/1045 (5.1%)"
+  },
+  "by_cat": {
+   "component": "2/44 (4.5%)",
+   "config/util/common": "3/58 (5.2%)",
+   "constants/enum": "2/25 (8.0%)",
+   "controller": "2/31 (6.5%)",
+   "dto": "1/81 (1.2%)",
+   "entity": "7/125 (5.6%)",
+   "error/exception": "9/39 (23.1%)",
+   "fe-api": "0/56 (0.0%)",
+   "hook": "5/123 (4.1%)",
+   "other": "2/91 (2.2%)",
+   "page": "4/263 (1.5%)",
+   "repository/mapper": "9/143 (6.3%)",
+   "service": "6/253 (2.4%)",
+   "store/context": "0/4 (0.0%)",
+   "types/model": "1/53 (1.9%)"
+  },
+  "by_kind": {
+   "modify": "21/837 (2.5%)",
+   "other": "9/253 (3.6%)",
+   "reference": "18/262 (6.9%)",
+   "unknown": "5/37 (13.5%)"
+  },
+  "by_size": {
+   "10KB+": "9/242 (3.7%)",
+   "2-5KB": "22/549 (4.0%)",
+   "5-10KB": "9/272 (3.3%)",
+   "<2KB": "13/326 (4.0%)"
+  },
+  "by_sk_trunc": {
+   "false": "38/973 (3.9%)",
+   "true": "15/416 (3.6%)"
+  },
+  "miss_cases": 48,
+  "cls_total": {
+   "no_vote": 21,
+   "budget_skipped": 3,
+   "rerank_low": 7,
+   "fused_31_40": 14,
+   "fused_41plus": 7,
+   "no_retriever": 1
+  },
+  "cls_by_repo": {
+   "mes-fe": {
+    "no_vote": 9,
+    "budget_skipped": 2,
+    "rerank_low": 2,
+    "fused_31_40": 1,
+    "fused_41plus": 1
+   },
+   "mes-backend": {
+    "fused_31_40": 12,
+    "fused_41plus": 6,
+    "no_vote": 9,
+    "rerank_low": 3
+   },
+   "realworld": {
+    "rerank_low": 1,
+    "no_vote": 1
+   },
+   "mall-tiny": {
+    "budget_skipped": 1,
+    "no_vote": 2,
+    "rerank_low": 1,
+    "no_retriever": 1,
+    "fused_31_40": 1
+   }
+  },
+  "cls_by_check": {
+   "check-MES": {
+    "no_vote": 9,
+    "budget_skipped": 1,
+    "rerank_low": 2,
+    "fused_41plus": 3,
+    "fused_31_40": 7
+   },
+   "pick-MES": {
+    "no_vote": 9,
+    "fused_31_40": 6,
+    "budget_skipped": 1,
+    "fused_41plus": 4,
+    "rerank_low": 3
+   },
+   "check-other": {
+    "rerank_low": 2,
+    "no_vote": 2,
+    "budget_skipped": 1,
+    "no_retriever": 1
+   },
+   "pick-other": {
+    "no_vote": 1,
+    "fused_31_40": 1
+   }
+  },
+  "cls_by_nexp": {
+   "4-5": {
+    "no_vote": 9,
+    "fused_31_40": 4,
+    "budget_skipped": 2,
+    "fused_41plus": 4,
+    "rerank_low": 3
+   },
+   "2-3": {
+    "no_vote": 4,
+    "budget_skipped": 1,
+    "fused_41plus": 2,
+    "fused_31_40": 5,
+    "rerank_low": 2,
+    "no_retriever": 1
+   },
+   "6+": {
+    "rerank_low": 2,
+    "fused_31_40": 4,
+    "no_vote": 8,
+    "fused_41plus": 1
+   },
+   "1": {
+    "fused_31_40": 1
+   }
+  },
+  "cls_by_rt": {
+   "policy": {
+    "no_vote": 9,
+    "rerank_low": 4,
+    "fused_41plus": 2,
+    "fused_31_40": 6
+   },
+   "change": {
+    "no_vote": 4,
+    "fused_41plus": 1,
+    "fused_31_40": 4,
+    "rerank_low": 1
+   },
+   "bugfix": {
+    "budget_skipped": 2,
+    "fused_31_40": 2,
+    "fused_41plus": 2,
+    "rerank_low": 1,
+    "no_retriever": 1,
+    "no_vote": 2
+   },
+   "feature": {
+    "no_vote": 6,
+    "fused_31_40": 2,
+    "budget_skipped": 1,
+    "fused_41plus": 2,
+    "rerank_low": 1
+   }
+  },
+  "cls_by_cat": {
+   "page": {
+    "no_vote": 3,
+    "rerank_low": 1
+   },
+   "types/model": {
+    "no_vote": 1
+   },
+   "config/util/common": {
+    "budget_skipped": 1,
+    "no_retriever": 1,
+    "no_vote": 1
+   },
+   "constants/enum": {
+    "no_vote": 1,
+    "rerank_low": 1
+   },
+   "component": {
+    "no_vote": 1,
+    "fused_31_40": 1
+   },
+   "hook": {
+    "budget_skipped": 1,
+    "fused_41plus": 1,
+    "no_vote": 2,
+    "rerank_low": 1
+   },
+   "repository/mapper": {
+    "fused_31_40": 3,
+    "no_vote": 4,
+    "fused_41plus": 2
+   },
+   "entity": {
+    "fused_41plus": 2,
+    "no_vote": 3,
+    "fused_31_40": 1,
+    "rerank_low": 1
+   },
+   "error/exception": {
+    "fused_31_40": 3,
+    "fused_41plus": 2,
+    "no_vote": 4
+   },
+   "service": {
+    "fused_31_40": 4,
+    "rerank_low": 2
+   },
+   "dto": {
+    "no_vote": 1
+   },
+   "other": {
+    "fused_31_40": 1,
+    "rerank_low": 1
+   },
+   "controller": {
+    "budget_skipped": 1,
+    "fused_31_40": 1
+   }
+  },
+  "cls_by_kind": {
+   "modify": {
+    "no_vote": 8,
+    "fused_31_40": 5,
+    "fused_41plus": 3,
+    "rerank_low": 3,
+    "budget_skipped": 1,
+    "no_retriever": 1
+   },
+   "reference": {
+    "budget_skipped": 2,
+    "no_vote": 8,
+    "fused_31_40": 5,
+    "fused_41plus": 2,
+    "rerank_low": 1
+   },
+   "unknown": {
+    "rerank_low": 2,
+    "no_vote": 2,
+    "fused_31_40": 1
+   },
+   "other": {
+    "fused_41plus": 2,
+    "fused_31_40": 3,
+    "rerank_low": 1,
+    "no_vote": 3
+   }
+  },
+  "miss_paths_repeated": {
+   "ShipmentOrderDetailRepository.java": 2,
+   "PriceType.java": 2,
+   "ErrorCode.java": 7,
+   "ItemRepository.java": 2
+  },
+  "miss_bytes_median": 3337,
+  "all_bytes_median": 3993,
+  "graph_rank_outside": [
+   6,
+   7,
+   7,
+   8,
+   8,
+   8,
+   9,
+   9,
+   12,
+   12,
+   13,
+   17,
+   17,
+   19,
+   20,
+   20,
+   21,
+   21,
+   23,
+   23,
+   27,
+   28,
+   30,
+   31,
+   32,
+   32,
+   32,
+   39,
+   42,
+   43,
+   45,
+   48,
+   51,
+   58,
+   80,
+   148,
+   155,
+   209
+  ],
+  "graph_top20_outside": 16,
+  "kw_top20_outside": 5,
+  "vec_top20_outside": 0
+ },
+ "simulation": {
+  "baseline": "S0 = 재현한 rerank_fill(32,000바이트·40조각·파일당 3조각)",
+  "fidelity": {
+   "bundle_file_set_equal": "220/476",
+   "recall_differs_cases": 1,
+   "recall_sim_all": 0.9719,
+   "recall_stored_all": 0.9715
+  },
+  "variants": {
+   "S0": {
+    "pick_recall": 0.9717100633356791,
+    "check_recall": 0.9712099125364432,
+    "pick_prec": 0.1839488005635499,
+    "check_prec": 0.18476712113416793,
+    "check_files": 12.122448979591837,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0,
+     "lo": 0.0,
+     "hi": 0.0
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.0,
+     "lo": 0.0,
+     "hi": 0.0
+    },
+    "gain_lost_all": [
+     0,
+     0
+    ],
+    "n_all": 476
+   },
+   "base_sim": {
+    "pick_recall": 0.9345238095238095,
+    "check_recall": 0.9467079689018465,
+    "pick_prec": 0.17586134807592357,
+    "check_prec": 0.18028104098782372,
+    "check_files": 11.928571428571429,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": -0.024501943634596696,
+     "lo": -0.0402332361516035,
+     "hi": -0.011564625850340135
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.004486080146344252,
+     "lo": -0.008815820284157618,
+     "hi": -0.0005541639732816203
+    },
+    "gain_lost_all": [
+     2,
+     56
+    ],
+    "n_all": 476
+   },
+   "plus3files": {
+    "pick_recall": 0.9729415904292752,
+    "check_recall": 0.9729105928085521,
+    "pick_prec": 0.1538094548164093,
+    "check_prec": 0.15430406811847547,
+    "check_files": 15.122448979591837,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0017006802721088437,
+     "lo": 0.0,
+     "hi": 0.00510204081632653
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.030463053015692496,
+     "lo": -0.032866802977215566,
+     "hi": -0.028141000712990038
+    },
+    "gain_lost_all": [
+     5,
+     0
+    ],
+    "n_all": 476
+   },
+   "plus5files": {
+    "pick_recall": 0.9745836265540698,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.13877596403438747,
+    "check_prec": 0.139424027756466,
+    "check_files": 17.122448979591837,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.04534309337770196,
+     "lo": -0.04889151442865034,
+     "hi": -0.04189707336130379
+    },
+    "gain_lost_all": [
+     8,
+     0
+    ],
+    "n_all": 476
+   },
+   "plus10files": {
+    "pick_recall": 0.9755688482289467,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.11139746409718566,
+    "check_prec": 0.11160730717407735,
+    "check_files": 22.122448979591837,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.07315981396009058,
+     "lo": -0.07867301324097085,
+     "hi": -0.06775378384087084
+    },
+    "gain_lost_all": [
+     9,
+     0
+    ],
+    "n_all": 476
+   },
+   "budget_x1.25": {
+    "pick_recall": 0.9729415904292752,
+    "check_recall": 0.9729105928085521,
+    "pick_prec": 0.1542857463614605,
+    "check_prec": 0.15423739671307118,
+    "check_files": 15.112244897959183,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0017006802721088437,
+     "lo": 0.0,
+     "hi": 0.00510204081632653
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.030529724421096763,
+     "lo": -0.03342878263701857,
+     "hi": -0.02782335196465322
+    },
+    "gain_lost_all": [
+     5,
+     0
+    ],
+    "n_all": 476
+   },
+   "budget_x1.5": {
+    "pick_recall": 0.9755688482289467,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.13189317036303316,
+    "check_prec": 0.13295782772181455,
+    "check_files": 18.102040816326532,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.0518092934123534,
+     "lo": -0.05606704781407272,
+     "hi": -0.04773045220815576
+    },
+    "gain_lost_all": [
+     9,
+     0
+    ],
+    "n_all": 476
+   },
+   "per_file2": {
+    "pick_recall": 0.9745836265540698,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.1397815366686692,
+    "check_prec": 0.14000348715471606,
+    "check_files": 17.06122448979592,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.044763633979451885,
+     "lo": -0.048550930506804965,
+     "hi": -0.04105221691091566
+    },
+    "gain_lost_all": [
+     8,
+     0
+    ],
+    "n_all": 476
+   },
+   "per_file1": {
+    "pick_recall": 0.9777855969974196,
+    "check_recall": 0.9771622934888241,
+    "pick_prec": 0.08185876333534463,
+    "check_prec": 0.0816346979044783,
+    "check_files": 31.591836734693878,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.005952380952380953,
+     "lo": 0.0008503401360544216,
+     "hi": 0.012755102040816327
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.10313242322968963,
+     "lo": -0.11082317997131673,
+     "hi": -0.09556958303051073
+    },
+    "gain_lost_all": [
+     15,
+     0
+    ],
+    "n_all": 476
+   },
+   "per_file2_x1.25": {
+    "pick_recall": 0.9755688482289467,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.11496530289633738,
+    "check_prec": 0.11469013470344437,
+    "check_files": 21.505102040816325,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.07007698643072358,
+     "lo": -0.07546576456693764,
+     "hi": -0.0647614100585289
+    },
+    "gain_lost_all": [
+     9,
+     0
+    ],
+    "n_all": 476
+   },
+   "force_top10": {
+    "pick_recall": 0.9717100633356791,
+    "check_recall": 0.9712099125364432,
+    "pick_prec": 0.1839488005635499,
+    "check_prec": 0.18476712113416793,
+    "check_files": 12.122448979591837,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0,
+     "lo": 0.0,
+     "hi": 0.0
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.0,
+     "lo": 0.0,
+     "hi": 0.0
+    },
+    "gain_lost_all": [
+     0,
+     0
+    ],
+    "n_all": 476
+   },
+   "force_top15": {
+    "pick_recall": 0.9729415904292752,
+    "check_recall": 0.9737609329446064,
+    "pick_prec": 0.15419295364848903,
+    "check_prec": 0.154359112065879,
+    "check_files": 15.142857142857142,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.002551020408163265,
+     "lo": 0.0,
+     "hi": 0.006802721088435375
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.03040800906828897,
+     "lo": -0.03335525288773694,
+     "hi": -0.027646416191307838
+    },
+    "gain_lost_all": [
+     4,
+     0
+    ],
+    "n_all": 476
+   },
+   "rules1": {
+    "pick_recall": 0.9717100633356791,
+    "check_recall": 0.9712099125364432,
+    "pick_prec": 0.20625306548951872,
+    "check_prec": 0.2072299299340116,
+    "check_files": 12.479591836734693,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0,
+     "lo": 0.0,
+     "hi": 0.0
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.022462808799843616,
+     "lo": 0.020325796402477076,
+     "hi": 0.024637954582432377
+    },
+    "gain_lost_all": [
+     2,
+     0
+    ],
+    "n_all": 476
+   },
+   "adapt_pick8_x1.5": {
+    "pick_recall": 0.9755688482289467,
+    "check_recall": 0.9729105928085521,
+    "pick_prec": 0.1520451632859687,
+    "check_prec": 0.15327787721925867,
+    "check_files": 15.193877551020408,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0017006802721088437,
+     "lo": 0.0,
+     "hi": 0.00510204081632653
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.031489243914909266,
+     "lo": -0.036965714273625425,
+     "hi": -0.0262019480104855
+    },
+    "gain_lost_all": [
+     7,
+     0
+    ],
+    "n_all": 476
+   },
+   "adapt_pick8_plus5": {
+    "pick_recall": 0.9745836265540698,
+    "check_recall": 0.9729105928085521,
+    "pick_prec": 0.15614222901603372,
+    "check_prec": 0.15704211130006449,
+    "check_files": 14.698979591836734,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0017006802721088437,
+     "lo": 0.0,
+     "hi": 0.00510204081632653
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.027725009834103472,
+     "lo": -0.032485434167883465,
+     "hi": -0.023166320329593534
+    },
+    "gain_lost_all": [
+     6,
+     0
+    ],
+    "n_all": 476
+   },
+   "oracle_nexp4_plus5": {
+    "pick_recall": 0.9729415904292752,
+    "check_recall": 0.9720602526724975,
+    "pick_prec": 0.16110407572656602,
+    "check_prec": 0.16207585874492111,
+    "check_files": 13.627551020408163,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.0008503401360544216,
+     "lo": 0.0,
+     "hi": 0.0025510204081632647
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.022691262389246847,
+     "lo": -0.02773375816316677,
+     "hi": -0.01779464666757742
+    },
+    "gain_lost_all": [
+     5,
+     0
+    ],
+    "n_all": 476
+   },
+   "mix_top10_then_base": {
+    "pick_recall": 0.9696868402533426,
+    "check_recall": 0.9695092322643343,
+    "pick_prec": 0.18388296963347672,
+    "check_prec": 0.18548663513024258,
+    "check_files": 12.076530612244898,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": -0.0017006802721088437,
+     "lo": -0.00510204081632653,
+     "hi": 0.0
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.0007195139960746199,
+     "lo": -0.0008895224756569294,
+     "hi": 0.002289665866346538
+    },
+    "gain_lost_all": [
+     2,
+     7
+    ],
+    "n_all": 476
+   },
+   "mix_interleave": {
+    "pick_recall": 0.9667253108139808,
+    "check_recall": 0.9665330417881439,
+    "pick_prec": 0.1834660610486458,
+    "check_prec": 0.18594050257465622,
+    "check_files": 11.943877551020408,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": -0.00467687074829932,
+     "lo": -0.010629251700680274,
+     "hi": 0.0
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.0011733814404882826,
+     "lo": -0.0007837063396787285,
+     "hi": 0.003091456362764885
+    },
+    "gain_lost_all": [
+     2,
+     12
+    ],
+    "n_all": 476
+   },
+   "mix_rrf": {
+    "pick_recall": 0.9599519117992025,
+    "check_recall": 0.9633867832847425,
+    "pick_prec": 0.18178735685255534,
+    "check_prec": 0.185074318188814,
+    "check_files": 11.923469387755102,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": -0.007823129251700681,
+     "lo": -0.01624149659863946,
+     "hi": -0.00034013605442176863
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.000307197054646034,
+     "lo": -0.0023587594378410705,
+     "hi": 0.0028848627363033136
+    },
+    "gain_lost_all": [
+     3,
+     19
+    ],
+    "n_all": 476
+   },
+   "filelevel_top15": {
+    "pick_recall": 0.9729415904292752,
+    "check_recall": 0.9737609329446064,
+    "pick_prec": 0.1865353037766831,
+    "check_prec": 0.18639455782312925,
+    "check_files": 15.0,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.002551020408163265,
+     "lo": 0.0,
+     "hi": 0.006802721088435375
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.0016274366889613007,
+     "lo": -0.0001662340760479991,
+     "hi": 0.0034568222893553045
+    },
+    "gain_lost_all": [
+     4,
+     3
+    ],
+    "n_all": 476
+   },
+   "filelevel_top20": {
+    "pick_recall": 0.9755688482289467,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.14039408866995073,
+    "check_prec": 0.14005102040816325,
+    "check_files": 20.0,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.04471610072600468,
+     "lo": -0.04858099833339929,
+     "hi": -0.040977311254172
+    },
+    "gain_lost_all": [
+     9,
+     0
+    ],
+    "n_all": 476
+   },
+   "filelevel_top30": {
+    "pick_recall": 0.9755688482289467,
+    "check_recall": 0.9763119533527697,
+    "pick_prec": 0.09359605911330049,
+    "check_prec": 0.09336734693877552,
+    "check_files": 30.0,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.00510204081632653,
+     "lo": 0.0,
+     "hi": 0.011904761904761906
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.09139977419539244,
+     "lo": -0.09834517598248091,
+     "hi": -0.08462690021063371
+    },
+    "gain_lost_all": [
+     9,
+     0
+    ],
+    "n_all": 476
+   },
+   "vote2_check": {
+    "pick_recall": null,
+    "check_recall": 0.9754616132167153,
+    "pick_prec": null,
+    "check_prec": 0.18504602390406713,
+    "check_files": 12.14795918367347,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": 0.004251700680272109,
+     "lo": 0.0,
+     "hi": 0.011054421768707485
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": 0.0002789027698991681,
+     "lo": -0.0010868770585157135,
+     "hi": 0.001753050121147359
+    },
+    "gain_lost_all": [
+     5,
+     0
+    ],
+    "n_all": 236
+   },
+   "content_path_rrf_check": {
+    "pick_recall": null,
+    "check_recall": 0.9667881438289602,
+    "pick_prec": null,
+    "check_prec": 0.18366867351336139,
+    "check_files": 12.153061224489797,
+    "check_vs_S0": {
+     "n": 196,
+     "mean": -0.004421768707482994,
+     "lo": -0.011904761904761906,
+     "hi": 0.002380952380952381
+    },
+    "check_prec_vs_S0": {
+     "n": 196,
+     "mean": -0.0010984476208065633,
+     "lo": -0.0032545435756720256,
+     "hi": 0.0009878951580632263
+    },
+    "gain_lost_all": [
+     3,
+     6
+    ],
+    "n_all": 236
+   }
+  }
+ },
+ "paid_upper_bounds": {
+  "check_mes": {
+   "S0": 0.9712,
+   "rerank_top30_ceiling": 0.9763,
+   "rerank_n40": 0.9801,
+   "rerank_n40_placement_adjusted": 0.98,
+   "rerank_n50": 0.9836,
+   "add_graph_top20": 0.9819,
+   "all_voted_pool": 0.9887
+  },
+  "pick_mes": {
+   "S0": 0.9707,
+   "rerank_top30_ceiling": 0.9756,
+   "rerank_n40": 0.9809,
+   "rerank_n50": 0.9836,
+   "add_graph_top20": 0.9871,
+   "all_voted_pool": 0.9887
+  },
+  "placement_rate_in_candidates": "1336/1346",
+  "voted_pool_size": {
+   "mean": 45.8,
+   "median": 47,
+   "min": 26,
+   "max": 63
+  }
+ }
+}
