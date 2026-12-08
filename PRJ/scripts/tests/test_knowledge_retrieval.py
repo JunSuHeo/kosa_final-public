@@ -369,3 +369,78 @@ def test_miss_report_classifies_each_missed_file_once():
                                                        ("deep", "ranked_no_vote"), ("none", "no_candidate")]
     assert rows[0]["in_baseline"] and rows[0]["ranks"] == {"llm_pick": 1}
     assert mr.counts(rows)["all"] == {"files": 5, "cases": 1, **{name: 1 for name in mr.CLASSES}}
+
+
+def test_content_rerank_skeleton_keeps_comment_imports_and_declarations_within_the_cap():
+    import content_rerank as cr
+    java = "\n".join(["/**", " * 설비 점검 이력 서비스", " */", "package com.mes.facility;",
+                      *[f"import com.mes.dto.D{i};" for i in range(10)], "@Service", "public class FacilityService {",
+                      "    private final FacilityRepository repository;", "    if (x) {", "    public List<Dto> list(Long id) {",
+                      '    String key = "sk-proj-abcdefghijklmnopqrstuvwxyz";', "        return repository.findAll();", "}"])
+    out = cr.skeleton(java).splitlines()
+    assert out[0] == "* 설비 점검 이력 서비스" and out[1] == "package com.mes.facility;" and len(out) == 1 + 6 + 4
+    assert "@Service" in out and "public List<Dto> list(Long id) {" in out and not any("sk-proj" in l or "if (" in l for l in out)
+    ts = "const css = \x60\n  * { margin: 0; }\n\x60;\nexport function Page() {\n  const [a, b] = useState();\n  fetchList() {\n}"
+    assert cr.skeleton(ts).splitlines() == ["const css = \x60", "export function Page() {", "fetchList() {"]
+    assert cr.skeleton("a: 1\nb: 2\n") == "a: 1\nb: 2"  # no declaration: the first lines
+    capped = cr.skeleton("\n".join(f"export const name_{i} = {i};" for i in range(200)), cap=100)
+    assert len(capped) <= 102 and capped.endswith("…")
+
+
+def test_content_rerank_candidates_parse_and_full_ranking():
+    import content_rerank as cr
+    order = ["README.md", "a.ts", "gone.ts", "b.ts", "package.json", "c.ts"]
+    assert cr.candidates(order, {"README.md", "a.ts", "b.ts", "c.ts", "package.json"}, 2) == ["a.ts", "b.ts"]
+    assert cr.parse_ranking('{"paths": ["c.ts", "x.ts", "c.ts", "a.ts"]}', ["a.ts", "b.ts", "c.ts"]) == (["c.ts", "a.ts"], 1)
+    with pytest.raises(ValueError):
+        cr.parse_ranking('{"files": []}', ["a.ts"])
+    assert cr.full_ranking(["c.ts", "a.ts"], ["a.ts", "b.ts", "c.ts"]) == ["c.ts", "a.ts", "b.ts"]
+    assert cr.final_order({"keyword": ["k"], "vector": ["v"], "graph": [], "llm_pick": ["p"]})[0] == "p"
+    messages = cr.build_messages("요청", [("a.ts", "export function a() {")], "path")
+    assert "export function" not in messages[1]["content"] and "1. a.ts" in messages[1]["content"]
+
+
+def test_content_rerank_records_each_case_once_and_keeps_failures(tmp_path):
+    import content_rerank as cr
+    case, items = {"id": "k1", "repo": "r", "request": "q"}, [("a.ts", "s"), ("b.ts", "s")]
+    reply = lambda body, key, timeout: (200, {"usage": {"prompt_tokens": 5}, "choices": [
+        {"finish_reason": "stop", "message": {"content": '{"paths": ["b.ts", "a.ts"]}'}}]})
+    record = cr.rerank_one(case, items, "content", tmp_path, "key", reply, "m")
+    assert record["status"] == "ok" and record["paths"] == ["b.ts", "a.ts"] and record["candidates"] == ["a.ts", "b.ts"]
+    again = cr.rerank_one(case, items, "content", tmp_path, "key", lambda *a: (_ for _ in ()).throw(AssertionError("called twice")), "m")
+    assert again["paths"] == ["b.ts", "a.ts"]
+    failed = cr.rerank_one({**case, "id": "k2"}, items, "content", tmp_path, "key", lambda *a: (500, {}), "m")
+    assert failed["status"] == "failed" and failed["error"] == "HTTP 500"
+    golden = {"cases": [{"id": "k1", "request": "q1"}, {"id": "k2", "request": "q2"}]}
+    assert cr.export({"content": tmp_path}, golden)["content"] == {
+        "q1": {"candidates": ["a.ts", "b.ts"], "ranking": ["b.ts", "a.ts"]}, "q2": {"candidates": ["a.ts", "b.ts"], "ranking": None}}
+    assert cr.usage([record, failed])["failed"] == ["k2"] and cr.usage([record, failed])["usage"]["prompt_tokens"] == 5
+
+
+def test_rerank_strategies_reorder_only_the_last_fusion(tmp_path, monkeypatch):
+    from app import repositories
+    ctx, picks = vote_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(repositories, "fuse", ev.recording(repositories.fuse))
+    base = ev.LLM_VOTE["llm_vote_w2"](ctx, "order")
+    order = repositories.fuse(*ev.FUSE_CALLS[-1], weights=[repositories.KEYWORD_WEIGHT, 1, repositories.GRAPH_WEIGHT, 2])
+    files = ctx["snapshot"]["analysis"]["files"]
+    cands = [p for p in order if p in files and p != "README.md"][:6]
+
+    def stored(ranking, candidates=cands):
+        path = tmp_path / f"reranks-{len(ev.RERANKS)}.json"
+        path.write_text(json.dumps({s: {"order": {"candidates": candidates, "ranking": ranking}} for s in ("content", "path", "repeat")}))
+        monkeypatch.setenv("KNOWLEDGE_EVAL_RERANKS", str(path))
+
+    stored(cands)
+    assert ev.RERANK["rerank_fill"](ctx, "order") == base  # identity ranking: llm_vote_w2
+    stored(cands[::-1])
+    filled = [p for p in dict.fromkeys(ev.RERANK["rerank_fill"](ctx, "order")) if p != "README.md"]
+    assert filled[:6] == cands[::-1] and len(ev.FUSE_CALLS[-1]) == 4
+    voted = ev.RERANK["rerank_vote_w4"](ctx, "order")
+    assert voted != base and ev.FUSE_CALLS[-1][4] == cands[::-1]
+    stored(None)
+    assert ev.RERANK["rerank_path_fill"](ctx, "order") == base  # a failed call keeps the default order
+    stored(cands[::-1], cands[1:] + cands[:1])
+    with pytest.raises(RuntimeError, match="candidates differ"):
+        ev.RERANK["rerank_fill_repeat"](ctx, "order")
+    assert repositories.fuse.__name__ == "wrapper" and repositories.LLM_PICK_WEIGHT == 2  # restored
