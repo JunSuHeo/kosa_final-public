@@ -43,3 +43,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [임베딩 모델 비교](2026-12-07-retrieval-embedding-models/README.md)
 - [기능 카드 검색과 로컬 LLM 선택](2026-12-07-retrieval-feature-cards/README.md)
 - [검색 설정 실험과 LLM 파일 찾기 비교](2026-12-07-retrieval-tuning-llm-compare/README.md)
+- [놓친 정답 원인 확정과 LLM 선택 융합 규칙 조정](2026-12-08-retrieval-miss-fusion/README.md)

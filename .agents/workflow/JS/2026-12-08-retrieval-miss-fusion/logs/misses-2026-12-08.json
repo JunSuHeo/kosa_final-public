@@ -1,0 +1,1349 @@
+{
+ "strategy": "llm_vote_w2",
+ "baseline": "hybrid_tests",
+ "counts": {
+  "all": {
+   "files": 105,
+   "cases": 72,
+   "llm_cut": 13,
+   "baseline_dropped": 28,
+   "voted_lost": 42,
+   "ranked_no_vote": 21,
+   "no_candidate": 1
+  },
+  "check": {
+   "files": 52,
+   "cases": 35,
+   "llm_cut": 6,
+   "baseline_dropped": 12,
+   "voted_lost": 22,
+   "ranked_no_vote": 11,
+   "no_candidate": 1
+  },
+  "repo:mes-fe": {
+   "files": 31,
+   "cases": 25,
+   "llm_cut": 5,
+   "baseline_dropped": 6,
+   "voted_lost": 11,
+   "ranked_no_vote": 9,
+   "no_candidate": 0
+  },
+  "repo:mes-backend": {
+   "files": 61,
+   "cases": 37,
+   "llm_cut": 8,
+   "baseline_dropped": 18,
+   "voted_lost": 26,
+   "ranked_no_vote": 9,
+   "no_candidate": 0
+  },
+  "repo:realworld": {
+   "files": 4,
+   "cases": 4,
+   "llm_cut": 0,
+   "baseline_dropped": 1,
+   "voted_lost": 2,
+   "ranked_no_vote": 1,
+   "no_candidate": 0
+  },
+  "repo:mall-tiny": {
+   "files": 9,
+   "cases": 6,
+   "llm_cut": 0,
+   "baseline_dropped": 3,
+   "voted_lost": 3,
+   "ranked_no_vote": 2,
+   "no_candidate": 1
+  }
+ },
+ "misses": [
+  {
+   "id": "fe-a-28",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/material/raw-material/useConsumptionMatrix.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 37,
+    "vector": 22,
+    "graph": 4
+   }
+  },
+  {
+   "id": "fe-a-28",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/api/plcRawApi.ts",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 7,
+    "graph": 13
+   }
+  },
+  {
+   "id": "fe-a-30",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/api/workOrderApi.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 4,
+    "vector": 38,
+    "graph": 11
+   }
+  },
+  {
+   "id": "fe-a-37",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/purchase.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 8,
+    "graph": 11
+   }
+  },
+  {
+   "id": "fe-a-46",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/purchase.ts",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 20,
+    "vector": 33,
+    "graph": 4
+   }
+  },
+  {
+   "id": "fe-a-46",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/material/inventory/StockHistorySection.tsx",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 32
+   }
+  },
+  {
+   "id": "fe-b-22",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/types/production/workResult.interface.ts",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 28
+   }
+  },
+  {
+   "id": "fe-b-27",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/utils/unitConvert.ts",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 32,
+    "graph": 1
+   }
+  },
+  {
+   "id": "fe-b-40",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/eqipment.ts",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 69,
+    "graph": 39
+   }
+  },
+  {
+   "id": "fe-b-42",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/production.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 6,
+    "graph": 11
+   }
+  },
+  {
+   "id": "fe-b-44",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/work-order/WorkOrderMasterForm.tsx",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 22,
+    "vector": 3,
+    "graph": 12
+   }
+  },
+  {
+   "id": "fe-b-44",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/work-order/workOrderEntryHelpers.ts",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 25,
+    "vector": 39,
+    "graph": 21
+   }
+  },
+  {
+   "id": "fe-b-46",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/equipment/periodic-inspection/PeriodicInspectionEditPage.tsx",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 13,
+    "graph": 18
+   }
+  },
+  {
+   "id": "fe-c-12",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/components/common/InputWithLabel.tsx",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 209
+   }
+  },
+  {
+   "id": "fe-c-14",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/measuring.ts",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 7,
+    "vector": 14,
+    "graph": 137
+   }
+  },
+  {
+   "id": "fe-c-16",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/components/common/SelectWithLabel.tsx",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 59,
+    "graph": 9
+   }
+  },
+  {
+   "id": "fe-c-19",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/management/SalesTrendTable.tsx",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 22,
+    "graph": 159,
+    "llm_pick": 17
+   }
+  },
+  {
+   "id": "fe-c-19",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/management/SalesTrendChart.tsx",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 158,
+    "llm_pick": 16
+   }
+  },
+  {
+   "id": "fe-c-19",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/management/PurchaseTrendChart.tsx",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 162,
+    "llm_pick": 19
+   }
+  },
+  {
+   "id": "fe-c-21",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/components/common/PageHeader.tsx",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 9,
+    "graph": 4
+   }
+  },
+  {
+   "id": "fe-c-45",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useCrudForm.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 28,
+    "graph": 17
+   }
+  },
+  {
+   "id": "be-a-10",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentOrderDetailRepository.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 36,
+    "graph": 8
+   }
+  },
+  {
+   "id": "be-a-36",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkResultService.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 9,
+    "vector": 3,
+    "graph": 39
+   }
+  },
+  {
+   "id": "be-a-36",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/dto/WorkResultDto.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 1,
+    "vector": 23
+   }
+  },
+  {
+   "id": "be-a-36",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/repository/ProductionWorkResultRepository.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 8,
+    "vector": 1,
+    "graph": 95
+   }
+  },
+  {
+   "id": "be-a-43",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/entity/WorkOrder.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 12
+   }
+  },
+  {
+   "id": "be-a-50",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/facility/entity/FacilityRegularCheck.java",
+   "check": true,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 29,
+    "vector": 15,
+    "graph": 56,
+    "llm_pick": 9
+   }
+  },
+  {
+   "id": "be-a-50",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/facility/entity/FacilityDailyCheck.java",
+   "check": true,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 27,
+    "vector": 10,
+    "graph": 86,
+    "llm_pick": 13
+   }
+  },
+  {
+   "id": "be-b-11",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 186,
+    "vector": 38,
+    "graph": 20
+   }
+  },
+  {
+   "id": "be-b-13",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 44,
+    "vector": 7,
+    "graph": 23
+   }
+  },
+  {
+   "id": "be-b-13",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 47,
+    "graph": 9
+   }
+  },
+  {
+   "id": "be-b-15",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/UnitPrice.java",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 123
+   }
+  },
+  {
+   "id": "be-b-15",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/entity/PriceType.java",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 28
+   }
+  },
+  {
+   "id": "be-b-16",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardLogisticsService.java",
+   "check": true,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 38,
+    "graph": 26,
+    "llm_pick": 6
+   }
+  },
+  {
+   "id": "be-b-16",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentResultRepository.java",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 104,
+    "vector": 36,
+    "graph": 32
+   }
+  },
+  {
+   "id": "be-b-16",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentPlanRepository.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 19,
+    "vector": 7,
+    "graph": 3
+   }
+  },
+  {
+   "id": "be-b-17",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/stock/repository/ProductStockHistoryRepository.java",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 22,
+    "llm_pick": 8
+   }
+  },
+  {
+   "id": "be-b-17",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentOrderDetail.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 30,
+    "vector": 33,
+    "graph": 6
+   }
+  },
+  {
+   "id": "be-b-17",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentStatus.java",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 124,
+    "graph": 23,
+    "llm_pick": 12
+   }
+  },
+  {
+   "id": "be-b-18",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentOrderDetail.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 89,
+    "vector": 4,
+    "graph": 15
+   }
+  },
+  {
+   "id": "be-b-18",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/repository/ShipmentOrderDetailRepository.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 92,
+    "graph": 19
+   }
+  },
+  {
+   "id": "be-b-20",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 63,
+    "graph": 20
+   }
+  },
+  {
+   "id": "be-b-27",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/sales/service/SalesStatusService.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 24,
+    "vector": 1
+   }
+  },
+  {
+   "id": "be-b-27",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/sales/dto/SalesStatusDto.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 21,
+    "vector": 5
+   }
+  },
+  {
+   "id": "be-b-34",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentOrder.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 95,
+    "graph": 8
+   }
+  },
+  {
+   "id": "be-b-34",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/entity/ShipmentOrderDetail.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 96,
+    "vector": 17,
+    "graph": 9
+   }
+  },
+  {
+   "id": "be-b-35",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/service/UnitPriceService.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 7,
+    "vector": 33,
+    "graph": 48
+   }
+  },
+  {
+   "id": "be-b-35",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/unitprice/dto/UnitPriceDto.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 2,
+    "graph": 141
+   }
+  },
+  {
+   "id": "be-b-44",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/purchase/repository/PurchaseOrderDetailRepository.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 30,
+    "vector": 10,
+    "graph": 32
+   }
+  },
+  {
+   "id": "be-b-44",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/customer/repository/CustomerRepository.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 8
+   }
+  },
+  {
+   "id": "be-b-46",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 51,
+    "vector": 27,
+    "graph": 29,
+    "llm_pick": 13
+   }
+  },
+  {
+   "id": "be-b-46",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkOrderService.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 35,
+    "vector": 14,
+    "graph": 5
+   }
+  },
+  {
+   "id": "be-b-49",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/sales/entity/SalesOrder.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 64,
+    "vector": 7,
+    "graph": 44
+   }
+  },
+  {
+   "id": "be-b-50",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/shipment/service/ShipmentResultService.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 4,
+    "vector": 4,
+    "graph": 33
+   }
+  },
+  {
+   "id": "be-b-50",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/quality/entity/InspectionResult.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 3,
+    "graph": 23
+   }
+  },
+  {
+   "id": "be-c-13",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/item/entity/Item.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 66,
+    "graph": 2
+   }
+  },
+  {
+   "id": "be-c-13",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/item/repository/ItemRepository.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 67,
+    "graph": 12
+   }
+  },
+  {
+   "id": "be-c-22",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardFactoryService.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 5,
+    "vector": 25,
+    "graph": 15
+   }
+  },
+  {
+   "id": "be-c-23",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardSupport.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 11,
+    "graph": 58
+   }
+  },
+  {
+   "id": "be-c-23",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardLogisticsService.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 8
+   }
+  },
+  {
+   "id": "be-c-24",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/user/service/UserAuthService.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 12,
+    "vector": 39,
+    "graph": 7
+   }
+  },
+  {
+   "id": "be-c-31",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/commoninfo/repository/CommonDetailRepository.java",
+   "check": true,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 34,
+    "vector": 25,
+    "graph": 6,
+    "llm_pick": 7
+   }
+  },
+  {
+   "id": "be-c-31",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/item/repository/ItemRepository.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 14,
+    "vector": 33,
+    "graph": 23
+   }
+  },
+  {
+   "id": "be-c-33",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/user/controller/UserAuthController.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 1,
+    "vector": 8,
+    "graph": 44
+   }
+  },
+  {
+   "id": "be-c-37",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/GlobalExceptionHandler.java",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 51
+   }
+  },
+  {
+   "id": "be-c-41",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/user/service/UserAuthService.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 14,
+    "vector": 4,
+    "graph": 9
+   }
+  },
+  {
+   "id": "be-c-41",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/activitylog/service/UserActivityLogService.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 17,
+    "vector": 14,
+    "graph": 3
+   }
+  },
+  {
+   "id": "be-c-42",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/user/dto/UserAuthDto.java",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 90,
+    "vector": 5,
+    "graph": 18
+   }
+  },
+  {
+   "id": "be-c-43",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardLogisticsService.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 27,
+    "graph": 7
+   }
+  },
+  {
+   "id": "be-c-43",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/dto/DashboardDto.java",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 25,
+    "vector": 36,
+    "graph": 80
+   }
+  },
+  {
+   "id": "be-c-48",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/dashboard/service/DashboardKpiService.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 12,
+    "graph": 43
+   }
+  },
+  {
+   "id": "be-c-48",
+   "repo": "mes-backend",
+   "path": "mes_dashboard/src/views/ThroughputBoard.tsx",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 5,
+    "graph": 23
+   }
+  },
+  {
+   "id": "rw-28",
+   "repo": "realworld",
+   "path": "src/main/java/io/spring/graphql/MeDatafetcher.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 9
+   }
+  },
+  {
+   "id": "rw-34",
+   "repo": "realworld",
+   "path": "src/main/java/io/spring/graphql/ArticleDatafetcher.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 24,
+    "graph": 5
+   }
+  },
+  {
+   "id": "rw-37",
+   "repo": "realworld",
+   "path": "src/main/java/io/spring/graphql/ArticleMutation.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 7,
+    "graph": 4
+   }
+  },
+  {
+   "id": "rw-39",
+   "repo": "realworld",
+   "path": "src/main/java/io/spring/core/user/UserRepository.java",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 33,
+    "graph": 32
+   }
+  },
+  {
+   "id": "mt-12",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminCacheServiceImpl.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 5,
+    "graph": 23
+   }
+  },
+  {
+   "id": "mt-12",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/model/UmsAdminRoleRelation.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 10,
+    "graph": 46
+   }
+  },
+  {
+   "id": "mt-13",
+   "repo": "mall-tiny",
+   "path": "src/main/resources/mapper/ums/UmsResourceMapper.xml",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 26,
+    "graph": 45
+   }
+  },
+  {
+   "id": "mt-13",
+   "repo": "mall-tiny",
+   "path": "src/main/resources/mapper/ums/UmsMenuMapper.xml",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "vector": 2,
+    "graph": 44
+   }
+  },
+  {
+   "id": "mt-14",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/common/exception/Asserts.java",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 34
+   }
+  },
+  {
+   "id": "mt-15",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/service/UmsRoleService.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 29,
+    "graph": 11
+   }
+  },
+  {
+   "id": "mt-25",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/common/config/BaseRedisConfig.java",
+   "check": true,
+   "class": "no_candidate",
+   "in_baseline": false,
+   "ranks": {}
+  },
+  {
+   "id": "mt-25",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/service/impl/UmsAdminCacheServiceImpl.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 28,
+    "graph": 13
+   }
+  },
+  {
+   "id": "mt-30",
+   "repo": "mall-tiny",
+   "path": "src/main/java/com/macro/mall/tiny/modules/ums/controller/UmsResourceController.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 21,
+    "graph": 13
+   }
+  },
+  {
+   "id": "fe-d-15",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/api/plcRawApi.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "vector": 18,
+    "graph": 11
+   }
+  },
+  {
+   "id": "fe-d-26",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/work-order/WorkOrderBoardPage.tsx",
+   "check": false,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 10,
+    "vector": 15,
+    "graph": 3
+   }
+  },
+  {
+   "id": "fe-d-26",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/work-order/useWorkOrderBoard.ts",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 172,
+    "graph": 31
+   }
+  },
+  {
+   "id": "fe-d-27",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/types/equipment/info.interface.ts",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 2,
+    "vector": 17,
+    "graph": 99
+   }
+  },
+  {
+   "id": "fe-d-28",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/pages/production/product-defect/defectBoardHelpers.ts",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 93,
+    "graph": 27
+   }
+  },
+  {
+   "id": "fe-d-29",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/constants/eqipment.ts",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 36,
+    "vector": 1,
+    "graph": 13
+   }
+  },
+  {
+   "id": "fe-e-07",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useClientPagedList.ts",
+   "check": true,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 9,
+    "llm_pick": 17
+   }
+  },
+  {
+   "id": "fe-e-16",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useDebouncedValue.ts",
+   "check": false,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 101,
+    "llm_pick": 18
+   }
+  },
+  {
+   "id": "fe-e-22",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/hooks/useClientPagedList.ts",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 155
+   }
+  },
+  {
+   "id": "fe-e-28",
+   "repo": "mes-fe",
+   "path": "mes_fe/src/app/utils/dateToday.ts",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 148
+   }
+  },
+  {
+   "id": "be-d-05",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 83,
+    "graph": 17
+   }
+  },
+  {
+   "id": "be-d-07",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 58
+   }
+  },
+  {
+   "id": "be-d-09",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 87,
+    "graph": 7
+   }
+  },
+  {
+   "id": "be-d-11",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/production/service/WorkResultService.java",
+   "check": true,
+   "class": "baseline_dropped",
+   "in_baseline": true,
+   "ranks": {
+    "keyword": 3,
+    "vector": 4,
+    "graph": 37
+   }
+  },
+  {
+   "id": "be-d-26",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 121,
+    "graph": 21
+   }
+  },
+  {
+   "id": "be-d-30",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/purchase/repository/PurchaseOrderDetailRepository.java",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 91,
+    "vector": 22,
+    "graph": 42
+   }
+  },
+  {
+   "id": "be-d-30",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/purchase/entity/PurchaseOrderDetail.java",
+   "check": false,
+   "class": "ranked_no_vote",
+   "in_baseline": false,
+   "ranks": {
+    "graph": 30
+   }
+  },
+  {
+   "id": "be-e-12",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/domain/item/entity/Item.java",
+   "check": true,
+   "class": "llm_cut",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 68,
+    "graph": 1,
+    "llm_pick": 12
+   }
+  },
+  {
+   "id": "be-e-12",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": true,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 21,
+    "graph": 7
+   }
+  },
+  {
+   "id": "be-e-27",
+   "repo": "mes-backend",
+   "path": "mes_backend/mes/src/main/java/com/mes/global/exception/ErrorCode.java",
+   "check": false,
+   "class": "voted_lost",
+   "in_baseline": false,
+   "ranks": {
+    "keyword": 43,
+    "graph": 6
+   }
+  }
+ ]
+}
