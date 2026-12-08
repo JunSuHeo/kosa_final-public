@@ -27,3 +27,11 @@ def isolated_database():
 def client():
     with TestClient(app, headers={"Authorization": "Bearer local:alice"}) as c:
         yield c
+
+
+@pytest.fixture
+def legacy_business_prompts(monkeypatch):
+    from app.main import CONVERSATION_PROMPTS
+
+    monkeypatch.setitem(CONVERSATION_PROMPTS, "discuss", "business.v7")
+    monkeypatch.setitem(CONVERSATION_PROMPTS, "generate", "business.v8")

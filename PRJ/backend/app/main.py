@@ -20,7 +20,8 @@ from .github_connection import router as github_router
 from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot, review_screen
 from .review import review
-from .generation import BUSINESS_DRAFT_VERSION, DISCUSSION_VERSION
+from .business_readiness import MAX_READINESS_QUESTIONS, decided
+from .generation import DISCUSSION_VERSION, READINESS_DISCUSSION_VERSION, READINESS_DRAFT_VERSION
 from . import screen_review, business_review, draft_checklist, draft_revision, job_queue, question_feedback, stage_evidence, attachments
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
@@ -32,6 +33,7 @@ from .source_api import router as source_router, owned_source, ready_basis, read
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
+CONVERSATION_PROMPTS = {"discuss": READINESS_DISCUSSION_VERSION, "generate": READINESS_DRAFT_VERSION}
 
 
 @asynccontextmanager
@@ -120,7 +122,7 @@ class JobInput(Input):
 class AnswerInput(Input):
     question_round: str | None = None
     base_version: int = Field(ge=0)
-    answers: dict[str, str] = Field(max_length=3)
+    answers: dict[str, str] = Field(max_length=MAX_READINESS_QUESTIONS)
 
 
 class ManualInput(Input):
@@ -228,10 +230,10 @@ def add_job(c, p, inp, *, checklist_token=None):
     has_documents = bool(input_ids or attachments.pinned(c, p["id"]))
     if after_draft:
         prompt_version = "revision.v2" if has_documents else draft_revision.PROMPT_VERSION
+    elif p["start_mode"] == "conversation" and inp.kind in CONVERSATION_PROMPTS:
+        prompt_version = CONVERSATION_PROMPTS[inp.kind]
     elif inp.kind == "discuss":
         prompt_version = DISCUSSION_VERSION
-    elif inp.kind == "generate" and p["start_mode"] == "conversation":
-        prompt_version = BUSINESS_DRAFT_VERSION
     elif has_documents:
         prompt_version = "business.v6"
     elif p["start_mode"] == "conversation":
@@ -240,6 +242,8 @@ def add_job(c, p, inp, *, checklist_token=None):
         prompt_version = "business.v2" if inp.kind == "repair" else "studio.v1"
     if checklist_token:
         prompt_version = "checklist.v2" if has_documents else "checklist.v1"
+    if prompt_version == READINESS_DRAFT_VERSION:
+        stage = "readiness"
     if inp.target_id:
         snapshot = pending["candidate"] if pending else c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         ids = {item["id"] for items in [snapshot["prd"]["sections"], snapshot["requirements"], snapshot["features"], snapshot["flow"]["nodes"], snapshot["screens"], [block for screen in snapshot["screens"] for block in screen["blocks"]]] for item in items}
@@ -284,6 +288,9 @@ def add_job(c, p, inp, *, checklist_token=None):
         partial["document_prompt_version"] = "document.v1"
         partial["document_initial_stage"] = stage
     if after_draft:
+        partial["history_cutoff"] = message["id"]
+        job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
+    elif prompt_version == READINESS_DISCUSSION_VERSION:
         partial["history_cutoff"] = message["id"]
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
     elif inp.kind in {"generate", "revise", "repair"} and (p["start_mode"] == "conversation" or has_documents):
@@ -748,6 +755,7 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
         if job["status"] == "awaiting_answers" and draft_revision.state(c, p)["has_draft"]:
             raise HTTPException(409, "초안이 생성돼 추가 답변을 받지 않습니다. 기존 작업을 취소해 주세요.")
         partial = job["partial"]
+        readiness_round = job["prompt_version"] == READINESS_DRAFT_VERSION
         if partial.get("critical_questions"):
             for previous in partial.get("decisions", []):
                 if previous["round"] == inp.question_round:
@@ -757,9 +765,11 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
             if inp.question_round != partial.get("question_round"):
                 raise HTTPException(409, "질문이 변경되었습니다. 현재 질문에 답해 주세요.")
         keys = {q["key"] for q in job["questions"]}
-        if set(inp.answers) != keys or any(len(v) > 2000 for v in inp.answers.values()):
+        valid_keys = bool(inp.answers) and inp.answers.keys() <= keys if readiness_round else set(inp.answers) == keys
+        if not valid_keys or any(len(v) > 2000 for v in inp.answers.values()):
             raise HTTPException(
-                422, "모든 질문에 대한 답변 key를 정확히 전달해 주세요."
+                422, "현재 회차 질문에 대한 답변만 전달해 주세요." if readiness_round
+                else "모든 질문에 대한 답변 key를 정확히 전달해 주세요."
             )
         if job["status"] != "awaiting_answers":
             if job["answers"] == inp.answers and job["status"] in {
@@ -772,16 +782,21 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
             raise HTTPException(409, "답변을 기다리는 실행이 아닙니다.")
         require_project_source(c, p)
         if partial.get("critical_questions"):
-            undecided = {"", "미정", "미정이에요", "아직미정이에요", "아직정하지않았어요", "아직정하지못했어요", "아직결정하지못했어요", "결정하지못했어요", "모르겠어요", "아직모르겠어요"}
-            if any("".join(value.split()).rstrip(".!?") in undecided for value in inp.answers.values()):
+            answered = {key: value for key, value in inp.answers.items() if decided(value)}
+            if readiness_round and not answered:
+                raise HTTPException(422, "정해진 항목의 답변을 한 가지 이상 입력해 주세요.")
+            if not readiness_round and len(answered) < len(inp.answers):
                 return job
-            text = "\n".join("답변: " + inp.answers[q["key"]] for q in job["questions"])
+            text = ("\n\n".join(q["title"] + "\n답변: " + answered[q["key"]] for q in job["questions"] if q["key"] in answered)
+                    if readiness_round else "\n".join("답변: " + inp.answers[q["key"]] for q in job["questions"]))
             message = c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s) RETURNING id", (project_id, text)).fetchone()
             partial.setdefault("decisions", []).append({"round": inp.question_round, "answers": inp.answers, "questions": job["questions"], "content": text, "message_id": str(message["id"])})
+            if readiness_round:
+                partial.pop("native_ui_context", None)
             for key in list(partial):
                 if key in {"prd", "features", "flow", "wireframes", "implementation", "implementation_evidence", "revise", "repair", "repair_result", "experience", "experience_repaired", "semantic_initial", "semantic_final", "semantic_validation"}:
                     partial.pop(key)
-            row = c.execute("UPDATE studio_jobs SET answers=%s,partial=%s,status=%s,stage='policy_check',updated_at=now() WHERE id=%s RETURNING *", (Jsonb(inp.answers), Jsonb(partial), job_queue.queued(job["prompt_version"], partial), job_id)).fetchone()
+            row = c.execute("UPDATE studio_jobs SET answers=%s,partial=%s,status=%s,stage=%s,updated_at=now() WHERE id=%s RETURNING *", (Jsonb(inp.answers), Jsonb(partial), job_queue.queued(job["prompt_version"], partial), "readiness" if readiness_round else "policy_check", job_id)).fetchone()
             return job_queue.public_job(row)
         result = c.execute(
             "UPDATE studio_jobs SET answers=%s,status=%s,updated_at=now() WHERE id=%s RETURNING *",

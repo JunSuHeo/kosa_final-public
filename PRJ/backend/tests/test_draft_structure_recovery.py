@@ -35,6 +35,33 @@ def test_optional_save_needs_an_affirmative_rule_and_real_empty_row_expectation(
     assert not draft_structure.complete_case(case,screen,sim,"비고를 선택하지 않아도 주문을 저장할 수 있다.")
 
 
+def test_grid_preview_repairs_only_an_unambiguous_table_reference():
+    import json
+    from pathlib import Path
+    from app.planning import planning_issues
+
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    sim = snapshot["planning"]["simulation"]
+    table = sim["tables"][0]
+    screen = next(s for s in snapshot["screens"] if any(b["id"] == table["block_id"] for b in s["blocks"]))
+    block = next(b for b in screen["blocks"] if b["id"] == table["block_id"])
+    labels = {f["id"]: f["label"] for f in sim["fields"]}
+    block["columns"] = [labels[field_id] for field_id in table["field_ids"]]
+    screen.update(source_screen_id="original-grid", grid_preview_block_id=block["id"])
+    table["block_id"] = "original-grid"
+    assert any(i["target"] == table["id"] and "가상 데이터가 없습니다" in i["message"] for i in planning_issues(snapshot))
+
+    fixed, notes = draft_structure.repair_structure(snapshot)
+    assert notes
+    assert fixed["planning"]["simulation"]["tables"][0]["block_id"] == block["id"]
+    assert not any(i["target"] == table["id"] and i["severity"] == "blocking" for i in planning_issues(fixed))
+    assert table["block_id"] == "original-grid"
+    assert draft_structure.repair_structure(fixed) == (fixed, [])
+
+    block["columns"][-1] = "다른 항목"
+    assert draft_structure.repair_structure(snapshot) == (snapshot, [])
+
+
 def test_retry_repairs_pending_draft_with_validation_only_answers(client):
     from uuid import uuid4
     from psycopg.types.json import Jsonb

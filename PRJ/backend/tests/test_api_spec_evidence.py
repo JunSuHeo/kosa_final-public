@@ -14,6 +14,8 @@ from test_api_specs import confirmed, ready, rows
 from test_source_planning import git, repos  # noqa: F401  (fixture)
 from test_studio import approve
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 
 @pytest.fixture
 def pack_on(monkeypatch):

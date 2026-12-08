@@ -20,8 +20,20 @@ const snapshot = {
   ],
 };
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/ui-runtime/${name}`, import.meta.url));
+const catalog = [{
+  id: "original-list", title: "원본 계약 목록", path: "src/List.tsx", route: "/",
+  expected_text: "원본 계약 목록",
+  elements: [{ id: "title", label: "원본 계약 목록", selector: "h1", operations: ["label"] }],
+}];
+const comparisonSnapshot = {
+  ...snapshot,
+  screens: [
+    { ...snapshot.screens[0], source_screen_id: "original-list", native_changes: [{ element_id: "title", operation: "label", label: "변경된 계약 목록" }] },
+    { ...snapshot.screens[1], reference_screen_ids: ["original-list"] },
+  ],
+};
 
-async function open(page: Page, uiRuntime: { url: string; protocol?: 2; required?: boolean; error?: string } | null) {
+async function open(page: Page, uiRuntime: { url: string; protocol?: 2; required?: boolean; error?: string; catalog?: typeof catalog } | null, planning = snapshot) {
   const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export", "specs.read"];
   const policy = Object.fromEntries(["USER1", "USER2", "DEVELOPER", "ADMINISTRATOR"].map(role => [role, Object.fromEntries(permissions.map(p => [p, p === "specs.read" ? role === "DEVELOPER" : role !== "DEVELOPER" || p === "plans.read"]))]));
   const identity = { account: { id: "runtime-owner", loginId: "worker", name: "업무 담당자", role: "USER1", active: true }, policy };
@@ -32,13 +44,21 @@ async function open(page: Page, uiRuntime: { url: string; protocol?: 2; required
     if (path === "/api/auth/login") return route.fulfill({ json: { access_token: "fixture", refresh_token: "fixture-refresh", expires_in: 3600, identity } });
     if (path === "/api/auth/me") return route.fulfill({ json: identity });
     if (path === "/api/projects") return route.fulfill({ json: [project] });
-    if (path === `/api/projects/${id}`) return route.fulfill({ json: { project, revision: { version: 1, snapshot }, proposal: null, job: null, messages: [], revisions: [], screen_previews: {}, ui_runtime: uiRuntime } });
+    if (path === `/api/projects/${id}`) return route.fulfill({ json: { project, revision: { version: 1, snapshot: planning }, proposal: null, job: null, messages: [], revisions: [], screen_previews: {}, ui_runtime: uiRuntime } });
     if (path.includes("/reviews")) return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
   await page.route(`${RUNTIME}/**`, route => {
     const path = new URL(route.request().url()).pathname;
     const headers = { "Access-Control-Allow-Origin": "*", "Content-Security-Policy": "default-src 'self'; script-src 'self'; connect-src 'none'" };
+    if (path.startsWith("/comparison/")) {
+      const file = path.split("/").at(-1);
+      if (file === "index.html") return route.fulfill({ contentType: "text/html", body: '<meta charset="utf-8"><aside>원본 메뉴</aside><main><h1>원본 계약 목록</h1></main><script src="./mount.js"></script><script type="module" src="./runtime.js"></script>', headers });
+      const body = file === "mount.js" ? "window.__studioMountOriginal=async()=>{};"
+        : file === "catalog.js" ? `export default ${JSON.stringify({ screens: catalog })};`
+        : readFileSync(new URL("../../ui-runtime/generic/runtime.js", import.meta.url));
+      return route.fulfill({ contentType: "application/javascript", body, headers });
+    }
     if (path.startsWith("/stalled/")) return new Promise(() => {});
     if (path.startsWith("/silent/")) return route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html><p>no bundle</p>", headers });
     if (path.endsWith("/frame.js")) return route.fulfill({ contentType: "text/javascript", body: fixture("frame.js"), headers });
@@ -52,6 +72,48 @@ async function open(page: Page, uiRuntime: { url: string; protocol?: 2; required
 }
 
 const frames = (page: Page) => page.locator("iframe.source-ui-frame");
+
+test("기존 화면에 제안한 새 입력란을 변경 후 시안에만 표시한다", async ({ page }) => {
+  const planning = { ...comparisonSnapshot, screens: [
+    { ...comparisonSnapshot.screens[0], preview_inputs: ["납기 메모"] },
+    comparisonSnapshot.screens[1],
+  ] };
+  await open(page, { url: `${RUNTIME}/comparison/index.html`, protocol: 2, required: true, catalog }, planning);
+  const card = page.locator(".wire-thumbnail").first();
+  await expect(card.frameLocator("iframe").getByRole("heading")).toHaveText("변경된 계약 목록");
+  await expect(card.getByText("납기 메모", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "원본", exact: true }).click();
+  await expect(card.frameLocator("iframe").getByRole("heading")).toHaveText("원본 계약 목록");
+  await expect(card.getByText("납기 메모", { exact: true })).toHaveCount(0);
+  await card.getByRole("button", { name: "변경 후", exact: true }).click();
+  await card.getByRole("button", { name: "계약 목록 상세 보기", exact: true }).click();
+  await page.getByRole("textbox", { name: "납기 메모", exact: true }).fill("다음 주 확인");
+  await expect(page.getByRole("textbox", { name: "납기 메모", exact: true })).toHaveValue("다음 주 확인");
+});
+
+test("시안 카드에서 기존 변경과 신규 파생 화면의 원본을 전환한다", async ({ page }) => {
+  await open(page, { url: `${RUNTIME}/comparison/index.html`, protocol: 2, required: true, catalog }, comparisonSnapshot);
+  const existing = page.locator(".wire-thumbnail").first();
+  const derived = page.locator(".wire-thumbnail").nth(1);
+  const preview = (card: typeof existing) => card.frameLocator("iframe");
+  await expect(existing.getByRole("button", { name: "변경 후", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(preview(existing).getByRole("heading")).toHaveText("변경된 계약 목록");
+  await expect(preview(existing).getByText("원본 메뉴")).toBeVisible();
+  await expect(derived.locator(".wire-page")).toContainText("거래처명");
+
+  await existing.getByRole("button", { name: "원본", exact: true }).click();
+  await expect(preview(existing).getByRole("heading")).toHaveText("원본 계약 목록");
+  await expect(preview(existing).getByText("원본 메뉴")).toBeVisible();
+  await derived.getByRole("button", { name: "원본", exact: true }).click();
+  await expect(preview(derived).getByRole("heading")).toHaveText("원본 계약 목록");
+  await expect(derived.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
+
+  await existing.getByRole("button", { name: "변경 후", exact: true }).click();
+  await expect(preview(existing).getByRole("heading")).toHaveText("변경된 계약 목록");
+  await derived.getByRole("button", { name: "변경 후", exact: true }).click();
+  await expect(derived.locator(".wire-page")).toContainText("거래처명");
+  await expect(page.locator(".wire-single")).toHaveCount(0);
+});
 
 test("원본 UI 번들이 있으면 목록 썸네일과 상세를 격리된 iframe으로 표시하고 직접 편집은 기존 시안을 쓴다", async ({ page }) => {
   await open(page, { url: `${RUNTIME}/ok/index.html` });

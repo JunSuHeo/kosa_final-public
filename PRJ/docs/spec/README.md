@@ -33,7 +33,7 @@ AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수�
 
 job에 AI 모드·공급자·모델을 고정한다. worker는 job별 세션 advisory lock을 유지한다. 완료 단계의 partial/usage를 저장하고 재시작 시 다음 단계부터 재개한다. 외부 호출의 정확히 한 번 실행은 보장하지 않는다. proposal.job_id UNIQUE로 DB 결과 중복은 방지한다. 이미 커밋된 proposal/결정을 worker 실패로 덮어쓰지 않는다.
 
-질문 재개는 project 소유권, job ID, base_version, 전체 question key를 검증한다. 같은 답변 재요청은 멱등이다. 질문 대기는 worker를 점유하지 않는다. 실제 모델의 malformed 출력은 failed다. 연결 검증 blocking은 한 번 보정한 후에도 남으면 승인을 차단하는 proposal로 저장한다.
+질문 재개는 project 소유권, job ID, base_version, 현재 회차의 question key를 검증한다. `business.v10`은 부분 답변을 받으며 이전 작업은 해당 회차의 전체 key를 요구한다. 같은 답변 재요청은 멱등이다. 질문 대기는 worker를 점유하지 않는다. 실제 모델의 malformed 출력은 failed다. 연결 검증 blocking은 한 번 보정한 후에도 남으면 승인을 차단하는 proposal로 저장한다.
 
 ## API와 인증
 
@@ -118,9 +118,9 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ### 짧은 업무 초안 우선 (2026-12-06)
 
-새 `discuss`는 `business.v7`을 고정한다. 대상·변경 내용이 명확하면 `reply`에 짧은 업무 초안을 작성하고 `questions=[]`를 반환한다. 화면·업무 규칙·추천안을 기획자가 이해하기 쉬운 말로 정리한다. 개발 방법과 보안 기준은 기획자에게 묻지 않는다. 미정인 업무 내용은 누적 brief.open_questions에 보존하고 추천안은 미확정으로 표시한다. 질문은 대상이나 요청 자체를 파악할 수 없을 때만 최대 2개를 제공한다.
+새 업무대화의 `discuss`는 `business.v9`을 고정한다. 변경할 업무와 화면, 사용자가 화면에서 하려는 일, 필요한 변화에 미결정 사항이 있으면 `partial.discussion.questions`에 한 묶음으로 제공한다. 질문은 `key`, `title`, `description`, `options`를 사용한다. 원본 UI 준비가 필요하면 `partial.discussion.source_blocker`에 사유를 제공한다. 업무 초안과 답은 기존 대화 메시지와 `project.conversation_brief`에 저장한다.
 
-업무 초안은 기존 대화 메시지와 `project.conversation_brief`에 저장한다. 상세 생성이나 proposal·revision을 만들지 않는다. ‘상세 기획 만들기’로 시작하는 새 generate는 `business.v8`을 고정한다. AI가 미정인 업무 동작을 초안의 가정으로 판단하고 생성 중 질문과 답변 대기를 만들지 않는다. 기존 작업과 승인 검증은 유지한다. API·schema·DB 테이블은 추가하지 않는다.
+첫 상세 생성 `business.v10`은 산출물 생성 전에 `readiness`를 실행한다. 필수 결정이 있으면 기존 `awaiting_answers`로 전환한다. 답변 요청에는 기준 버전과 현재 `question_round`, 해당 회차 질문 키로 구성한 비어 있지 않은 `answers`를 보낸다. 결정된 답변을 한 건 이상 제출하면 같은 작업을 재개한다. 이미 해결한 질문은 다시 묻지 않는다. 회차 횟수에 제한은 없다. 검증된 원본이 없거나 요청한 기존 화면 변경을 원본에서 지원하지 않으면 준비 사유를 표시하고 생성 작업을 종료한다. 신규 화면에는 사용자가 지정한 검증된 화면을 파생 기준으로 연결한다. 이전 `business.v7/v8` 작업과 승인 계약은 기존 규칙을 따른다.
 
 ### 이전 현업 대화 질문 카드 (2026-11-17)
 `business.v2`에 고정된 이전 대화는 기존 지침을 사용한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.

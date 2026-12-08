@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
+import pytest
 from psycopg.types.json import Jsonb
 
 from app import generation, worker
@@ -9,6 +10,8 @@ from app.db import connect
 from app.question_feedback import FILENAME, reference_cases
 from test_business_planning import job, repos, setup_business
 from test_studio import bundle
+
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
 
 
 def first_draft(client, project_id):

@@ -89,6 +89,8 @@ export type UiActivation = UiPreparation & {
   model?: {provider:string; model:string; ai_mode:string}; snapshot_id?: string; files?: string[]; prompt_version?: string;
 };
 export type Screen = {
+  grid_preview_block_id?: string | null;
+  preview_inputs?: string[];
   reference_screen_ids?: string[];
   native_changes?: NativeChange[];
   id: string;

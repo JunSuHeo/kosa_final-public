@@ -1858,6 +1858,30 @@
           "maxItems": 4,
           "title": "Reference Screen Ids",
           "type": "array"
+        },
+        "grid_preview_block_id": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grid Preview Block Id"
+        },
+        "preview_inputs": {
+          "items": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Preview Inputs",
+          "type": "array"
         }
       },
       "required": [

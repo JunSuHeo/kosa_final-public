@@ -17,6 +17,8 @@ from test_business_planning import setup_business, job
 from test_studio import bundle, approve
 from test_accounts import auth_server, create as create_account
 
+pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
+
 
 @pytest.fixture(autouse=True)
 def private_files(tmp_path, monkeypatch):

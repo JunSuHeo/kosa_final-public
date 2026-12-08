@@ -354,7 +354,7 @@ test("모바일에서 초안 검토와 확인본 재열기가 올바른 화면�
   })).toBe(true);
   await page.getByRole("button", { name: "검토로 돌아가기" }).click();
   await confirmItems(page);
-  await page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }).click();
+  await page.getByRole("button", { name: /현업 확인본(?:으로)? 확정$/ }).click();
   await expect(page.getByRole("complementary").getByText("현업 확인본 v1 · 읽기 전용")).toBeVisible();
   await page.getByRole("button", { name: "업무 선택", exact: true }).click();
   await page.getByRole("button", { name: /확인본 보기/ }).click();

@@ -38,7 +38,7 @@ import type {
   PlanningIntent,
   Tab,
 } from "./types";
-import Chat, { busyStatuses } from "./Chat";
+import Chat, { busyStatuses, discussionBlocker } from "./Chat";
 import Review from "./Review";
 import QuestionFeedback from "./QuestionFeedback";
 import Login from "./Login";
@@ -481,6 +481,7 @@ export default function App() {
   const viewIsCandidate = !!bundle?.proposal && candidate && !historical;
   const hasDraftBasis = !!bundle?.proposal || (bundle?.project.current_version ?? 0) > 0;
   const afterDraft = bundle?.ai_revision?.has_draft ?? hasDraftBasis;
+  const draftBlocker = discussionBlocker(bundle?.job);
   const revisionUsed = bundle?.ai_revision?.used ?? false;
   const canRequestRevision = afterDraft && hasDraftBasis && !revisionUsed;
   const canGiveFeedback = allowed("plans.edit");
@@ -1582,12 +1583,13 @@ export default function App() {
                     {bundle.project.conversation_brief && (
                       <button
                         className="primary"
-                        disabled={busy || working || hasUnsent}
+                        disabled={busy || working || hasUnsent || !!draftBlocker}
                         onClick={() => void writeDraft()}
                       >
                         상세 기획 만들기 <ArrowRight size={16} />
                       </button>
                     )}
+                    {draftBlocker && <p role="status">{draftBlocker}</p>}
                   </>
                 )}
                 <div className="output-path">

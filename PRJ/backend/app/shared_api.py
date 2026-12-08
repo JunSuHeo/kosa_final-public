@@ -59,12 +59,16 @@ def masked_title(project: dict, title: str | None) -> str:
 
 def public_snapshot(snapshot: dict, project: dict) -> dict:
     value = {k: snapshot[k] for k in DraftSnapshot.model_fields}
-    value["screens"] = [{k: v for k, v in screen.items() if k not in {"native_changes", "reference_screen_ids"}} for screen in snapshot["screens"]]
+    value["screens"] = [{k: v for k, v in screen.items() if k not in {"native_changes", "reference_screen_ids", "grid_preview_block_id", "preview_inputs"}} for screen in snapshot["screens"]]
     result = DraftSnapshot.model_validate(value).model_dump()
     for screen, original in zip(result["screens"], snapshot["screens"]):
         if snapshot.get("native_ui"):
             if original.get("reference_screen_ids"):
                 screen["reference_screen_ids"] = list(original["reference_screen_ids"])
+            if original.get("grid_preview_block_id"):
+                screen["grid_preview_block_id"] = original["grid_preview_block_id"]
+            if original.get("preview_inputs"):
+                screen["preview_inputs"] = list(original["preview_inputs"])
             screen["native_changes"] = [NativeChange.model_validate(change).model_dump() for change in original.get("native_changes", [])]
         else:
             screen.pop("source_screen_id", None)

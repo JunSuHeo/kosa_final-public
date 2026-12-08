@@ -2317,6 +2317,24 @@ a {
   background: #3c2549;
   transform: translateY(-2px);
 }
+.thumbnail-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.thumbnail-comparison {
+  display: flex;
+  gap: 6px;
+  padding: 0 15px 10px;
+}
+.thumbnail-comparison button[aria-pressed="true"] {
+  font-weight: 700;
+  box-shadow: inset 0 -2px currentColor;
+}
 .thumbnail-caption {
   display: flex;
   align-items: center;
@@ -2364,6 +2382,31 @@ a {
   height: 900px;
   border: 0;
   background: #fff;
+}
+.source-preview-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 18px 24px;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+  color: #1e293b;
+}
+.source-preview-field {
+  display: grid;
+  gap: 6px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.source-preview-field .source-preview-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e293b;
 }
 .thumbnail-source {
   position: absolute;

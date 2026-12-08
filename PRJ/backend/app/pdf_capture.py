@@ -12,6 +12,8 @@ from fastapi import HTTPException
 def _item(screen, snapshot, legacy_bundle=None):
     if screen is None:
         return None
+    if screen.get("grid_preview_block_id"):
+        return {"screen": screen, "bundle": None, "protocol": 2, "designProfile": snapshot.get("design_profile")}
     native = snapshot.get("native_ui") or {}
     bundle = native.get("preparation_id") if screen.get("source_screen_id") else None
     if screen.get("reference_screen_ids") and not screen.get("source_screen_id"):
@@ -34,10 +36,12 @@ def capture(snapshot, previous, *, runtime=None, code_snapshot_id=None):
         old = old_by_id.get(screen["id"])
         before = _item(old, previous, legacy_bundle)
         after = _item(screen, snapshot, legacy_bundle)
-        if after["bundle"] and screen.get("source_screen_id") and not (
+        if screen.get("grid_preview_block_id") and not before:
+            before = _item({**screen, "native_changes": [], "grid_preview_block_id": None}, snapshot)
+        elif after["bundle"] and screen.get("source_screen_id") and not (
             old and before["bundle"] == after["bundle"] and old.get("source_screen_id") == screen["source_screen_id"]
         ):
-            before = _item({**screen, "native_changes": []}, snapshot)
+            before = _item({**screen, "native_changes": [], "preview_inputs": []}, snapshot)
         pairs.append({"before": before, "after": after})
     if not pairs and not snapshot["flow"]["nodes"]:
         return {}

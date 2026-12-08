@@ -135,12 +135,9 @@ export async function confirmItems(page: Page) {
 export async function confirm(page: Page) {
   await page.locator(".review-chat-card").click();
   await confirmItems(page);
-  await page
-    .getByRole("button", { name: "현업 확인본으로 확정", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }),
-  ).toHaveCount(0);
+  const approve = page.getByRole("button", { name: /현업 확인본(?:으로)? 확정$/ });
+  await approve.click();
+  await expect(approve).toHaveCount(0);
 }
 export async function readBundle(page: Page, id: string) {
   return (await page.request.get(`/api/projects/${id}`, { headers })).json();

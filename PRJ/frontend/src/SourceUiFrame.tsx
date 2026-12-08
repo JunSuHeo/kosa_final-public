@@ -90,11 +90,27 @@ export default function SourceUiFrame({
       className="source-ui-frame"
       src={url}
       title={`원본 UI 화면 ${screen.title}`}
+      tabIndex={variant === "content" ? -1 : undefined}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       data-ready={ready > 0}
       style={failed ? { display: "none" } : undefined}
     />
+    {!!screen.preview_inputs?.length && ready > 0 && !failed && (
+      <div className="source-preview-inputs" role="group" aria-label="시안에 추가한 입력란">
+        {screen.preview_inputs.map((label) => variant === "content" ? (
+          <div className="source-preview-field" key={label}>
+            <span>{label}</span>
+            <span className="source-preview-input" aria-hidden="true" />
+          </div>
+        ) : (
+          <label className="source-preview-field" key={label}>
+            <span>{label}</span>
+            <input className="source-preview-input" autoComplete="off" />
+          </label>
+        ))}
+      </div>
+    )}
     </>
   );
 }

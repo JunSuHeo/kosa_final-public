@@ -15,6 +15,16 @@ import type { Bundle, Health, Job, Question } from "./types";
 import { DRAFT_SAVE_FAILED, readTabDraft, removeTabDraft, tabDraftKey, useTabDraft } from "./drafts";
 
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
+type DiscussionResult = { reply?: string; suggestions?: string[]; questions?: Question[]; source_blocker?: string | null };
+
+export function discussionBlocker(job?: Job | null) {
+  if (job?.prompt_version !== "business.v9" || job.status !== "completed") return null;
+  const discussion = job.partial.discussion as DiscussionResult | undefined;
+  return discussion?.source_blocker || (discussion?.questions?.length
+    ? "상세 기획을 만들기 전에 업무대화의 필수 질문에 답해 주세요."
+    : null);
+}
+
 const stages = [
   ["questions", "방향 확인"],
   ["policy_extract", "대화 합의 정리"],
@@ -31,7 +41,11 @@ const stages = [
 export function Progress({ job }: { job: Job }) {
   const phases =
     ["planning.v1", "planning.v2"].includes(job.partial.pipeline_version as string)
-      ? [...stages.slice(1, 3), ...(job.kind === "generate" ? stages.slice(3) : [[job.kind, "수정 내용 반영"], ...stages.slice(-3)])]
+      ? [
+          ...(job.prompt_version === "business.v10" ? [["readiness", "업무 결정과 원본 화면 확인"]] : []),
+          ...stages.slice(1, 3),
+          ...(job.kind === "generate" ? stages.slice(3) : [[job.kind, "수정 내용 반영"], ...stages.slice(-3)]),
+        ]
       : job.kind === "discuss"
       ? [["discuss", "업무 초안 작성 중"]]
       : job.kind === "revise" || job.kind === "repair"
@@ -106,6 +120,49 @@ function Questions({
   const submit = async (answers: Record<string, string>) => {
     if (await onAnswer(answers)) clearDraft();
   };
+  if (job.prompt_version === "business.v10") {
+    const filled = Object.fromEntries(job.questions.flatMap(({ key }) => {
+      const answer = answers[key]?.trim();
+      return answer ? [[key, answer]] : [];
+    }));
+    return (
+      <section aria-label="상세 기획 필수 질문">
+        <p>답변할 수 있는 항목부터 보내 주세요. 필요한 결정이 남으면 계속 확인합니다.</p>
+        {job.questions.map((question) => (
+          <div key={question.key} className="question-card">
+            <h3>{question.title}</h3>
+            {question.description && <p className="question-description">{question.description}</p>}
+            <div className="question-options">
+              {question.options.map((option) => (
+                <button
+                  key={option}
+                  className={answers[question.key] === option ? "chosen" : ""}
+                  aria-pressed={answers[question.key] === option}
+                  disabled={working}
+                  onClick={() => setAnswers({ ...answers, [question.key]: option })}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <input
+              aria-label={`${question.title} 직접 답변`}
+              placeholder="직접 입력"
+              maxLength={2000}
+              disabled={working}
+              value={question.options.includes(answers[question.key]) ? "" : answers[question.key] || ""}
+              onChange={(event) => setAnswers({ ...answers, [question.key]: event.target.value })}
+            />
+          </div>
+        ))}
+        <div className="question-footer">
+          <button className="primary small" disabled={working || !Object.keys(filled).length} onClick={() => void submit(filled)}>
+            답변 보내기
+          </button>
+        </div>
+      </section>
+    );
+  }
   const q = job.questions[step];
   if (!q) return null;
   return (
@@ -194,6 +251,7 @@ function DialogueQuestionCard({
   draftKey,
   onDraftChange,
   grouped,
+  required,
 }: {
   draftKey: string;
   onDraftChange: (key: string, state: DialogueDraftState) => void;
@@ -201,6 +259,7 @@ function DialogueQuestionCard({
   onSend: (text: string) => Promise<boolean>;
   working: boolean;
   grouped: boolean;
+  required: boolean;
 }) {
   const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
     draftKey, { choice: null as string | null, custom: "", sent: false },
@@ -221,7 +280,7 @@ function DialogueQuestionCard({
       className="question-card dialogue-question"
       aria-label="업무 확인 질문"
     >
-      <div className="eyebrow">함께 정할 내용</div>
+      <div className="eyebrow">{required ? "상세 기획에 필요한 결정" : "함께 정할 내용"}</div>
       <h3 className={!question.description?.trim() ? "question-legacy-title" : undefined}>{question.title}</h3>
       {question.description?.trim() && <p className="question-description">{question.description}</p>}
       <div className="question-options">
@@ -237,14 +296,14 @@ function DialogueQuestionCard({
             {choice === String(index) && <Check size={15} />}
           </button>
         ))}
-        <button
+        {!required && <button
           className={choice === "undecided" ? "chosen" : ""}
           aria-pressed={choice === "undecided"}
           disabled={working || sending}
           onClick={() => setChoice("undecided")}
         >
           아직 미정이에요
-        </button>
+        </button>}
         <button
           className={choice === "custom" ? "chosen" : ""}
           aria-pressed={choice === "custom"}
@@ -346,22 +405,25 @@ export default function Chat({
   const canCompose = !afterDraft || canRequestRevision;
   const locked = busy || disabled || !canCompose;
   const brief = bundle.project.conversation_brief;
-  const discussion = job?.partial.discussion as
-    | { reply?: string; suggestions?: string[]; questions?: DialogueQuestion[] }
-    | undefined;
+  const discussion = job?.partial.discussion as DiscussionResult | undefined;
+  const requiredDiscussion = job?.prompt_version === "business.v9";
+  const draftBlocker = discussionBlocker(job);
   const currentQuestions = !afterDraft && !locked && job?.kind === "discuss" && job.status === "completed"
     ? discussion?.questions || [] : [];
   const dialogueKey = (question: DialogueQuestion) => tabDraftKey(draftScope, "dialogue", `${job?.id}:${question.key}`);
   const questionState = (question: DialogueQuestion) => pendingQuestions[dialogueKey(question)];
   const grouped = currentQuestions.length > 1;
-  const combinedReply = grouped && currentQuestions.every((question) => questionState(question)?.answer)
-    ? currentQuestions.map((question) => `${question.title}\n답변: ${questionState(question).answer}`).join("\n\n") : "";
+  const answeredQuestions = currentQuestions.filter((question) => questionState(question)?.answer);
+  const combinedReply = grouped && (requiredDiscussion || answeredQuestions.length === currentQuestions.length)
+    ? answeredQuestions.map((question) => `${question.title}\n답변: ${questionState(question).answer}`).join("\n\n") : "";
   const unsent = canCompose && (!!text.trim() || !!files.length || uploading || currentQuestions.some((question) => questionState(question)?.pending));
   const unsentSaveFailed = (filesSaveFailed && !!files.length) || (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
   useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
-  const questionSuffix = currentQuestions.map((question) =>
-    `\n\n${question.title}${question.description ? `\n${question.description}` : ""}\n${question.options.join(" / ")}`,
-  ).join("");
+  const readinessQuestions = job?.prompt_version === "business.v10" && job.status === "awaiting_answers";
+  const visibleQuestions = readinessQuestions ? job.questions : currentQuestions;
+  const questionSuffix = visibleQuestions.length ? (readinessQuestions ? "\n" : "\n\n") + visibleQuestions.map((question) =>
+    [question.title, question.description, question.options.join(" / ")].filter(Boolean).join("\n"),
+  ).join("\n\n") : "";
   const latestAssistant = bundle.messages.map((message) => message.role).lastIndexOf("assistant");
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "end" });
@@ -439,11 +501,14 @@ export default function Chat({
             onSend={onSend}
             working={working}
             grouped={grouped}
+            required={requiredDiscussion}
           />
         ))}
         {grouped && (
           <div className="question-footer">
-            <span>{combinedReply.length > 8000 ? "답변을 합쳐 8,000자 이내로 줄여 주세요." : "두 질문에 답하거나 자유롭게 대화를 이어갈 수 있어요."}</span>
+            <span>{combinedReply.length > 8000 ? "답변을 합쳐 8,000자 이내로 줄여 주세요." : requiredDiscussion
+              ? "답변할 수 있는 항목부터 보내 주세요."
+              : "두 질문에 답하거나 자유롭게 대화를 이어갈 수 있어요."}</span>
             <button className="primary small" disabled={!combinedReply || combinedReply.length > 8000 || working}
               onClick={() => {
                 const answeredKeys = currentQuestions.map(dialogueKey);
@@ -574,12 +639,13 @@ export default function Chat({
         </div>
         {!afterDraft && <button
           className="primary draft-action"
-          disabled={locked || working || !brief || unsent}
+          disabled={locked || working || !brief || unsent || !!draftBlocker}
           onClick={onGenerate}
         >
           <Sparkles size={16} />
           상세 기획 만들기
         </button>}
+        {!afterDraft && draftBlocker && <p className="composer-unsent" role="status">{draftBlocker}</p>}
         {canCompose && (unsentSaveFailed || (!afterDraft && stepsSaveFailed)) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
         {!afterDraft && unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}
       </div>
