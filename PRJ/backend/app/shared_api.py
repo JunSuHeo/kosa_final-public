@@ -5,6 +5,7 @@ from typing import Annotated
 from .accounts import is_administrator, require
 from .api_specs import NOT_FOUND, read_api_spec, request_api_spec
 from .auth import current_user
+from . import handoff, spec_workflow
 from .config import settings
 from .db import connect
 from .schema import DesignProfile, DraftSnapshot, NativeChange
@@ -58,10 +59,12 @@ def masked_title(project: dict, title: str | None) -> str:
 
 def public_snapshot(snapshot: dict, project: dict) -> dict:
     value = {k: snapshot[k] for k in DraftSnapshot.model_fields}
-    value["screens"] = [{k: v for k, v in screen.items() if k != "native_changes"} for screen in snapshot["screens"]]
+    value["screens"] = [{k: v for k, v in screen.items() if k not in {"native_changes", "reference_screen_ids"}} for screen in snapshot["screens"]]
     result = DraftSnapshot.model_validate(value).model_dump()
     for screen, original in zip(result["screens"], snapshot["screens"]):
         if snapshot.get("native_ui"):
+            if original.get("reference_screen_ids"):
+                screen["reference_screen_ids"] = list(original["reference_screen_ids"])
             screen["native_changes"] = [NativeChange.model_validate(change).model_dump() for change in original.get("native_changes", [])]
         else:
             screen.pop("source_screen_id", None)
@@ -191,3 +194,45 @@ def generate_api_spec(project_id: UUID, version: int, viewer: User):
     with connect() as c:
         require_spec_access(c, viewer)
         return request_api_spec(c, shared_project(c, project_id, viewer, lock=True), version)
+
+
+@router.get("/projects/{project_id}/revisions/{version}/handoff/export")
+def download_handoff(project_id: UUID, version: int, viewer: User):
+    with connect() as c:
+        require_spec_access(c, viewer)
+        project = shared_project(c, project_id, viewer)
+        snapshot = handoff.revision(c, project_id, version)
+        snapshot["prd"]["title"] = masked_title(project, snapshot["prd"]["title"])
+        return handoff.document(c, project_id, version, "handoff", snapshot)
+
+
+@router.get("/projects/{project_id}/revisions/{version}/handoff")
+def shared_handoff_status(project_id: UUID, version: int, viewer: User):
+    with connect() as c:
+        require_spec_access(c, viewer)
+        shared_project(c, project_id, viewer)
+        return handoff.status(c, project_id, version)
+
+
+@router.post("/projects/{project_id}/revisions/{version}/handoff")
+def analyze_handoff(project_id: UUID, version: int, viewer: User):
+    from .main import ReviewInput, queue_analysis, queue_retry
+    with connect() as c:
+        require_spec_access(c, viewer)
+        project = shared_project(c, project_id, viewer, lock=True)
+        report = queue_analysis(c, project, ReviewInput(version=version))
+        if report["status"] in ("partial", "failed"):
+            failed = next((a for a in report["agents"] if a["status"] == "failed"), None)
+            if failed:
+                queue_retry(c, project, report["id"], failed["role"])
+        return handoff.status(c, project_id, version, start=True)
+
+
+@router.post("/projects/{project_id}/revisions/{version}/handoff/decision")
+def decide_handoff(project_id: UUID, version: int, inp: spec_workflow.Decision, viewer: User):
+    with connect() as c:
+        require_spec_access(c, viewer)
+        shared_project(c, project_id, viewer, lock=True)
+        if inp.operation == "keep_policy":
+            raise HTTPException(403, "업무 기준은 현업 기획자가 결정합니다.")
+        return spec_workflow.decide(c, project_id, version, viewer, inp)

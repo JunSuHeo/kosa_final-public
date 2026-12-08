@@ -8,6 +8,36 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [기획자 IT 상세 검토 탭 숨김](2026-12-08-it-review-visibility/README.md)
+
+- [테스트 위임 에이전트 모델 지침](2026-12-08-test-agent-model/README.md)
+
+- [기획서 다운로드](2026-12-08-document-download/README.md)
+
+- [서비스 화면의 내부 표기 정리](2026-12-08-readable-service-labels/README.md)
+
+- [개발명세서 최종 확정 버튼 안내](2026-12-08-spec-confirm-visibility/README.md)
+
+- [초안 검증 진행 표시와 답변 근거 복구](2026-12-08-checklist-evidence/README.md)
+
+- [내용 확인 질문 준비 복구](2026-12-08-review-question-fallback/README.md)
+
+- [업무 대화 시작 지연 복구](2026-12-08-conversation-start-lock/README.md)
+
+- [첫 초안 구조 검증 복구](2026-12-08-draft-structure-recovery/README.md)
+
+- [역할 분석 패널 상단 배치](2026-12-08-role-panel-first/README.md)
+
+- [개발명세 자동 보완](2026-12-08-auto-spec/README.md)
+
+- [개발명세서 발행](2026-12-08-spec-publication/README.md)
+
+- [IT 상세 검토 스크롤](2026-12-08-it-review-scroll/README.md)
+
+- [이전 검증 오류 재표시 수정](2026-12-08-stale-validation/README.md)
+
+- [초안 검수 자동 보완](2026-12-07-draft-recovery/README.md)
+
 - [2026-12-06 짧은 업무 초안을 먼저 보여주는 기획 흐름](2026-12-06-short-business-draft/README.md)
 
 - [2026-12-04 대화 영역 간소화와 질문 제목·설명 분리](2026-12-04-chat-question-layout/README.md)
@@ -62,3 +92,19 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [2026-12-07 바닐라 원본 UI 공통 지원·그리팅 복구](2026-12-07-vanilla-native-ui/README.md)
 
 - [2026-12-07 원본 UI 준비 실패 진단](2026-12-07-ui-preparation-failure/README.md)
+
+- [신규 화면 UI 인용](2026-12-07-new-screen-ui/README.md)
+- [확정 기획서 IT상세검토·개발 인계](2026-12-07-it-handoff/README.md)
+
+- [기획 초안 검토와 현업 확정](2026-12-07-draft-checklist/README.md)
+
+- [현업 검토 항목](2026-12-07-business-review/README.md)
+
+- [시안 확인과 IT 조치](2026-12-07-screen-handoff/README.md)
+- [화면 시안 검수 시나리오 제거](2026-12-08-remove-scenario-preview/README.md)
+- [화면 시안에서 바로 조작](2026-12-08-inline-wire-interaction/README.md)
+
+- [StandardMES 협업 흐름 테스트](2026-12-08-standardmes-collaboration-test/README.md)
+- [StandardMES 2인 협업 재검증](2026-12-08-standardmes-collaboration-retest/README.md)
+
+- [오늘 작업 통합 PR](2026-12-08-today-work-pr/README.md)

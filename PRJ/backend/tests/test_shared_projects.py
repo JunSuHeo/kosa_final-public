@@ -184,3 +184,44 @@ def test_list_sources_exposes_only_id_and_name(client, repos):
     _, source, _, _ = setup_business(client, repos)
     client.put(f"/api/sources/{source}/assignments/user1")
     assert [set(r) for r in client.get("/api/shared/sources", headers=auth("user1")).json()] == [{"id", "name"}]
+
+
+def test_developer_handoff_requires_completed_revision_and_assignment(client, repos, request):
+    pid, source = confirmed(client, repos)
+    actions = client.get(f"/api/projects/{pid}/revisions/1").json()["screen_actions"]
+    path = f"/api/shared/projects/{pid}/revisions/1/handoff"
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    dev = create(server, "handoffdev", "DEVELOPER").json()
+    planner = create(server, "handoffplanner", "USER1").json()
+    for account in (dev, planner):
+        assert server.put(f"/api/sources/{source}/assignments/{account['id']}").status_code == 200
+    login("handoffplanner", "new-password!")
+    assert server.get(path + "/export").status_code == 403
+    login("handoffdev", "new-password!")
+    assert not server.get(path).json()["ready"] and server.get(path).json()["screen_actions"] == actions
+    assert server.get(path + "/export").status_code == 409
+    # Isolate assignment and permission checks from the separately tested review generator.
+    with connect() as c:
+        c.execute("INSERT INTO studio_handoff_reviews(project_id,version,questions,specification) "
+                  "VALUES (%s,1,'{}',%s)", (pid, "# 개발명세서 v1"))
+    assert not server.get(path).json()["ready"]
+    assert server.get(path + "/export").status_code == 409
+    from app.role_reviews import process_review
+    begin = server.post(path, json={})
+    assert begin.status_code == 200, begin.text
+    process_review(begin.json()["report_id"])
+    draft = server.get(path).json()
+    assert draft["status"] == "draft"
+    for index,item in enumerate(draft["items"]):
+        for operation in ("apply","verify"):
+            response = server.post(path + "/decision", json={"operation":operation, "index":index,
+                "generation":draft["generation"],"section":item["section"],"sentence":item["sentence"],"evidence":"대상별 확인 결과"})
+            assert response.status_code == 200, response.text
+            draft = response.json()
+    assert server.post(path + "/decision",json={"operation":"publish","generation":draft["generation"]}).json()["ready"]
+    assert "# 개발명세서 v1" in server.get(path + "/export").text
+    login()
+    assert server.delete(f"/api/sources/{source}/assignments/{dev['id']}").status_code == 200
+    login("handoffdev", "new-password!")
+    assert server.get(path + "/export").status_code == 404

@@ -174,9 +174,11 @@ def test_tampering_and_role_attempt_usage(client, repos, monkeypatch):
         return output, usage
 
     monkeypatch.setattr(role_reviews, "run_agent", agent)
-    report = client.post(path + "/reviews", json={"proposal_id": response["id"]}).json()
+    valid = client.post(path + "/proposals", json={"base_version": 0, "snapshot": prop["candidate"]}).json()
+    assert approve(client, pid, valid).status_code == 200
+    report = client.post(path + "/reviews", json={"version": 1}).json()
     role_reviews.process_review(report["id"])
-    query = path + f"/reviews?proposal_id={response['id']}"
+    query = path + "/reviews?version=1"
     partial = client.get(query).json()
     assert partial["commit_sha"] == snap["commit_sha"]
     assert len(calls) == 5 and partial["status"] == "partial"

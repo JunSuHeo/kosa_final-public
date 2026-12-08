@@ -1,3 +1,4 @@
+from test_studio import approve
 from uuid import uuid4
 
 from app.db import connect
@@ -57,7 +58,7 @@ def test_revocation_preserves_documents_export_and_started_work(client, repos):
     process(first["id"])
     draft = job(client, pid, "generate")
     proposal = draft["proposal"]
-    saved = client.post(f"/api/projects/{pid}/proposals/{proposal['id']}/approve", json={"expected_version": 0, "acknowledge_warnings": True})
+    saved = approve(client, pid, proposal)
     assert saved.status_code == 200, saved.text
     next_job = {"id": str(uuid4()), "base_version": 1, "kind": "revise", "request": "제품 목표에 승인 시간 단축을 추가해 주세요"}
     assert client.post(f"/api/projects/{pid}/jobs", json=next_job).status_code == 201

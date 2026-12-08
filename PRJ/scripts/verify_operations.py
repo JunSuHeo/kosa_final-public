@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+from review_fixture import confirm_items
 from pathlib import Path
 import subprocess
 import time
@@ -23,9 +24,9 @@ def db(code, database="studio"):
     return json.loads(compose("exec", "-T", "-e", f"DATABASE_URL=postgresql://studio:studio@db:5432/{database}", "api", "python", "-c", program))
 
 
-def api(owner, path, body=None, expected=200):
+def api(owner, path, body=None, expected=200, method=None):
     start = time.monotonic()
-    req = Request("http://localhost:8012" + path, data=json.dumps(body).encode() if body is not None else None, headers={"Authorization": "Bearer local:" + owner, "Content-Type": "application/json"})
+    req = Request("http://localhost:8012" + path, method=method, data=json.dumps(body).encode() if body is not None else None, headers={"Authorization": "Bearer local:" + owner, "Content-Type": "application/json"})
     try:
         with urlopen(req, timeout=30) as response:
             status, value = response.status, json.load(response)
@@ -85,6 +86,7 @@ def main():
     fixture = runs[0]
     path, owner = fixture["path"], fixture["owner"]
     proposal = fixture["state"]["proposal"]
+    confirm_items(path, proposal, lambda p, b: api(owner, p, b, method="PUT"))
     with ThreadPoolExecutor(10) as pool:
         approvals = list(pool.map(lambda _: api(owner, path + "/proposals/" + proposal["id"] + "/approve", {"expected_version": 0, "acknowledge_warnings": True}), range(10)))
     RESULT["checks"]["concurrent_approval_once"] = all(a["version"] == 1 for a in approvals) and api(owner, path)["project"]["current_version"] == 1

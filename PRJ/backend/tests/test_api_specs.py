@@ -17,7 +17,7 @@ from test_accounts import auth_server, create
 from test_assignments import auth
 from test_business_planning import job, publish, setup_business
 from test_source_planning import git, queue, repos, source_body
-from test_studio import approve, bundle, generated
+from test_studio import approve, bundle, confirm_items, generated
 
 
 def ready(client, repos):
@@ -85,6 +85,7 @@ def test_approval_and_fork_do_not_deadlock(client, repos, monkeypatch, mode):
 @pytest.mark.parametrize("blocked", [None, "assignment"])
 def test_rows_pin_settings_in_mock_mode(client, repos, blocked):
     pid, source, proposal = ready(client, repos)
+    confirm_items(client, pid, proposal)
     if blocked:
         with connect() as c:
             c.execute("UPDATE studio_sources SET owner_id='someone-else' WHERE id=%s", (source,))
@@ -98,6 +99,7 @@ def test_rows_pin_settings_in_mock_mode(client, repos, blocked):
 @pytest.mark.parametrize("blocked", ["assignment", "consent"])
 def test_blocked_generation_never_rolls_back_approval(client, repos, monkeypatch, blocked):
     pid, source, proposal = ready(client, repos)
+    confirm_items(client, pid, proposal)
     if blocked == "assignment":
         with connect() as c:
             c.execute("UPDATE studio_sources SET owner_id='someone-else' WHERE id=%s", (source,))

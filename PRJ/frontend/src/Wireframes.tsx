@@ -1,4 +1,4 @@
-import SimulationView from "./SimulationView";
+import { useWireInteraction, WireFeedback } from "./SimulationView";
 import SourceUiFrame from "./SourceUiFrame";
 import { BusinessFrame, blockRegion, designStyle, isBusinessScreen } from "./ScreenLayout";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -49,6 +49,7 @@ export function WirePage({
   interactive = false,
   designProfile,
   changedIds = [],
+  renderControl,
 }: {
   screen: Screen;
   selectedBlock?: string;
@@ -57,6 +58,7 @@ export function WirePage({
   interactive?: boolean;
   designProfile?: DesignProfile;
   changedIds?: string[];
+  renderControl?: (block: Block) => ReactNode;
 }) {
   const activate = (block: Block) => {
     if (interactive && block.target_screen_id)
@@ -64,7 +66,7 @@ export function WirePage({
     else onSelect?.(block.id);
   };
   const style = designStyle(designProfile, screen);
-  const render = (block: Block) => (
+  const renderStatic = (block: Block) => (
     <div
       key={block.id}
       tabIndex={
@@ -76,7 +78,7 @@ export function WirePage({
           : undefined
       }
       aria-label={
-        onSelect
+        onSelect && !(interactive && block.target_screen_id)
           ? `요소 선택 ${block.label}`
           : interactive && block.target_screen_id
             ? block.label
@@ -171,6 +173,14 @@ export function WirePage({
       )}
     </div>
   );
+  const render = (block: Block) => {
+    const control = renderControl?.(block);
+    if (control) return <div key={block.id} className={`wire-block wire-${block.type} ${changedIds.includes(block.id) ? "block-changed" : ""}`}>
+      {changedIds.includes(block.id) && <span className="changed-marker">수정됨</span>}
+      {control}
+    </div>;
+    return renderStatic(block);
+  };
   return (
     <div
       style={style}
@@ -325,7 +335,7 @@ export default function Wireframes({
   onFlow,
   focusId,
   screenPreviews,
-  uiRuntime,
+  uiRuntime: projectRuntime,
   previousSnapshot,
   changedBlockIds,
   readOnly = false,
@@ -353,7 +363,6 @@ export default function Wireframes({
   const canvasRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState(false);
-  const [simulate, setSimulate] = useState(false);
   const [properties, setProperties] = useState(() => window.innerWidth > 900);
   useEffect(() => {
     if (selected && !snapshot.screens.some((s) => s.id === selected)) {
@@ -374,7 +383,9 @@ export default function Wireframes({
     }
   }, [focusId, snapshot.screens]);
   const screen = snapshot.screens.find((s) => s.id === selected);
-  const sourcePreview = screen ? screenPreviews?.[screen.id] : undefined;
+  const cited = screen?.reference_screen_ids;
+  const uiRuntime = cited?.length && !screen?.source_screen_id ? null : projectRuntime;
+  const sourcePreview = !cited?.length && screen ? screenPreviews?.[screen.id] : undefined;
   const displayingSource = !uiRuntime?.required && !!sourcePreview && showSource && !editing;
   const displayingRuntime = !!uiRuntime && (uiRuntime.required || (!showWire && !displayingSource && !editing));
   const block = uiRuntime?.required ? undefined : screen?.blocks.find((b) => b.id === blockId);
@@ -438,6 +449,7 @@ export default function Wireframes({
         [items[i], items[j]] = [items[j], items[i]];
     });
   };
+  const interaction = useWireInteraction(snapshot, screen, pick);
   const detailWire = screen && (
     <WirePage
       screen={screen}
@@ -468,21 +480,14 @@ export default function Wireframes({
             }
           : undefined
       }
-      interactive={preview}
+      interactive={!editing || preview}
+      renderControl={editing ? undefined : interaction.renderBlock}
       onNavigate={pick}
     />
   );
-  if (simulate && uiRuntime?.required && screen) return <section className="simulation-view">
-    <button onClick={() => setSimulate(false)}>미리보기로 돌아가기</button>
-    <p>고정 커밋의 원본 관리자 화면 · 합성 데이터 · 저장과 삭제는 이 화면의 모의 상태에서만 실행됩니다.</p>
-    <SourceUiFrame {...uiRuntime} variant="full" screen={screen} screens={snapshot.screens}
-      onNavigate={(id) => snapshot.screens.some(s=>s.id===id) && pick(id)} fallback={null}/>
-  </section>;
-  if (simulate && snapshot.planning && !editing && !uiRuntime?.required) return <SimulationView snapshot={snapshot} onClose={() => setSimulate(false)} onRequest={readOnly ? undefined : onSimulationRequest} />;
   return (
     <>
       <div className="view-toolbar">
-        {snapshot.planning && !editing && <button className="primary small" onClick={() => setSimulate(true)}>모의 테스트</button>}
         <div className="wire-view-title">
           {screen ? (
             <button
@@ -550,7 +555,7 @@ export default function Wireframes({
           )}
           {screen && !displayingSource && (
             <>
-              {!displayingRuntime && <button
+              {editing && !displayingRuntime && <button
                 className={`secondary small ${preview ? "is-active" : ""}`}
                 onClick={() => {
                   setPreview(!preview);
@@ -629,7 +634,7 @@ export default function Wireframes({
                       screen={w}
                       screens={snapshot.screens}
                       designProfile={snapshot.design_profile}
-                      uiRuntime={uiRuntime}
+                      uiRuntime={w.reference_screen_ids?.length && !w.source_screen_id ? null : projectRuntime}
                     />
                     <div className="thumbnail-footer">
                       <span>
@@ -696,6 +701,7 @@ export default function Wireframes({
                   <ChevronLeft size={17} />
                 </button>
                 <span>{screen.title}</span>
+                {!!cited?.length && <small>신규 시안 · 참고 화면 {cited.map(id => projectRuntime?.catalog?.find(entry => entry.id === id)?.title || id).join(", ")}</small>}
                 {screen.presentation && <small className="source-ui-basis">{screen.presentation.coverage === "matched_source" ? "기존 화면 구성 참고" : "공통 화면 구성 참고"}</small>}
                 <button
                   className="icon-button"
@@ -706,7 +712,12 @@ export default function Wireframes({
                   <ChevronRight size={17} />
                 </button>
               </div>
-              {preview && !displayingSource && (
+              {!editing && !displayingSource && !displayingRuntime && snapshot.planning && <>
+                {interaction.message && <p className="simulation-result" role="status">{interaction.message}</p>}
+                {!readOnly && onSimulationRequest && <WireFeedback key={screen.id} screen={screen}
+                  message={interaction.message} onRequest={onSimulationRequest} />}
+              </>}
+              {editing && preview && !displayingSource && (
                 <div className="preview-notice">
                   <MousePointer2 size={13} /> 연결된 버튼을 눌러 화면 이동을
                   확인하세요.

@@ -13,11 +13,13 @@ from app.role_reviews import (
     validate_evidence,
 )
 from app.generation import strict_schema
-from test_studio import generated, bundle, approve
+from test_studio import approve, generated, bundle
 
 
 def start(client, pid, proposal, role=None):
-    body = {"proposal_id": proposal["id"]}
+    version = proposal["base_version"]
+    assert approve(client, pid, proposal, version).status_code == 200
+    body = {"version": version + 1}
     if role is not None:
         body["role"] = role
     r = client.post(
@@ -29,13 +31,15 @@ def start(client, pid, proposal, role=None):
 
 def get_review(client, pid, proposal):
     return client.get(
-        f"/api/projects/{pid}/reviews?proposal_id={proposal['id']}"
+        f"/api/projects/{pid}/reviews?version={proposal['base_version'] + 1}"
     ).json()
 
 
 def test_five_independent_reviews_are_idempotent_and_do_not_mutate_planning(client):
     pid, before = generated(client)
     prop = before["proposal"]
+    assert approve(client, pid, prop).status_code == 200
+    before = bundle(client, pid)
     with ThreadPoolExecutor(2) as pool:
         reports = list(pool.map(lambda _: start(client, pid, prop), range(2)))
     assert reports[0]["id"] == reports[1]["id"]
@@ -52,11 +56,11 @@ def test_five_independent_reviews_are_idempotent_and_do_not_mutate_planning(clie
     after = bundle(client, pid)
     assert after["revision"] == before["revision"]
     assert after["proposal"] == before["proposal"]
-    assert after["project"]["current_version"] == 0
+    assert after["project"]["current_version"] == 1
     assert approve(client, pid, prop).status_code == 200
     r = client.post(f"/api/projects/{pid}/reviews", json={"version": 1})
     assert r.status_code == 201
-    assert r.json()["id"] != report["id"]
+    assert r.json()["id"] == report["id"]
     assert r.json()["snapshot_hash"] == report["snapshot_hash"]
 
 
@@ -181,8 +185,9 @@ def test_fabricated_evidence_is_removed_and_superseded_review_is_not_reused(
     candidate["prd"]["sections"][0]["content"] += " 새 결정"
     new = client.post(
         f"/api/projects/{pid}/proposals",
-        json={"base_version": 0, "snapshot": candidate},
+        json={"base_version": 1, "snapshot": candidate},
     ).json()
+    assert approve(client, pid, new, 1).status_code == 200
     assert get_review(client, pid, new) is None
     assert (
         client.post(
@@ -395,6 +400,8 @@ def test_selected_review_calls_only_requested_role_and_preserves_planning(client
 
     pid, before = generated(client)
     proposal = before["proposal"]
+    assert approve(client, pid, proposal).status_code == 200
+    before = bundle(client, pid)
     calls = []
     original = module.run_agent
 
@@ -413,7 +420,7 @@ def test_selected_review_calls_only_requested_role_and_preserves_planning(client
     assert calls == [role]
     after = bundle(client, pid)
     assert after["proposal"] == before["proposal"] and after["revision"] == before["revision"]
-    assert after["project"]["current_version"] == 0
+    assert after["project"]["current_version"] == 1
 
 
 def test_selected_then_other_role_then_all_adds_only_missing_roles(client, monkeypatch):
@@ -457,7 +464,7 @@ def test_cannot_add_roles_while_review_is_active_and_invalid_role_is_rejected(cl
     report = start(client, pid, proposal, "qa")
     path = f"/api/projects/{pid}/reviews"
     assert start(client, pid, proposal, "qa")["id"] == report["id"]
-    for body in ({"proposal_id": proposal["id"]}, {"proposal_id": proposal["id"], "role": "security"}):
+    for body in ({"version": 1}, {"version": 1, "role": "security"}):
         assert client.post(path, json=body).status_code == 409
     for role in ("admin", "", ["qa", "ux"]):
         assert client.post(path, json={"proposal_id": proposal["id"], "role": role}).status_code == 422
@@ -466,7 +473,7 @@ def test_cannot_add_roles_while_review_is_active_and_invalid_role_is_rejected(cl
     assert [a["role"] for a in get_review(client, pid, proposal)["agents"]] == ["qa"]
 
 
-def test_selected_revision_review_is_separate_from_proposal_review(client):
+def test_selected_revision_review_reuses_same_revision(client):
     pid, before = generated(client)
     proposal = before["proposal"]
     first = start(client, pid, proposal, "qa")
@@ -475,11 +482,11 @@ def test_selected_revision_review_is_separate_from_proposal_review(client):
     response = client.post(f"/api/projects/{pid}/reviews", json={"version": 1, "role": "planner"})
     assert response.status_code == 201
     revision = response.json()
-    assert revision["id"] != first["id"] and revision["snapshot_hash"] == first["snapshot_hash"]
-    assert [a["role"] for a in revision["agents"]] == ["planner"]
+    assert revision["id"] == first["id"] and revision["snapshot_hash"] == first["snapshot_hash"]
+    assert {a["role"] for a in revision["agents"]} == {"qa", "planner"}
     process_review(revision["id"])
     final = client.get(f"/api/projects/{pid}/reviews?version=1").json()
-    assert final["status"] == "completed" and len(final["agents"]) == 1
+    assert final["status"] == "completed" and len(final["agents"]) == 2
 
 
 def test_all_after_selected_failure_preserves_failure_until_explicit_retry(client, monkeypatch):

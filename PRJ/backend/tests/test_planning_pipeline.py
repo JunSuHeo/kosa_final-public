@@ -415,3 +415,79 @@ def test_direct_edit_breaking_simulation_cannot_be_approved(client, repos):
     assert any(i["severity"] == "blocking" for i in edited.json()["issues"])
     assert approve(client, pid, edited.json()).status_code == 409
     assert bundle(client, pid)["revision"]["version"] == 0
+
+
+def test_simulation_repair_receives_invalid_previous_controls(client, repos, monkeypatch):
+    pid = ready(client, repos)
+    original = worker.generate
+    seen = []
+
+    def generate(stage, context, model_job):
+        result, usage = original(stage, context, model_job)
+        if stage == "experience":
+            seen.append(context)
+            if len(seen) == 1:
+                sid = context["candidate"]["screens"][0]["id"]
+                control = {"id": "duplicate-test", "type": "table", "label": "가상 표", "screen_id": sid, "columns": []}
+                result["simulation"]["fixture_controls"] = [control, copy.deepcopy(control)]
+            else:
+                previous = context.get("previous_experience", {})
+                assert [c["id"] for c in previous.get("simulation", {}).get("fixture_controls", [])] == ["duplicate-test", "duplicate-test"]
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", generate)
+    result = job(client, pid, "generate")
+    assert result["job"]["status"] == "waiting_review", result["job"]
+    assert len(seen) == 2
+    assert not [issue for issue in result["proposal"]["issues"] if issue["severity"] == "blocking"]
+
+
+def test_policy_retry_keeps_previous_ids_and_limits_retries():
+    from app import planning_pipeline as pipeline
+    job = {"id": "example", "provider": "mock", "model": "mock", "ai_mode": "mock", "prompt_version": "revision.v1"}
+    original = {"policy-a", "policy-b"}
+    calls = []
+    def check(result):
+        missing = original - set(result["policies"])
+        if missing:
+            raise pipeline.MissingPoliciesError(sorted(missing))
+    def generate(stage, context, unused):
+        calls.append(context)
+        return {"policies": ["policy-a"] if len(calls) == 1 else ["policy-a", "policy-b"]}, {"stage": stage}
+    partial, usage = {}, []
+    result = pipeline.call_revision({}, job, partial, usage, lambda *a, **kw: True, generate, check)
+    assert result["policies"] == ["policy-a", "policy-b"]
+    assert calls[1]["missing_policy_ids"] == ["policy-b"]
+    assert len(usage) == 2
+    attempts = []
+    def always_missing(stage, context, unused):
+        attempts.append(context)
+        return {"policies": ["policy-a"]}, {"stage": stage}
+    with pytest.raises(pipeline.MissingPoliciesError):
+        pipeline.call_revision({}, job, {}, [], lambda *a, **kw: True, always_missing, check)
+    assert len(attempts) == 2
+
+
+def test_revision_retries_when_an_entire_draft_part_is_missing():
+    from app import planning_pipeline as pipeline
+    job = {"id": "example", "provider": "mock", "model": "mock", "ai_mode": "mock", "prompt_version": "revision.v1"}
+    calls = []
+    def check(result):
+        if not result["screens"]:
+            raise pipeline.MissingDraftPartsError(["screens"])
+    def generate(stage, context, unused):
+        calls.append(context)
+        return {"screens": [] if len(calls) == 1 else ["screen-1"]}, {"stage": stage}
+    result = pipeline.call_revision({}, job, {}, [], lambda *a, **kw: True, generate, check)
+    assert result["screens"] == ["screen-1"]
+    assert calls[1]["missing_draft_parts"] == ["screens"]
+
+
+def test_complete_draft_parts_cannot_disappear_in_revision():
+    before = {"prd": {"sections": [{"id": "section"}]}, "requirements": [{"id": "r"}],
+              "features": [{"id": "f"}], "flow": {"nodes": [{"id": "n"}]}, "screens": [{"id": "s"}]}
+    after = copy.deepcopy(before)
+    after["flow"]["nodes"] = []
+    after["screens"] = []
+    assert worker.missing_draft_parts(before, after) == ["flow", "screens"]
+    assert worker.missing_draft_parts(before, before) == []

@@ -497,7 +497,6 @@ textarea::placeholder {
 .wire-inspector,
 .canvas-legend,
 .review-mode,
-.decision-footer,
 .dropdown,
 .document-nav,
 .login-screen form {
@@ -1124,21 +1123,6 @@ textarea::placeholder {
 .diff-detail .after > span {
   color: #23714b;
 }
-.decision-footer {
-  padding: 16px 20px;
-}
-.decision-footer > div {
-  flex-wrap: wrap;
-}
-.decision-footer .ack {
-  color: #475569;
-  font-size: 13px;
-}
-.decision-footer > small {
-  color: #64748b;
-  font-size: 12px;
-  line-height: 1.7;
-}
 .versions-list p,
 .versions-list small,
 .document-nav > .eyebrow {
@@ -1659,10 +1643,6 @@ textarea::placeholder {
     max-width: 170px;
     overflow-wrap: anywhere;
   }
-  .decision-footer > div {
-    flex-direction: column-reverse;
-    align-items: stretch;
-  }
   .review-content {
     padding: 18px;
   }
@@ -1791,8 +1771,7 @@ textarea::placeholder {
 }
 
 .business-review .review-guide,
-.review-changed,
-.review-blockers {
+.review-changed {
   padding: 16px;
   margin: 16px 0;
   border: 1px solid #d6e2f4;
@@ -1846,17 +1825,19 @@ textarea::placeholder {
   flex-wrap: wrap;
   gap: 12px;
 }
-.review-blockers {
-  background: #fff9ee;
-  border-color: #ebd5ad;
-}
-.review-blockers small {
-  display: block;
-  margin-top: 12px;
-  color: #695433;
-}
 .review-diff {
   margin: 24px 0;
+}
+.it-review-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.it-review-scroll .role-review-content {
+  overflow: visible;
+}
+.review-technical summary {
+  cursor: pointer;
 }
 .review-technical {
   padding: 16px;
@@ -2913,3 +2894,38 @@ textarea::placeholder {
 .code-graph-focus { position: absolute; top: 16px; left: 16px; z-index: 5; display: grid; gap: 2px; max-width: 420px; padding: 10px 14px;
   background: #fff; border: 1px solid #e3e7ee; border-radius: 10px; font-size: 13px; color: #5b6472; }
 .code-graph-focus strong { color: #142c58; font-size: 15px; }
+
+.spec-handoff {
+  display: grid;
+  gap: .75rem;
+  align-content: start;
+}
+.spec-handoff > button {
+  justify-self: start;
+  text-align: left;
+}
+.spec-handoff > button[aria-pressed] {
+  width: 100%;
+  justify-content: flex-start;
+}
+.spec-handoff > button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.spec-handoff article, .spec-handoff form, .spec-handoff label {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+}
+.spec-handoff article {
+  padding: 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: .75rem;
+}
+.spec-handoff textarea, .spec-handoff input, .spec-handoff select {
+  box-sizing: border-box;
+  width: 100%;
+}
+.spec-handoff q {
+  display: block;
+}

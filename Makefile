@@ -22,7 +22,7 @@ help:
 
 up:
 	cd PRJ && $(DEV) run --build --rm --no-deps -T worker python -m app.prepare_embedding
-	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web ui-builder ui-executor ui-dependencies ui-adapter-executor native-ui $(if $(UI_RUNTIME),ui-runtime)
+	cd PRJ && $(DEV) up --build --detach --wait --wait-timeout 120 api worker web pdf-capture ui-builder ui-executor ui-dependencies ui-adapter-executor native-ui $(if $(UI_RUNTIME),ui-runtime)
 	@$(if $(wildcard $(UI_BUNDLES)),cd PRJ && $(DEV) exec -T ui-builder python -m app.manage import-ui-bundles < "$(UI_BUNDLES)" \
 		|| echo 'warning: some original UI bundles were not installed (see above); make up continues' >&2)
 	@cd PRJ && web=$$($(DEV) port web 80) && api=$$($(DEV) port api 8000) && \

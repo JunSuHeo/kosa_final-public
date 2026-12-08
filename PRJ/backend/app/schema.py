@@ -164,6 +164,10 @@ class NativeScreen(Screen):
     native_changes: list[NativeChange] = Field(default_factory=list, max_length=50)
 
 
+class ReferencedNativeScreen(NativeScreen):
+    reference_screen_ids: list[str] = Field(default_factory=list, max_length=4)
+
+
 class NativeBasis(StrictModel):
     preparation_id: str
     snapshot_id: str
@@ -304,8 +308,16 @@ class NativeWireframes(StrictModel):
     screens: list[NativeScreen] = Field(max_length=16)
 
 
+class NativeDraftV2(NativeDraft):
+    screens: list[ReferencedNativeScreen] = Field(max_length=16)
+
+
+class NativeWireframesV2(NativeWireframes):
+    screens: list[ReferencedNativeScreen] = Field(max_length=16)
+
+
 class Snapshot(DraftSnapshot):
-    screens: list[Screen | NativeScreen] = Field(max_length=16)
+    screens: list[Screen | NativeScreen | ReferencedNativeScreen] = Field(max_length=16)
     native_ui: NativeBasis | None = None
     planning: Planning | PlanningV2 | None = None
     document_sources: list[DocumentSource] | None = None
@@ -405,7 +417,8 @@ def validate_snapshot(snapshot: dict) -> list[dict]:
     for f in s.features:
         if f.requirement_id not in reqs:
             issue(f.id, "연결된 요구사항을 찾을 수 없습니다.")
-        if f.actor not in s.prd.roles:
+        actors = [role.strip() for role in f.actor.split(",")]
+        if f.actor not in s.prd.roles and (not all(actors) or not all(role in s.prd.roles for role in actors)):
             issue(f.id, "PRD에 정의되지 않은 사용자 역할입니다.")
         if not f.exceptions:
             issue(f.id, "예외 동작을 보강해 주세요.", "warning")
@@ -461,6 +474,10 @@ def validate_snapshot(snapshot: dict) -> list[dict]:
     return issues
 
 
+def review_screen(screen):
+    return ReferencedNativeScreen.model_validate(screen).model_dump(exclude_defaults=True)
+
+
 def changes(before: dict, after: dict) -> list[dict]:
     def flatten(s):
         out = {
@@ -478,7 +495,7 @@ def changes(before: dict, after: dict) -> list[dict]:
             ("screen", s["screens"]),
         ]:
             for item in items:
-                out[prefix + ":" + item["id"]] = item
+                out[prefix + ":" + item["id"]] = review_screen(item) if prefix == "screen" else item
         if s.get("planning"):
             out["planning"] = s["planning"]
         if s.get("implementation"):

@@ -324,7 +324,7 @@ def test_generic_source_conversation_pins_generic_prompt_and_native_basis(client
     created=client.post('/api/projects',json=source_body(source['id'],{'id':snapshot},start_mode='conversation',source_publication_id=publication['id'],idea='원본 화면의 제목을 바꾸고 싶습니다.'))
     assert created.status_code==201,created.text
     detail=bundle(client,created.json()['id'])
-    assert detail['job']['partial']['native_ui_protocol']=='native.source.v1'
+    assert detail['job']['partial']['native_ui_protocol']=='native.source.v2'
     assert detail['revision']['snapshot']['native_ui']['app']=='.'
     planning_worker.process(detail['job']['id'])
     detail=bundle(client,created.json()['id'])

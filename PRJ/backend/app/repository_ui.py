@@ -220,6 +220,8 @@ def valid_presentation_edit(candidate, basis):
     originals = {s["id"]: s for s in basis.get("screens", [])}
     for screen in candidate.get("screens", []):
         old = originals.get(screen["id"], {})
+        if (screen.get("reference_screen_ids") or []) != (old.get("reference_screen_ids") or []):
+            return False
         if screen.get("source_screen_id") != old.get("source_screen_id") or presentation(screen.get("presentation"), ScreenPresentation) != presentation(old.get("presentation"), ScreenPresentation):
             return False
         blocks = {b["id"]: b for b in old.get("blocks", [])}

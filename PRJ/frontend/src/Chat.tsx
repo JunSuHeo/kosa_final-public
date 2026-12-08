@@ -462,7 +462,7 @@ export default function Chat({
             <span>
               <Check size={17} /> {bundle.ai_revision?.used ? "수정안이 준비됐어요" : "초안이 준비됐어요"}
             </span>
-            <small>준비된 기획을 확인해 주세요</small>
+            <small>검토 목록 열기{!bundle.proposal.review_needs_preparation && ` · ${bundle.proposal.review_items?.length ?? bundle.proposal.issues.length}개 항목`}</small>
             <ChevronRight size={18} />
           </button>
         )}

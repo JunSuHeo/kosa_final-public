@@ -5,7 +5,7 @@ const example = JSON.parse(
   readFileSync(new URL("./simulation-fixture.json", import.meta.url), "utf8"),
 );
 
-test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기화·AI 수정 요청을 확인한다", async ({
+test("시안에서 입력 제한·가상 등록·승인·화면 이동·AI 수정 요청을 확인한다", async ({
   page,
 }) => {
   await login(page);
@@ -17,36 +17,36 @@ test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기�
     source_context: bundle.proposal.candidate.source_context,
     design_profile: bundle.proposal.candidate.design_profile,
   };
+  const candidate = bundle.proposal.candidate;
+  candidate.screens = [...candidate.screens, {
+    ...candidate.screens[0], id: "order-detail", title: "승인 상세",
+    blocks: [{ id: "back", type: "navigation", label: "발주 목록", content: "", target_screen_id: "screen-order" }],
+  }];
+  candidate.planning = structuredClone(candidate.planning);
+  candidate.planning.simulation.actions.find((action: { id: string }) => action.id === "action-approve").target_screen_id = "order-detail";
   await page.route(`**/api/projects/${id}`, (route) =>
     route.fulfill({ json: bundle }),
   );
   await page.reload();
   await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
-  await page.getByRole("button", { name: "모의 테스트", exact: true }).click();
+  await expect(page.getByRole("button", { name: "모의 테스트", exact: true })).toHaveCount(0);
+  await page.locator(".wire-thumbnail").first().click();
   await expect(
     page.getByRole("button", { name: "선택 불가", exact: true }),
   ).toBeDisabled();
-  await page.getByLabel("추천 시나리오").selectOption("case-limit");
+  await page.getByLabel("수량 *", { exact: true }).fill("11");
   await page.getByRole("button", { name: "발주 등록", exact: true }).click();
   await expect(page.locator(".simulation-result")).toContainText("허용 범위");
-  await expect(page.locator(".simulation-case")).toContainText(
-    "정의된 기대 결과와 일치",
-  );
-  await page.getByLabel("추천 시나리오").selectOption("case-normal");
   await page.getByLabel("수량 *", { exact: true }).fill("3");
   await page.getByRole("button", { name: "발주 등록", exact: true }).click();
   await expect(page.locator(".simulation-result")).toHaveText("발주 등록 완료");
   await page.getByRole("button", { name: "발주 승인", exact: true }).click();
-  await expect(page.locator(".simulation-page tbody").last()).toContainText(
-    "승인",
-  );
-  await page.getByRole("button", { name: "초기화", exact: true }).click();
-  await expect(
-    page.locator(".simulation-page tbody").last().locator("tr"),
-  ).toHaveCount(0);
+  await expect(page.locator(".wire-view-title strong")).toHaveText("승인 상세");
+  await page.getByRole("button", { name: "발주 목록", exact: true }).press("Enter");
+  await expect(page.locator(".wire-page tbody").last()).toContainText("승인");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "산출물", exact: true }).click();
-  await expect(page.locator(".simulation-view")).toBeVisible();
+  await expect(page.locator(".wire-single")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );
@@ -73,11 +73,11 @@ test("시안에서 추천 사례·입력 제한·가상 등록·승인·초기�
   const request = (await submitted).postDataJSON();
   expect(request.kind).toBe("revise");
   expect(request.target_id).toBe("screen-order");
-  expect(request.request).toContain("case-normal");
+  expect(request.request).toContain("screen-order");
   expect(request.request).toContain("승인 전에 확인 메시지");
   await page.reload();
   await page.getByRole("button", { name: "산출물", exact: true }).click();
-  await page.getByRole("button", { name: "모의 테스트", exact: true }).click();
-  await expect(page.getByLabel("추천 시나리오")).toHaveValue("");
+  await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
+  await page.locator(".wire-thumbnail").first().click();
   await expect(page.getByLabel("수량 *", { exact: true })).toHaveValue("1");
 });

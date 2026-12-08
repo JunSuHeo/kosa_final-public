@@ -94,6 +94,11 @@ def planning_issues(snapshot):
     screens = {x["id"] for x in snapshot["screens"]}
     blocks = {b["id"]: (s["id"], b) for s in snapshot["screens"] for b in s["blocks"]}
     sim = p.simulation
+    for control in sim.fixture_controls:
+        if control.screen_id not in screens or control.id in blocks:
+            issue("simulation", "모의 검수 도구의 화면 연결을 확인해 주세요.")
+        else:
+            blocks[control.id] = (control.screen_id, control.model_dump())
     fields = unique(sim.fields, "가상 필드")
     field_map = {f.id: f for f in sim.fields}
     tables = unique(sim.tables, "가상 표")
@@ -112,14 +117,14 @@ def planning_issues(snapshot):
         if not set(values) <= valid:
             issue(target, "연결된 정책·기능·화면·가상 데이터가 없습니다. 관련 시안을 재생성해 주세요.")
 
-    def value_ok(field, value):
+    def value_ok(field, value, *, stored=False):
         if value is None:
             return True
         if field.type == "number":
             return isinstance(value, (int, float)) and not isinstance(value, bool)
         if field.type == "boolean":
             return isinstance(value, bool)
-        return isinstance(value, str) and (not field.options or value in field.options)
+        return isinstance(value, str) and (not field.options or value in field.options or stored and field.type == "select")
 
     def assignments(target, values):
         refs(target, [v.field_id for v in values], fields)
@@ -137,7 +142,7 @@ def planning_issues(snapshot):
 
     def rows(target, table, values):
         for row in values:
-            if len(row) != len(table.field_ids) or any(f in field_map and not value_ok(field_map[f], v) for f, v in zip(table.field_ids, row)):
+            if len(row) != len(table.field_ids) or any(f in field_map and not value_ok(field_map[f], v, stored=True) for f, v in zip(table.field_ids, row)):
                 issue(target, "가상 표의 열 또는 값 형식이 맞지 않습니다.")
 
     pages = evidence_pages(snapshot.get("document_sources") or [])

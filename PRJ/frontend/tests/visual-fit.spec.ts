@@ -246,8 +246,7 @@ test("흐름도의 모든 유형과 조작 UI는 밝고 목록 시안은 크기 
   });
   await page.locator(".wire-thumbnail").first().click();
   await expect(page.locator(".wire-single .wire-page")).toBeVisible();
-  await page.getByRole("button", { name: "미리보기", exact: true }).click();
-  await expect(page.locator(".preview-notice")).toBeVisible();
+  await expect(page.getByRole("button", { name: "모의 테스트", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "전체 화면", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "산출물", exact: true }).click();

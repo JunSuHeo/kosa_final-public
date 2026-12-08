@@ -87,6 +87,7 @@ export type Planning = {
   }[];
   scenarios: Scenario[];
   simulation: {
+    fixture_controls?: {screen_id: string; id: string; type: "table" | "button"; label: string; columns: string[]}[];
     fields: SimField[];
     inputs: { block_id: string; field_id: string }[];
     tables: SimTable[];

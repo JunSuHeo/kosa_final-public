@@ -158,7 +158,7 @@ function DocumentCanvas({
         "requirement",
         330,
         y,
-        `${r.id} · ${children.length}개 기능`,
+        `${children.length}개 기능`,
         r.priority,
       );
       edge(`root-${r.id}`, "prd-root", r.id);

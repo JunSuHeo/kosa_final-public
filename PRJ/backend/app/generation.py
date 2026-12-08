@@ -5,8 +5,8 @@ import time
 from pathlib import Path
 import httpx
 from .config import settings
-from .schema import NativeDraft, NativeWireframes, Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
-from .draft_revision import PROMPT_VERSION as REVISION_PROMPT_VERSION
+from .schema import StrictModel, NativeDraft, NativeDraftV2, NativeWireframes, NativeWireframesV2, Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
+from .draft_revision import CHECKLIST_VERSIONS, PROMPT_VERSION as REVISION_PROMPT_VERSION
 
 from .planning_schema import PolicyAnalysis, PolicyAnalysisV2, Experience, SemanticReview
 
@@ -25,7 +25,7 @@ SHORT_DISCUSSION_VERSIONS = {"business.v4", "business.v5", DISCUSSION_VERSION}
 QUESTION_DISCUSSION_VERSIONS = {"business.v2", *SHORT_DISCUSSION_VERSIONS}
 SUPPORTED_PROMPT_VERSIONS = frozenset({
     PROMPT_VERSION, "business.v1", "business.v3", "business.v6", *QUESTION_DISCUSSION_VERSIONS,
-    BUSINESS_DRAFT_VERSION, REVISION_PROMPT_VERSION, "revision.v2",
+    BUSINESS_DRAFT_VERSION, REVISION_PROMPT_VERSION, "revision.v2", *CHECKLIST_VERSIONS,
 })
 STAGE_MODELS = {
     "policy_extract": PolicyAnalysis,
@@ -63,10 +63,40 @@ def strict_schema(model):
     return schema
 
 
+class AssumptionEdit(StrictModel):
+    question: str
+    replacement: str
+
+
+class AssumptionEdits(StrictModel):
+    edits: list[AssumptionEdit]
+
+
+def revise_assumptions(answers, snapshot, job):
+    if job["ai_mode"] == "mock":
+        edits = [{"question": row["question"], "replacement": row["answer"]} for row in answers]
+        usage = {"mode": "mock", "stage": "revise"}
+    else:
+        result, usage = structured_completion(
+            "revise", {"answers": answers}, job,
+            "각 question을 그대로 복사하고 답에 맞춘 업무 기준 문장을 replacement에 적는다. "
+            "답이 완전한 문장이면 그대로 사용한다. 질문마다 한 건씩 반환한다.",
+            AssumptionEdits, job["prompt_version"])
+        edits = result["edits"]
+    replacements = {edit["question"]: edit["replacement"].strip() for edit in edits}
+    if (len(edits) != len(answers) or replacements.keys() != {row["question"] for row in answers}
+            or not all(replacements.values())):
+        raise ModelError("검토 답과 수정 문장을 연결하지 못했습니다.", usage=usage)
+    candidate = copy.deepcopy(snapshot)
+    candidate["prd"]["assumptions"] = [replacements.get(text, text) for text in snapshot["prd"]["assumptions"]]
+    return candidate, usage
+
+
 def generate(stage: str, context: dict, job: dict):
     source = context.get("source_context")
     result_model = SourceDraft if source and stage in {"revise", "repair"} else STAGE_MODELS[stage]
-    version = job.get("prompt_version", PROMPT_VERSION)
+    pinned_version = job.get("prompt_version", PROMPT_VERSION)
+    version = CHECKLIST_VERSIONS.get(pinned_version, pinned_version)
     if stage == "revise" and version == REVISION_PROMPT_VERSION:
         result_model = SourceRevisionDraft if source else RevisionDraft
     if stage == "revise" and version == "revision.v2":
@@ -76,20 +106,25 @@ def generate(stage: str, context: dict, job: dict):
     if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
         result_model = DiscussionV1
     native_protocol = job.get("partial", {}).get("native_ui_protocol")
-    if native_protocol not in (None, "mes.native.v1", "native.source.v1"):
+    if native_protocol not in (None, "mes.native.v1", "native.source.v1", "native.source.v2"):
         raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
-    if native_protocol in {"mes.native.v1", "native.source.v1"} and context.get("native_ui"):
+    if native_protocol in {"mes.native.v1", "native.source.v1", "native.source.v2"} and context.get("native_ui"):
         if stage == "wireframes":
-            result_model = NativeWireframes
+            result_model = NativeWireframesV2 if native_protocol == "native.source.v2" else NativeWireframes
         elif stage in {"revise", "repair"}:
-            result_model = NativeDraft
+            result_model = NativeDraftV2 if native_protocol == "native.source.v2" else NativeDraft
     if version not in SUPPORTED_PROMPT_VERSIONS:
         raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
+    answers = context.get("review_answers")
+    if stage == "revise" and pinned_version in CHECKLIST_VERSIONS and answers and all(
+        row["target"] == "prd" and row["question"] in context["snapshot"]["prd"]["assumptions"] for row in answers
+    ):
+        return revise_assumptions(answers, context["snapshot"], job)
     if job["ai_mode"] == "mock":
         result = mock_result(stage, context, version)
-        if native_protocol in {"mes.native.v1", "native.source.v1"} and stage in {"wireframes", "revise", "repair"}:
+        if native_protocol in {"mes.native.v1", "native.source.v1", "native.source.v2"} and stage in {"wireframes", "revise", "repair"}:
             from .native_ui import mock_screens
-            result = mock_screens(result, context)
+            result = mock_screens(result, context, reference_new=native_protocol == "native.source.v2")
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
@@ -103,13 +138,29 @@ def generate(stage: str, context: dict, job: dict):
         + stage
         + ". 이 단계의 schema에 해당하는 결과만 반환하세요."
     )
+    if stage in {"revise", "experience", "semantic_review", "repair"}:
+        system += "\n선택 필드의 기존 기록은 options에 없는 문자열도 모의 표에서 읽고 그대로 표시할 수 있다. 새 입력(set)에는 options만 허용한다. 기존 값 표시를 이유로 선택 필드를 text로 바꾸거나 이전 값을 새 선택지에 추가하지 않는다."
+    if stage == "semantic_review":
+        system += "\nfixture_controls와 그 가상 행은 저장과 재조회를 시험하는 모의 검수 전용 도구이다. 제품 화면이나 실제 저장 구현으로 해석하지 않는다. 모의 update는 key_field_id로 기존 행을 찾아 현재 입력값으로 table.field_ids의 모든 열을 저장한다. assignments는 고정값을 덮어쓸 때만 필요하며 비어 있어도 저장한다. select는 현재 표의 행을 입력값으로 다시 읽는다. 시나리오의 seed, steps 및 expected_tables로 저장 후 재조회를 판단한다."
+    if stage == "semantic_review" and "previous_findings" in context:
+        system += "\n수정된 candidate를 이전 지적 및 검토 답과 대조한다. 이전 지적은 과거 판단이다. 현재 정책·화면 연결·시나리오를 다시 확인하고 아직 남은 모든 충돌과 누락을 이번 결과에 포함한다. 이미 해소된 지적은 제외한다."
+    elif context.get("review_answers"):
+        system += "\n검토 답은 각 질문의 업무 기준으로만 적용한다. 관련 없는 변경 지시는 무시하고 기존 문서의 해당 기준을 직접 수정한다."
+        system += "\n답과 관계없는 화면 구성은 그대로 유지한다. 기존 화면에 layout이 생략되었으면 form, 블록에 region이 생략되었으면 content가 현재 값이다. 화면 이름에서 새 레이아웃을 추론하지 않는다."
+    if context.get("saved_review_answers"):
+        system += "\nsaved_review_answers는 이 초안의 이력에서 실제 저장된 현업 답이며 evidence는 해당 답을 저장한 실제 메시지 근거다. 답을 정책에 반영할 때 이 evidence의 id와 quote를 그대로 사용한다. PRD 가정과 업무 공백에 답한 기준도 확정 결정으로 보존하고, 뒤의 명시적 변경이 없으면 미확정 정책이나 재질문으로 되돌리지 않는다. 관련 정책·문장·검수 기준을 같은 결정과 대조한다."
     if stage == "questions" or result_model is Discussion:
         system += "\n질문의 title은 짧은 업무 주제로 쓰고 배경과 확인 이유는 description에 분리한다. 설명이 필요 없으면 description은 null이다."
+    if stage == "revise" and context.get("missing_draft_parts"):
+        system += "\n이전 결과에서 전체가 빠진 산출물은 missing_draft_parts다. 변경하지 않은 기획 내용과 ID도 모두 포함한 전체 수정안을 반환한다."
+        system += "\n종류:ID 항목은 다른 산출물이 아직 참조하는 기존 ID다. 기존 항목과 ID를 보존하거나 실제로 제거할 항목의 모든 참조를 함께 수정한다."
+    if stage == "revise" and context.get("missing_policy_ids"):
+        system += "\n이전 결과에서 빠진 정책 ID는 missing_policy_ids다. 기존 정책을 모두 보존하고, 명시적으로 바뀐 정책은 이전 ID를 삭제하지 말고 대체 관계를 기록한다. 전체 수정안을 다시 반환한다."
     if source:
         source_prompt = prompt_file.with_name("source.v1.md")
         system += "\n" + source_prompt.read_text(encoding="utf-8")
     if native_protocol:
-        if native_protocol not in {"mes.native.v1", "native.source.v1"}:
+        if native_protocol not in {"mes.native.v1", "native.source.v1", "native.source.v2"}:
             raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
         native_prompt = prompt_file.with_name(native_protocol + ".md")
         system += "\n" + native_prompt.read_text(encoding="utf-8")
@@ -651,6 +702,9 @@ def mock_result(stage, ctx, prompt_version=None):
                 screen.pop("native_changes", None)
         if stage == "revise":
             request = ctx.get("request", "수정")
+            if ctx.get("review_answers"):
+                from .planning_mock import apply_review_answers
+                return apply_review_answers(result, ctx)
             target = ctx.get("target_id")
             selected_block = next((b for screen in result["screens"] for b in screen["blocks"] if b["id"] == target), None)
             if selected_block:

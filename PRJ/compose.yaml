@@ -28,7 +28,13 @@ services:
   api:
     <<: *backend
     command: ["python", "-m", "app.proxy"]
-    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback", "studio-attachments:/var/lib/hplanit/attachments"]
+    depends_on:
+      db: {condition: service_healthy}
+      pdf-capture: {condition: service_started}
+    environment:
+      <<: *environment
+      PDF_CAPTURE_DIR: /var/lib/studio/pdf
+    volumes: ["studio-question-feedback:/var/lib/hplanit/feedback", "studio-attachments:/var/lib/hplanit/attachments", "studio-pdf:/var/lib/studio/pdf"]
     networks:
       default: {}
       studio-proxy:
@@ -39,6 +45,15 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+  pdf-capture:
+    build: {context: ., dockerfile: infra/pdf-capture.Dockerfile}
+    network_mode: none
+    volumes: ["studio-pdf:/var/lib/studio/pdf"]
+    init: true
+    shm_size: 512mb
+    mem_limit: 2g
+    pids_limit: 256
+    restart: unless-stopped
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
@@ -68,8 +83,12 @@ services:
       AUTH_MODE: mock
       AI_MODE: mock
     depends_on: {test-db: {condition: service_healthy}}
+    volumes:
+      - ./docs/spec:/docs/spec:ro
+      - ./frontend/tests:/frontend/tests:ro
     command: ["uv", "run", "--frozen", "pytest", "-q"]
 volumes:
+  studio-pdf:
   studio-data:
   studio-question-feedback:
   studio-attachments:

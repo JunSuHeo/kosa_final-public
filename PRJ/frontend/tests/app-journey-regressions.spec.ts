@@ -14,7 +14,7 @@ function data(id: string, empty = false) {
 }
 async function setup(page: Page, options: { pending?: boolean; empty?: boolean; questions?: boolean } = {}) {
   const all: Record<string, ReturnType<typeof data>> = { [A]: data(A, options.empty), [B]: data(B) };
-  if (options.pending) all[A].proposal = { id: "pending", base_version: all[A].project.current_version, candidate: snapshot("작성 중인 개선안"), issues: [{ severity: "blocking", target: "prd", message: "연결 확인 필요" }], diff: [], summary: "개선안" };
+  if (options.pending) all[A].proposal = { id: "pending", review_items: [], review_changes: [], review_token: "fixture", base_version: all[A].project.current_version, candidate: snapshot("작성 중인 개선안"), issues: [{ severity: "blocking", target: "prd", message: "연결 확인 필요" }], diff: [], summary: "개선안" };
   if (options.questions) all[A].job = { id: "discussion", kind: "discuss", status: "completed", stage: "done", partial: { discussion: { reply: "정리했어요", questions: [question] } }, questions: [], base_version: all[A].project.current_version };
   const state = { all, creates: [] as any[], jobs: [] as any[], answers: [] as any[], saves: [] as any[], failList: false, failDetail: false, abortCreate: false, abortJob: false, holdSave: null as null | Promise<void>, holdJob: null as null | Promise<void>, holdDecision: null as null | Promise<void>, holdDetail: null as null | Promise<void>, decisionStarted: false, saveStarted: false };
   const permissions = ["plans.read", "plans.create", "plans.edit", "plans.confirm", "plans.export"];
@@ -86,7 +86,7 @@ test("상태 조회가 느려도 새로고침 없이 완료된 초안을 표시�
     const bundle = {
       ...state.all[A],
       job: { ...jobDetails, status: "waiting_review", stage: "done" },
-      proposal: { id: "generated", base_version: 1, candidate: snapshot("생성이 끝난 초안"), issues: [], diff: [], summary: "초안" },
+      proposal: { id: "generated", review_items: [], review_changes: [], review_token: "fixture", base_version: 1, candidate: snapshot("생성이 끝난 초안"), issues: [], diff: [], summary: "초안" },
     };
     pending++;
     maxPending = Math.max(maxPending, pending);
@@ -126,7 +126,7 @@ test("초안 상단은 탭과 상태·행동 두 줄이며 내용 확인은 승�
   const workspace = page.locator(".workspace");
   await expect(workspace.locator(".workspace-source, .journey-stage, .export-guide, .review-document-bar, .document-toolbar, .tab-ready")).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "아직 확인본이 없어요", exact: true })).toHaveCount(0);
-  await expect(workspace.getByRole("button", { name: "내보내기", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "다운로드", exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "작성 중인 초안", exact: true })).toHaveText("초안 · 미확정");
   await expect(workspace.getByRole("tab", { name: "기획 내용", exact: true })).toHaveCSS("font-size", "12px");
   const tabs = (await workspace.locator(".workspace-tabs").boundingBox())!;
@@ -141,24 +141,35 @@ test("초안 상단은 탭과 상태·행동 두 줄이며 내용 확인은 승�
   expect(state.all[A].project.current_version).toBe(0);
 });
 
-test("초안에서는 내보내기를 숨기고 확인본 선택 시 해당 버전만 내려받는다", async ({ page }) => {
-  const state = await setup(page, { pending: true });
+test("초안에서는 다운로드를 숨기고 확인본 선택 시 두 파일을 해당 버전으로 내려받는다", async ({ page }) => {
+  await setup(page, { pending: true });
   const workspace = page.locator(".workspace");
-  await expect(workspace.getByRole("button", { name: "내보내기", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "다운로드", exact: true })).toHaveCount(0);
   const exports: string[] = [];
   await page.route(`**/api/projects/${A}/revisions/1/export?format=*`, route => {
     exports.push(route.request().url());
-    return route.fulfill({ contentType: "application/json", headers: { "Content-Disposition": 'attachment; filename="studio-v1.json"' }, body: JSON.stringify({ version: 1, snapshot: state.all[A].revision.snapshot }) });
+    const pdf = new URL(route.request().url()).searchParams.get("format") === "pdf";
+    const filename = pdf ? "기획서.pdf" : "개발명세.md";
+    return route.fulfill({
+      contentType: pdf ? "application/pdf" : "text/markdown",
+      headers: { "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(filename) },
+      body: pdf ? "%PDF-1.4" : "# 개발명세서",
+    });
   });
   await workspace.getByRole("button", { name: "현업 확인본 v1", exact: true }).click();
-  await workspace.getByRole("button", { name: "내보내기", exact: true }).click();
-  const downloaded = page.waitForEvent("download");
-  await workspace.getByRole("button", { name: "기획 데이터 (.json)", exact: true }).click();
-  expect((await downloaded).suggestedFilename()).toBe("studio-v1.json");
-  expect(exports).toHaveLength(1);
-  expect(exports[0]).toContain("/revisions/1/export?format=json");
+  for (const filename of ["기획서.pdf", "개발명세.md"]) {
+    await workspace.getByRole("button", { name: "다운로드", exact: true }).click();
+    const downloaded = page.waitForEvent("download");
+    await workspace.getByRole("button", { name: filename, exact: true }).click();
+    expect((await downloaded).suggestedFilename()).toBe(filename);
+    await expect(workspace.getByRole("button", { name: "다운로드", exact: true })).toHaveAttribute("aria-expanded", "false");
+  }
+  expect(exports.map(url => new URL(url).pathname + new URL(url).search)).toEqual([
+    `/api/projects/${A}/revisions/1/export?format=pdf`,
+    `/api/projects/${A}/revisions/1/export?format=spec`,
+  ]);
   await workspace.getByRole("button", { name: "작성 중인 초안", exact: true }).click();
-  await expect(workspace.getByRole("button", { name: "내보내기", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: "다운로드", exact: true })).toHaveCount(0);
 });
 
 test("프로젝트 생성 응답이 유실되어도 같은 입력의 재시도는 같은 ID를 사용한다", async ({ page }) => {
@@ -218,7 +229,7 @@ test("초안 이후 재진입하면 이전 질문의 보관된 답변을 다시 
   state.all[A].ai_revision.has_draft = true;
   await page.evaluate(({ owner, A }) => sessionStorage.setItem(`hplan-tab-draft.v1:${encodeURIComponent(owner + ":" + A)}:dialogue:discussion:decision`, JSON.stringify({ choice: "custom", custom: "담당자에게 확인 중", sent: false })), { owner, A });
   await page.reload();
-  await page.getByRole("button", { name: "바꿀 내용 입력하기", exact: true }).click();
+  await page.getByRole("button", { name: "업무 대화", exact: true }).click();
   await expect(page.getByLabel("질문 직접 답변")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "AI 수정 요청", exact: true })).toBeDisabled();
   expect(state.jobs).toHaveLength(0);
@@ -298,7 +309,7 @@ test("이전 프로젝트 승인 응답은 현재 프로젝트에 복원한 편�
   await page.reload();
   let release!: () => void;
   state.holdDecision = new Promise<void>(resolve => { release = resolve; });
-  await page.getByRole("button", { name: "현업 확인본 저장", exact: true }).click();
+  await page.getByRole("button", { name: "현업 확인본으로 확정", exact: true }).click();
   await expect.poll(() => state.decisionStarted).toBe(true);
   await page.evaluate(({ owner, B, saved }) => sessionStorage.setItem(`hplan-tab-draft.v1:${owner}:edit:${B}`, JSON.stringify(saved)), { owner, B, saved: { baseVersion: 1, proposalId: null, candidate: false, snapshot: snapshot("B에서 이어 쓰는 승인 기준") } });
   await page.getByRole("button", { name: "프로젝트 목록", exact: true }).click();
