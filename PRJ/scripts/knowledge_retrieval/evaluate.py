@@ -103,6 +103,27 @@ def paired_bootstrap(first, second, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRA
             "hi": means[int(resamples * 0.975) - 1]}
 
 
+def cluster_bootstrap(first, second, groups, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED):
+    """Mean of first - second per case with a 95% interval that resamples whole groups (repos) with replacement
+    and keeps every case of each drawn group (docs/retrieval-golden-v4-preregistration.md)."""
+    by_group = {}
+    for a, b, group in zip(first, second, groups):
+        by_group.setdefault(group, []).append(a - b)
+    names = sorted(by_group)
+    rng = random.Random(seed)
+    means = []
+    for _ in range(resamples):
+        drawn = [d for name in rng.choices(names, k=len(names)) for d in by_group[name]]
+        means.append(sum(drawn) / len(drawn))
+    means.sort()
+    diffs = [d for name in names for d in by_group[name]]
+    return {"groups": len(names), "n": len(diffs), "mean": sum(diffs) / len(diffs),
+            "lo": means[int(resamples * 0.025)], "hi": means[int(resamples * 0.975) - 1],
+            "groups_positive": sum(sum(v) > 0 for v in by_group.values()),
+            "groups_zero": sum(sum(v) == 0 for v in by_group.values()),
+            "groups_negative": sum(sum(v) < 0 for v in by_group.values())}
+
+
 def compare(cases, metric="recall@bundle"):
     """Paired bootstrap of each COMPARISONS pair that was run, for all cases, each repo and the mes-* repos pooled."""
     subsets = {"all": cases}

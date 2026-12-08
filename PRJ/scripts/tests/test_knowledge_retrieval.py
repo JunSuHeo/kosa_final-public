@@ -511,3 +511,11 @@ def test_merge_rankings_rules(monkeypatch):
     assert ev.merge_rankings(first, second, "union") == first  # both tops are inside the first ten
     monkeypatch.setattr(ev, "TWICE_UNION_K", 1)
     assert ev.merge_rankings(first, second, "union") == ["a", "e", "b", "c", "d"]
+
+
+def test_cluster_bootstrap_draws_whole_repos():
+    # repo a: +1 on both cases, repo b: 0 → mean 0.5; any draw is a mix of whole repos, so 0 <= bound <= 1
+    result = ev.cluster_bootstrap([1, 1, 0, 0], [0, 0, 0, 0], ["a", "a", "b", "b"], resamples=200, seed=1)
+    assert result["groups"] == 2 and result["n"] == 4 and result["mean"] == 0.5
+    assert 0 <= result["lo"] <= result["hi"] <= 1
+    assert (result["groups_positive"], result["groups_zero"], result["groups_negative"]) == (1, 1, 0)

@@ -23,13 +23,35 @@ v3 결론(Studio + LLM 투표·내용 재정렬이 파일 목록만 받은 LLM�
   - 작성자 사이 중복(한 파일이 3개 이상 케이스 정답) 63+6개 케이스를 Haiku가 다시 썼다(`dedupe.py`가 최소 교체 집합 계산).
   - 결과: 540개, 형식 검사 OK. 유형 feature 144 / change 141 / bugfix 104 / policy 151, 정답 수 1개 111 / 2~4개 321 / 5개 이상 108, 그래프 필요 324(= 27 × 12).
 - 코드 변경: `llm_file_pick.py pick --manifest`(제품 분석 manifest 목록을 LLM 후보로 사용) + 테스트(99 passed).
-- 교차 판정: Orca `codex` 워커 4개(GPT-6.2 Sol, high, 읽기 전용) 진행 중.
+- 교차 판정: Orca `codex` 워커 4개(GPT-6.2 Sol, high, 읽기 전용, `orca agent launch`).
+  - `worker-start`는 터미널이 끊긴 뒤 `no_active_sender_terminal`로 거부됐다.
+  - 결과: correct 235 / fix 190 / out_of_scope 96 / ambiguous 10 / premise_error 9.
+- 최종 판정: Claude Sonnet 에이전트 27개(저장소별)가 correct가 아닌 305개를 판정했다. keep 36 / fix 163 / exclude 106 → 검수본 434개.
+- 사전 등록 커밋(`e9bb16a`) 뒤 유료 호출과 측정을 했다. 결과: [PRJ/docs/retrieval-golden-v4-results-2026-12-08.md](../../../../PRJ/docs/retrieval-golden-v4-results-2026-12-08.md).
+  - 주 비교 `rerank_fill − llm_alone`: +0.079, 저장소 묶음 95% 구간 [+0.049, +0.111]로 성립했다.
 
 ## 판단 요약
 
 - 작성자 대부분이 "읽기만 하는 파일"을 5개 이상 구간을 채우려고 넣었다고 보고했다. 교차 판정의 `extra`로 거른다.
 - 유형별 분할 때문에 파일 중복이 많이 생겼다. 다음에는 작성자에게 같은 저장소의 다른 유형 결과를 보여 주거나 저장소 단위로 순차 작성한다.
 
-## 남은 일
+## 검증
 
-- 교차 판정 → 최종 판정 → JS 표본 30개 → 사전 등록 대상 표 채우고 커밋 → 유료 호출·측정 → 결과 문서 → 격리 DB 정리.
+| 영역 | 명령 | 결과 | 구분 |
+| --- | --- | --- | --- |
+| PRJ/backend | `uv run --frozen pytest ../scripts/tests -q` | 100 passed | 실제 실행 |
+| 골든 | `validate.py golden_v4.json` | OK 540 | 실제 실행 |
+| PRJ/backend | `llm_file_pick.py pick --manifest ... --confirm-live` | 540회(검수본 434 + 제외분 106), 실패 0 | 실제 유료 호출(`gpt-6-luna`, low) |
+| PRJ/backend | `content_rerank.py rerank --confirm-live` | 540회, 실패 0 | 실제 유료 호출 |
+| PRJ/backend | `evaluate.py --strategies llm_vote_w2[,rerank_fill]` | 434·540개, 케이스 오류 0. 두 실행의 `llm_vote_w2` 묶음이 434개 일치 | 실제 실행. 격리 pgvector `studio-golden-v4` 127.0.0.1:54401(tmpfs) |
+| PRJ/backend | `llm_file_pick.py score` + `cluster_bootstrap` | 결과 문서 수치 | 실제 실행 |
+
+- 키는 서비스 `PRJ/.env`의 `OPENAI_API_KEY` 한 줄만 명령 환경으로 넘겼다. 출력하거나 기록하지 않았다.
+- 서비스 DB와 서비스는 건드리지 않았다.
+
+## 인계
+
+- 결과 파일(결과 JSON, 호출 기록, 판정 파일)은 scratch `/private/tmp/claude-501/s/384156493456/scratchpad/gv4/`에만 있다. 보존되지 않을 수 있다.
+- 남은 일:
+  - JS 표본 검수: [js-sample.md](js-sample.md)에 30개를 표시하면 오류율을 결과 문서에 더한다.
+  - 30개 저장소 합산 부록: v3 저장 결과가 없어 못 했다. 하려면 v3 재측정 유료 승인이 필요하다.

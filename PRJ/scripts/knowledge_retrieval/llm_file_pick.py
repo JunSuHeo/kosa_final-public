@@ -155,7 +155,7 @@ def score_cases(golden, picks, studio, strategy=STUDIO):
 
 
 def subsets(rows):
-    named = {"mes-pooled": [r for r in rows if r["repo"].startswith("mes-")]}
+    named = {"all": rows, "mes-pooled": [r for r in rows if r["repo"].startswith("mes-")]}
     named.update({"repo:" + repo: [r for r in rows if r["repo"] == repo] for repo in dict.fromkeys(r["repo"] for r in rows)})
     return {name: part for name, part in named.items() if part}
 
@@ -168,6 +168,8 @@ def score(args):
     report = {"model": MODEL, "strategy": args.strategy, "cases": len(rows), "picked": sum(1 for r in rows if r["id"] in picks),
               "failed": sorted(r["id"] for r in rows if picks.get(r["id"], {}).get("status") != "ok"),
               "invalid_paths": sum(picks.get(r["id"], {}).get("invalid", 0) for r in rows), "subsets": {}}
+    report["cluster"] = {m: evaluate.cluster_bootstrap([r["studio"][m] for r in rows], [r["llm"][m] for r in rows],
+                                                      [r["repo"] for r in rows]) for m in ("recall@bundle", "recall@5", "recall@10")}
     for name, part in subsets(rows).items():
         mean = lambda side, m: sum(r[side][m] for r in part) / len(part)
         report["subsets"][name] = {
