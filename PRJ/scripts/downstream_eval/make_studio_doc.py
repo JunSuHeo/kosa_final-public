@@ -54,7 +54,9 @@ from make_llm_doc import GOLDEN, REPO_ID, Refused, load_task  # noqa: E402
 TOKEN = "Bearer local:downstream-eval"
 MAX_ROUNDS = 3
 UI_ACTIVE = ("queued", "resolving", "analyzing", "drafting", "building", "validating")
-EXPECTED = {"auth_mode": "mock", "ai_mode": "live", "provider": "openrouter", "model": "openai/gpt-6-luna"}
+# 문서 생성 모델. 기본은 사전 등록 모델, 정정 7 재실행은 EVAL_DOC_MODEL=openai/gpt-6.2-sol.
+EXPECTED = {"auth_mode": "mock", "ai_mode": "live", "provider": "openrouter",
+            "model": os.environ.get("EVAL_DOC_MODEL", "openai/gpt-6-luna")}
 
 
 def answers_for(job):
