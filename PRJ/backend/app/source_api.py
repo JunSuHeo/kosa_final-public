@@ -12,7 +12,7 @@ from . import source_knowledge, native_ui
 from .auth import current_user
 from .config import settings
 from .db import connect
-from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, planning_picks, planning_vector, resolve, schedule
+from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, planning_picks, planning_vector, reranked, resolve, schedule
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
 from .design import extract_design
@@ -91,9 +91,9 @@ def ready_snapshot(c, source_id, snapshot_id, owner):
     return source, snapshot
 
 
-def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED, picks=None):
+def ready_basis(c, source_id, snapshot_id, owner, idea, vector=EMBED, picks=None, rerank=None):
     source, snapshot = ready_snapshot(c, source_id, snapshot_id, owner)
-    return planning_context(source, snapshot, idea, c, vector, picks)
+    return planning_context(source, snapshot, idea, c, vector, picks, rerank)
 
 
 # What a code-transfer confirmation covers. Recorded on each project (and publication); "plan+api_spec_pack.v1"
@@ -203,9 +203,9 @@ def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
     return source, publication, code_snapshot(c, source_id, publication["snapshot_id"])
 
 
-def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED, picks=None):
+def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED, picks=None, rerank=None):
     source, publication, snapshot = published_snapshot(c, source_id, publication_id, owner, lock=True)
-    return planning_context(source, snapshot, idea, c, vector, picks), publication
+    return planning_context(source, snapshot, idea, c, vector, picks, rerank), publication
 
 
 @router.get("")
@@ -427,8 +427,12 @@ def preview(source_id: UUID, snapshot_id: UUID, inp: PreviewInput, owner: User):
         ready_snapshot(c, source_id, snapshot_id, owner)
     vector = planning_vector(snapshot_id, idea)
     picks = planning_picks(snapshot_id, idea) if vector is not None else None  # creation reuses this pick
-    with connect() as c:
-        context = ready_basis(c, source_id, snapshot_id, owner, idea, vector, picks)
+
+    def basis(rerank):  # the content rerank is called between two of these, with no transaction open
+        with connect() as c:
+            return ready_basis(c, source_id, snapshot_id, owner, idea, vector, picks, rerank)
+
+    context = reranked(basis, idea)  # creation reuses this rerank
     consent = model_consent()
     return {"context": context, "model": consent, "fingerprint": source_fingerprint(context, consent, idea),
             "consent_scope": CONSENT_SCOPE}

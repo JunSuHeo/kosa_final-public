@@ -25,7 +25,7 @@ from .role_reviews import (
 )
 
 from .api_specs import enqueue_on_approval
-from .repositories import planning_picks, planning_vector
+from .repositories import cached_rerank, planning_context, planning_picks, planning_vector, reranked
 from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, CONSENT_SCOPE, check_confirmed_scope, published_basis, published_snapshot, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
@@ -362,6 +362,15 @@ def create_project(inp: ProjectInput, owner: User):
             # A conversation may pick anew; a confirmed preview only reuses its own pick (the fingerprint covers it).
             if vector is not None:
                 picks = planning_picks(inp.code_snapshot_id, idea, call=inp.start_mode == "conversation")
+            # Likewise the content rerank: a conversation may rank anew here, outside the lock below.
+            rerank_live = settings().ai_mode == "live" and settings().source_content_rerank
+            if vector is not None and inp.start_mode == "conversation" and rerank_live:
+                def basis(rerank):
+                    with connect() as c:
+                        source, _, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
+                        return planning_context(source, snapshot, idea, c, vector, picks, rerank)
+
+                reranked(basis, idea)
     with connect() as c:
         # Lock even an absent UUID so identical client retries serialize.
         c.execute(
@@ -389,7 +398,7 @@ def create_project(inp: ProjectInput, owner: User):
             # Lock order is project, then source. The forked_from foreign key also locks the origin.
             origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
             if inp.start_mode == "conversation":
-                context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks)
+                context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks, cached_rerank(idea))
                 if str(inp.code_snapshot_id) != context["snapshot_id"]:
                     raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
                 consent, scope = publication["consent"], publication["consent_scope"]
@@ -398,7 +407,7 @@ def create_project(inp: ProjectInput, owner: User):
                 source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
                 if native_ui.applies(source):
                     raise HTTPException(409, "연결된 업무는 게시 업무에서 새 대화를 시작해 주세요.")
-                context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector, picks)
+                context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector, picks, cached_rerank(idea))
                 consent = model_consent()
                 if consent:  # the model is bound by the fingerprint; the scope must also be echoed explicitly
                     check_confirmed_scope(inp.consent_scope)

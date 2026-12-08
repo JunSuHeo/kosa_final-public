@@ -23,6 +23,9 @@ Strategies (add one by registering a function in STRATEGIES):
   hybrid_aiperf[_fb_keyword|_fb_keyword_graph]
                  hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
   fuse_*         llm_vote_w2 with one or more fusion rules changed (FUSION, docs/retrieval-miss-fusion-preregistration.md)
+  rerank_*       llm_vote_w2 with the last fusion's top candidates reordered by a stored LLM rerank (RERANK,
+                 KNOWLEDGE_EVAL_RERANKS from content_rerank.py export, docs/retrieval-content-rerank-preregistration.md);
+                 rerank_fill and rerank_fill_repeat go through the product planning_rerank with the stored answers
 recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle), precision@bundle the
 share of bundle files that are expected; each score keeps the whole bundle order ("bundle"), and each case keeps the
 full keyword/vector/graph/LLM pick rankings of the last fusion per strategy ("retrievers"). ndcg@10 uses
@@ -215,9 +218,9 @@ def hybrid_variant(fuse_keyword, demote_tests):
     return strategy
 
 
-def hybrid(ctx, request, picks=None):
+def hybrid(ctx, request, picks=None, rerank=None):
     from app.repositories import planning_context
-    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"], picks=picks)
+    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"], picks=picks, rerank=rerank)
     if context["retrieval"] != "hybrid":  # a silent fallback would understate the strategy
         raise RuntimeError("retrieval fell back to " + context["retrieval"])
     return [item["path"] for item in context["evidence"]]
@@ -329,7 +332,7 @@ def llm_vote(weight):
     """hybrid_tests with a stored LLM file pick (KNOWLEDGE_EVAL_LLM_PICKS: JSON {request: [paths]}) passed to the
     product planning_context, which adds it to both fusions with LLM_PICK_WEIGHT (set to weight for the call).
     hybrid() refuses a fallback, so this matches the earlier simulation that appended the pick to every fuse call."""
-    def strategy(ctx, request):
+    def strategy(ctx, request, rerank=None):
         from app import repositories
         from app.config import settings
         settings().source_hybrid_retrieval = True
@@ -337,7 +340,7 @@ def llm_vote(weight):
         saved = repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS
         repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS = weight, True
         try:
-            return hybrid(ctx, request, picks)
+            return hybrid(ctx, request, picks, rerank)
         finally:
             repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS = saved
     return strategy
@@ -346,7 +349,8 @@ def llm_vote(weight):
 # docs/retrieval-tuning-llm-compare-preregistration.md section 3
 LLM_VOTE = {f"llm_vote_w{weight}": llm_vote(weight) for weight in (0.5, 1, 2)}
 
-RETRIEVERS = ("keyword", "vector", "graph", "llm_pick", "llm_pick_neighbors")  # ranking order of the last fuse call
+# ranking order of the last fuse call; the fifth is the extra ranking (fuse_nb*: pick neighbours, rerank_vote*: the rerank)
+RETRIEVERS = ("keyword", "vector", "graph", "llm_pick", "llm_pick_neighbors")
 FUSE_CALLS = []  # rankings of each fuse call in the running strategy; run() keeps the last one per case and strategy
 
 
@@ -441,6 +445,95 @@ FUSION = {
     "fuse_decay0.9_keep3_scope0.25_nb0.5": fusion(decay=0.9, keep=3, scope=0.25, neighbors=0.5),
 }
 
+RERANKS = {}  # KNOWLEDGE_EVAL_RERANKS path -> parsed file
+
+
+def rerank(source, mode, weight=None):
+    """llm_vote_w2 whose last fusion is reordered by a stored LLM rerank of its top candidates
+    (docs/retrieval-content-rerank-preregistration.md). KNOWLEDGE_EVAL_RERANKS: content_rerank.py export,
+    {source: {request: {"candidates": [...], "ranking": [...] or null}}}. The live candidates (analysed, non-rule
+    paths of the last fusion, first len(candidates)) must equal the stored ones. mode "fill": the reranked candidates
+    first, then the rest of the fusion order. mode "vote": the reranked list votes in the last fusion with weight.
+    A failed call (ranking null) keeps llm_vote_w2's order, as a product fallback would."""
+    def strategy(ctx, request):
+        from app import repositories, source_knowledge
+        path = os.environ["KNOWLEDGE_EVAL_RERANKS"]
+        if path not in RERANKS:
+            RERANKS[path] = json.loads(Path(path).read_text(encoding="utf-8"))
+        stored = RERANKS[path][source][request]
+        saved_fuse, saved_expand = repositories.fuse, source_knowledge.expand
+        files = ctx["snapshot"]["analysis"]["files"]
+        state = {"final": False}
+
+        def expand(*args, **kwargs):
+            state["final"] = True  # hybrid_evidence fuses once before and once after the graph expansion
+            return saved_expand(*args, **kwargs)
+
+        def fuse(*rankings, weights=None):
+            order = saved_fuse(*rankings, weights=weights)
+            if not state["final"] or stored["ranking"] is None:
+                return order
+            live = [p for p in order if p in files and p.rsplit("/", 1)[-1].casefold() not in repositories.RULE_FILES]
+            if live[:len(stored["candidates"])] != stored["candidates"]:
+                raise RuntimeError("rerank candidates differ from the live fusion")
+            ranking = stored["ranking"]
+            if mode == "fill":
+                return [*ranking, *(p for p in order if p not in set(ranking))]
+            return saved_fuse(*rankings, ranking, weights=[*(weights or [1] * len(rankings)), weight])
+
+        repositories.fuse, source_knowledge.expand = fuse, expand
+        try:
+            return LLM_VOTE["llm_vote_w2"](ctx, request)
+        finally:
+            repositories.fuse, source_knowledge.expand = saved_fuse, saved_expand
+    return strategy
+
+
+def product_rerank(source):
+    """llm_vote_w2 through the product content rerank (planning_context's rerank argument, planning_rerank in live
+    mode) with the stored model answer in place of the call; measured as rerank("content", "fill") before the product
+    took it. The live candidates must equal the stored ones and the product prompt must have the stored size (same
+    skeletons). A failed call (no stored text) keeps llm_vote_w2's order, as the product fallback does."""
+    def strategy(ctx, request):
+        from app import generation, repositories
+        from app.config import settings
+        path = os.environ["KNOWLEDGE_EVAL_RERANKS"]
+        if path not in RERANKS:
+            RERANKS[path] = json.loads(Path(path).read_text(encoding="utf-8"))
+        stored = RERANKS[path][source][request]
+
+        def completion(system, user, max_tokens, timeout):
+            if len(system) + len(user) != stored["prompt_chars"]:
+                raise RuntimeError("rerank prompt differs from the measured one")
+            if stored["text"] is None:
+                raise ValueError("the stored call failed")
+            return stored["text"]
+
+        def rerank(snapshot, candidates):
+            if candidates != stored["candidates"]:
+                raise RuntimeError("rerank candidates differ from the live fusion")
+            return repositories.planning_rerank(snapshot, request, candidates)
+
+        config = settings()
+        saved = config.ai_mode, config.source_content_rerank, generation.json_completion
+        config.ai_mode, config.source_content_rerank, generation.json_completion = "live", True, completion
+        repositories.RERANKS.clear()
+        try:
+            return LLM_VOTE["llm_vote_w2"](ctx, request, rerank)
+        finally:
+            config.ai_mode, config.source_content_rerank, generation.json_completion = saved
+            repositories.RERANKS.clear()
+    return strategy
+
+
+# docs/retrieval-content-rerank-preregistration.md: candidates (all cases) and check-split diagnostics.
+# rerank_fill (and its repeat) now run the product rerank with the stored answers.
+RERANK = {
+    "rerank_fill": product_rerank("content"), "rerank_vote_w2": rerank("content", "vote", 2),
+    "rerank_vote_w4": rerank("content", "vote", 4),
+    "rerank_path_fill": rerank("path", "fill"), "rerank_fill_repeat": product_rerank("repeat"),
+}
+
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
     # the knowledge search API on the knowledge-v4 snapshot; its related paths should match vector_graph (v3)
@@ -461,10 +554,11 @@ STRATEGIES = {
     **TUNING,
     **LLM_VOTE,
     **FUSION,
+    **RERANK,
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
 HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "vector", "hybrid_tests_nograph", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
-          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING, *LLM_VOTE, *FUSION}
+          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING, *LLM_VOTE, *FUSION, *RERANK}
 
 
 # ---------- isolated setup ----------
