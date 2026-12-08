@@ -189,22 +189,105 @@ def test_studio_scoring_and_summary_include_missing_runs(tmp_path):
     assert "studio" in cb.report_markdown(summary)
 
 
-def test_blind_sheet_hides_sources_and_maps_separately(tmp_path):
+def blind_fixture(tmp_path, after="edited"):
     before = snapshot()
+    before["flow"]["edges"][0]["label"] = "시작함"
     studio = tmp_path / "studio"
     studio.mkdir()
-    (studio / "reading-1.json").write_text(json.dumps({"case": "reading-1", "edit": {"target": "block-1", "label": "저장 · 확인"},
-        "generation": {"proposal": {"candidate": before}}, "revision": {"proposal": {"candidate": edited(before)}}}))
+    revision = {"proposal": {"candidate": edited(before)}} if after == "edited" else {"proposal": None}
+    (studio / "reading-1.json").write_text(json.dumps({"case": "reading-1", "idea": "독서 모임 앱 아이디어", "edit": {"target": "block-1", "label": "저장 · 확인"},
+        "generation": {"proposal": {"candidate": before}}, "revision": revision}))
     out = tmp_path / "out"
-    cb.run_baseline(out, "m1", "vendor/secret-model", {"reading": "i"}, 1, 5, "k", fake_post([json.dumps(before), json.dumps(edited(before))]))
+    cb.run_baseline(out, "m1", "vendor/secret-model", {"reading": "독서 모임 앱 아이디어"}, 1, 5, "k", fake_post([json.dumps(before), json.dumps(edited(before))]))
+    return out, studio
+
+
+def test_blind_sheet_hides_sources_and_maps_separately(tmp_path):
+    out, studio = blind_fixture(tmp_path)
     mapping, sheet, review = cb.blind_sheet(out, studio, seed=1)
     assert set(mapping["reading-1"]) == {"A", "B"} and set(mapping["reading-1"].values()) == {"studio", "baseline-m1"}
     assert "secret-model" not in sheet and "studio" not in sheet.lower() and "baseline" not in sheet
+    assert "block-1" not in sheet and "block_id" not in sheet
     assert "reading-1" in review
     assert cb.blind_sheet(out, studio, seed=1)[0] == mapping  # seeded and reproducible
+
+
+def test_blind_sheet_shows_idea_before_after_edges_and_conditions(tmp_path):
+    out, studio = blind_fixture(tmp_path)
+    sheet = cb.blind_sheet(out, studio, seed=1)[1]
+    assert sheet.count("독서 모임 앱 아이디어") == 1  # once per run
+    assert sheet.count("수정 전 (생성 결과)") == 2 and sheet.count("수정 후") >= 2
+    assert "버튼 '저장'의 label만 '저장 · 확인'로 변경. 그 외 모든 항목은 유지." in sheet
+    assert "s → 화면 (시작함)" in sheet and "화면 → e" in sheet
+    assert "검수 조건" in sheet and "예외" in sheet
+    assert "[button] 저장" in sheet
+    assert "[button] 저장 · 확인" in sheet  # edited label only in the after view
+
+
+def test_blind_sheet_failed_revision_is_not_replaced_by_before(tmp_path):
+    out, studio = blind_fixture(tmp_path, after="failed")
+    sheet = cb.blind_sheet(out, studio, seed=1)[1]
+    assert "(수정 결과 없음: 실패)" in sheet
+    assert sheet.count("[button] 저장 · 확인") == 1  # only the baseline candidate has an after view
+
+
+def test_blind_sheet_marks_generation_failure(tmp_path):
+    studio = tmp_path / "studio"
+    studio.mkdir()
+    (studio / "reading-1.json").write_text(json.dumps({"case": "reading-1", "idea": "아이디어", "edit": None,
+        "generation": {"proposal": None}, "revision": None}))
+    sheet = cb.blind_sheet(tmp_path / "out", studio, seed=1)[1]
+    assert "(생성 결과 없음: 실패)" in sheet and "(수정 결과 없음: 실패)" in sheet and "(수정 요청 없음: 생성 결과에서 수정할 버튼을 찾지 못해 수정 단계를 진행하지 않음)" in sheet
+
+
+def run_blind_main(monkeypatch, tmp_path, *extra):
+    out, studio = blind_fixture(tmp_path)
+    monkeypatch.setattr(cb, "OUT", out)
+    monkeypatch.setattr(cb, "STUDIO_DIR", studio)
+    cb.main(["blind-sheet", "--seed", "1", *extra])
+    return out
+
+
+def test_blind_sheet_main_writes_sheet_and_private_files_separately(monkeypatch, tmp_path):
+    private = tmp_path / "private"
+    out = run_blind_main(monkeypatch, tmp_path, "--private-dir", str(private))
+    assert (out / "blind-sheet" / "blind-sheet.md").exists()
+    assert sorted(p.name for p in (out / "blind-sheet").iterdir()) == ["blind-sheet.md"]
+    assert sorted(p.name for p in private.iterdir()) == ["blind-mapping.json", "studio-review-sheet.md"]
+    custom = tmp_path / "custom"
+    cb.main(["blind-sheet", "--seed", "1", "--sheet-dir", str(custom), "--private-dir", str(private)])
+    assert [p.name for p in custom.iterdir()] == ["blind-sheet.md"]
+
+
+def test_blind_sheet_main_rejects_overlapping_directories(monkeypatch, tmp_path):
+    out, studio = blind_fixture(tmp_path)
+    monkeypatch.setattr(cb, "OUT", out)
+    monkeypatch.setattr(cb, "STUDIO_DIR", studio)
+    sheet = tmp_path / "sheet"
+    for private in (sheet, sheet / "inner", tmp_path):
+        try:
+            cb.main(["blind-sheet", "--seed", "1", "--sheet-dir", str(sheet), "--private-dir", str(private)])
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"overlapping {private} was accepted")
+    assert not sheet.exists() or not any(sheet.iterdir())
+    try:
+        cb.main(["blind-sheet", "--seed", "1"])
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("--private-dir is required")
 
 
 def test_plan_estimate_and_model_parsing():
     assert cb.estimate(3, 2, 5)["max_calls_total"] == 3 * 3 * 2 * 2
     assert cb.parse_models(["a-b=x/y"], None) == {"a-b": "x/y"}
     assert cb.parse_models(None, "a=x/y,b=z/w") == {"a": "x/y", "b": "z/w"}
+
+
+def test_render_hides_prd_title_that_names_the_source():
+    s = snapshot()
+    s["prd"]["title"] = "Luna 평가 · reading-1"
+    text = cb.render(s)
+    assert "Luna" not in text and "- 섹션: 개요" in text

@@ -34,7 +34,7 @@
 
 ## 사람 평가
 
-`blind-sheet`가 결과를 실행마다 A/B/C…로 섞어 `blind-sheet.md`를 만들고 매핑(`blind-mapping.json`, 시드 기록)은 별도 파일에 둔다. 시트에는 모델·시스템·비용·오류를 넣지 않고 같은 형식의 요약만 보여준다. 산출물 없음은 실패로 표시된다(실패 사실은 가려지지 않는다). 평가가 끝나기 전에 매핑을 열지 않는다.
+`blind-sheet`가 결과를 실행마다 A/B/C…로 섞어 `blind-sheet.md`를 만든다(2026-12-08 수정됨). 시트는 실행마다 원 아이디어를 한 번 보여주고, 후보마다 수정 요청 문장, 수정 전(생성 결과)과 수정 후 요약(요구사항·기능의 검수 조건, 기능 예외, 흐름 연결 포함)을 같은 형식으로 보여준다. 모델·시스템·비용·오류·블록 id와 PRD 제목(Studio는 평가 프로젝트 이름 "Luna 평가 · …"가 들어가 출처가 드러난다)은 넣지 않는다. 생성·수정 결과가 없으면 "(생성 결과 없음: 실패)"·"(수정 결과 없음: 실패)"로 표시하며 수정 전 결과로 대체하지 않는다. 매핑(`blind-mapping.json`, 시드 기록)과 `studio-review-sheet.md`는 `--private-dir`(필수)에 따로 쓰고, 평가자용 `blind-sheet.md`는 `--sheet-dir`(기본 `docs/comparison-evaluation/blind-sheet/`)에만 쓴다. 두 디렉토리가 같거나 서로 안에 있으면 거부한다. 평가가 끝나기 전에 매핑을 열지 않는다.
 
 - 요청 반영·일관성·사용 가능성: 1~5점(1 사용 어려움, 3 수정 후 사용 가능, 5 바로 사용 가능), 근거·사유 기록.
 - 검토 근거 타당성: Studio만 해당. 블라인드 점수 기록 후 `studio-review-sheet.md`에서 따로 평가한다.
@@ -60,10 +60,10 @@ cd PRJ/backend
 uv run python ../scripts/compare_baseline.py plan --model luna=<id> --model gpt=<id> --max-cost-usd <상한>
 OPENROUTER_API_KEY=<키> uv run python ../scripts/compare_baseline.py baseline --model luna=<id> --max-cost-usd <상한> --confirm-live
 uv run python ../scripts/compare_baseline.py score
-uv run python ../scripts/compare_baseline.py blind-sheet --seed <정수>
+uv run python ../scripts/compare_baseline.py blind-sheet --seed <정수> --private-dir <평가자가 접근할 수 없는 디렉토리>
 ```
 
-산출물은 `docs/comparison-evaluation/`(Git 제외)에 `baseline-<label>/<case>-<n>.json`, `comparison-summary.json`, `comparison-report.md`, `blind-sheet.md`, `blind-mapping.json`, `studio-review-sheet.md`로 저장된다. 키는 기록하지 않는다. Studio 쪽은 `evaluate_luna.py`가 필요하면 별도 실행으로 만든다(시작 시 모델 `openai/gpt-6-luna`·mock 인증을 확인한다).
+산출물은 `docs/comparison-evaluation/`(Git 제외)에 `baseline-<label>/<case>-<n>.json`, `comparison-summary.json`, `comparison-report.md`로 저장된다. 사람 평가용 `blind-sheet/blind-sheet.md`는 `--sheet-dir`, `blind-mapping.json`·`studio-review-sheet.md`는 `--private-dir`에 저장된다. 키는 기록하지 않는다. Studio 쪽은 `evaluate_luna.py`가 필요하면 별도 실행으로 만든다(시작 시 모델 `openai/gpt-6-luna`·mock 인증을 확인한다).
 
 ## 한계
 
