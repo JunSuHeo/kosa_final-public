@@ -1,4 +1,4 @@
-import { businessNames, businessText } from "./businessDisplay";
+import { businessNames, businessText, plannerRequestErrorText } from "./businessDisplay";
 import { ScreenActions } from "./ScreenActions";
 import type { ScreenAction } from "./types";
 import HandoffReview from "./HandoffReview";
@@ -241,7 +241,7 @@ function ChangeReview({
               : "저장된 확인본은 그대로 보관됩니다. 변경이 필요하면 대화로 새 수정안을 만들어 주세요."}
           </p>
           {!proposal && <ScreenActions actions={confirmedActions} />}
-          {proposal && applyError && <p role="alert">변경 사항을 반영하지 못했어요. {applyError} 저장한 답을 확인하고 다시 반영해 주세요.</p>}
+          {proposal && applyError && <p role="alert">{plannerRequestErrorText(applyError)} 저장한 답은 남아 있어요.</p>}
           {proposal && <DraftChecklist projectId={projectId} proposal={proposal} working={working}
             canEdit={canEdit} canConfirm={canConfirm} refresh={refresh} onDecide={onDecide} onScreen={id => onView("wireframes", id)} />}
           {proposal && proposal.review_changes?.length > 0 && <section className="review-changed" id="review-results" tabIndex={-1}>

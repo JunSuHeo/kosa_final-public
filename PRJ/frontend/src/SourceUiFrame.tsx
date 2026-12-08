@@ -31,6 +31,7 @@ export default function SourceUiFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const readySeen = useRef(false);
   const [ready, setReady] = useState(0);
+  const [inlinePreviewInputs, setInlinePreviewInputs] = useState<Record<string, string[]>>({});
   // dead: the bundle never became ready; failedScreen: it reported an error for that screen only.
   const [dead, setDead] = useState(false);
   const [failedScreen, setFailedScreen] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export default function SourceUiFrame({
       const data = event.data as SourceUiMessage | null;
       if (data?.type === "studio-ready") {
         readySeen.current = true;
+        setInlinePreviewInputs(data.inlinePreviewInputs ?? {});
         setReady((n) => n + 1);
       }
       else if (data?.type === "studio-error") {
@@ -81,6 +83,8 @@ export default function SourceUiFrame({
     {variant === "content" ? <p>상세 화면에서 다시 시도해 주세요.</p> : <button onClick={event => {event.stopPropagation();readySeen.current=false;setReady(0);setDead(false);setFailedScreen(null);setFailure("");setAttempt(n=>n+1);}}>원본 화면 다시 시도</button>}
   </div>;
   if (dead) return <>{fallback}</>;
+  const placed = inlinePreviewInputs[screen.source_screen_id ?? ""];
+  const outsideInputs = (screen.preview_inputs ?? []).filter(label => !Array.isArray(placed) || !placed.includes(label));
   return (
     <>
     {failed && fallback}
@@ -96,9 +100,9 @@ export default function SourceUiFrame({
       data-ready={ready > 0}
       style={failed ? { display: "none" } : undefined}
     />
-    {!!screen.preview_inputs?.length && ready > 0 && !failed && (
+    {!!outsideInputs.length && ready > 0 && !failed && (
       <div className="source-preview-inputs" role="group" aria-label="시안에 추가한 입력란">
-        {screen.preview_inputs.map((label) => variant === "content" ? (
+        {outsideInputs.map((label) => variant === "content" ? (
           <div className="source-preview-field" key={label}>
             <span>{label}</span>
             <span className="source-preview-input" aria-hidden="true" />

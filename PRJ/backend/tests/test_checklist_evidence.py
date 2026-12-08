@@ -1,10 +1,14 @@
-from app import checklist_evidence
+import pytest
+
+from app import checklist_evidence, draft_checklist
 from app.planning import validate_evidence
 
 
-def test_saved_decisions_retain_distinct_prd_answers_from_the_exact_batch(client):
+@pytest.mark.parametrize("upgraded", [False, True])
+def test_saved_decisions_retain_distinct_prd_answers_from_the_exact_batch(client, upgraded):
     from uuid import uuid4
     from app.db import connect
+    from psycopg.types.json import Jsonb
     from test_draft_checklist import example_snapshot
     from test_studio import bundle, make_project
 
@@ -28,6 +32,11 @@ def test_saved_decisions_retain_distinct_prd_answers_from_the_exact_batch(client
     with connect() as connection:
         job = connection.execute("SELECT * FROM studio_jobs WHERE id=%s", (job_id,)).fetchone()
         saved = connection.execute("SELECT * FROM studio_proposals WHERE id=%s", (proposal["id"],)).fetchone()
+        if upgraded:
+            answers = {draft_checklist.PREVIOUS_REVIEW_ANSWERS: saved["review_answers"]}
+            saved = connection.execute("UPDATE studio_proposals SET review_answers=%s WHERE id=%s RETURNING *",
+                                       (Jsonb(answers), proposal["id"])).fetchone()
+            assert not draft_checklist.batch(draft_checklist.items(saved))
         messages = connection.execute("SELECT id,role,content FROM studio_messages WHERE project_id=%s ORDER BY id", (pid,)).fetchall()
         decisions = checklist_evidence.saved_decisions(connection, job, saved, messages)
         assert [{key: value for key, value in decision.items() if key != "evidence"} for decision in decisions] == expected
