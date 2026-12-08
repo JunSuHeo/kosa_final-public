@@ -1,6 +1,7 @@
 """Integration check with an isolated pgvector database and a real Graphify binary."""
 
 from contextlib import nullcontext
+import json
 import os
 from pathlib import Path
 import threading
@@ -9,7 +10,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from app import main, repositories, source_api, source_knowledge
+from app import generation, main, repositories, source_api, source_knowledge
 from app.config import settings
 from app.db import connect
 from psycopg.types.json import Jsonb
@@ -729,3 +730,143 @@ def test_code_graph_is_owner_only_and_needs_a_stored_graph(client, repos):
             with connect() as c:
                 c.autocommit = True
                 c.execute("DROP TABLE studio_source_knowledge")
+
+
+def test_llm_pick_votes_only_in_the_hybrid_mix(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded=(): {"src/other.py": 0})
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls")])
+    plain = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]")
+    picked = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]", ["src/mapper.py"])
+    assert plain["retrieval"] == picked["retrieval"] == "hybrid"
+    assert plain["evidence"][0]["path"] == "src/other.py" and picked["evidence"][0]["path"] == "src/mapper.py"
+    assert sorted(map(str, plain["evidence"])) == sorted(map(str, picked["evidence"]))  # same budget, new order
+    # The pick goes into both fusions with LLM_PICK_WEIGHT, after the other rankings, as simulated.
+    calls = []
+    real = repositories.fuse
+    monkeypatch.setattr(repositories, "fuse", lambda *rankings, weights: calls.append((rankings, weights)) or real(*rankings, weights=weights))
+    repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]", ["src/mapper.py"])
+    assert [(rankings[-1], weights[-1]) for rankings, weights in calls] == [(["src/mapper.py"], 2), (["src/mapper.py"], 2)]
+    # keyword_graph (no vector) and keyword (no index) ignore the pick; an empty pick changes nothing.
+    calls.clear()
+    fallback = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), None)
+    assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), None, ["src/mapper.py"]) == fallback
+    assert all(len(rankings) == len(weights) and weights[-1] != 2 for rankings, weights in calls)
+    assert (repositories.planning_context(source, snapshot, "order", None, None, ["src/mapper.py"])
+            == repositories.planning_context(source, snapshot, "order", None, None))
+    assert repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]", []) == plain
+
+
+def test_parse_picks_keeps_listed_paths_once_and_rejects_malformed_json():
+    files = ["a.py", "b.py", *[f"f{i}.py" for i in range(30)]]
+    assert repositories.parse_picks('{"paths": ["b.py", "../etc/passwd", "b.py", 3, "a.py"]}', files) == ["b.py", "a.py"]
+    assert repositories.parse_picks(json.dumps({"paths": files}), files) == files[:repositories.LLM_PICK_MAX]
+    for text in ("not json", '{"files": []}', '["a.py"]'):
+        with pytest.raises(ValueError):
+            repositories.parse_picks(text, files)
+
+
+def fake_snapshot_connection(paths):
+    class Connection:
+        def execute(self, sql, *args):
+            assert "studio_code_snapshots" in sql
+            return type("Result", (), {"fetchone": lambda _: {"manifest": [{"path": path} for path in paths]}})()
+    return lambda: nullcontext(Connection())
+
+
+def test_planning_picks_is_live_only_cached_and_falls_back_on_failure(monkeypatch, caplog):
+    config = settings()
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(config, "source_llm_pick", True)
+    monkeypatch.setattr(repositories, "connect", fake_snapshot_connection(["src/b.py", "src/a.py", "README.md"]))
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("mock mode must not call a model")
+
+    monkeypatch.setattr(generation, "json_completion", forbidden)
+    monkeypatch.setattr(httpx, "Client", forbidden)
+    assert repositories.planning_picks("snap", "order") is None  # AI_MODE=mock
+
+    monkeypatch.setattr(config, "ai_mode", "live")
+    prompts = []
+
+    def completion(system, user, max_tokens, timeout):
+        prompts.append((system, user, timeout))
+        return json.dumps({"paths": ["src/b.py", "src/missing.py", "src/a.py"][len(prompts) - 1:]})  # differs per call
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    assert repositories.planning_picks("snap", "order", call=False) is None
+    assert repositories.planning_picks("snap", "order") == ["src/b.py", "src/a.py"]
+    system, user, timeout = prompts[0]
+    assert system == repositories.LLM_PICK_SYSTEM and timeout == repositories.LLM_PICK_TIMEOUT_SECONDS
+    assert "저장소 파일 목록(3개):\nREADME.md\nsrc/a.py\nsrc/b.py\n" in user and "최대 20개" in user
+    # The same snapshot, request and model reuse the first pick, with or without call.
+    assert repositories.planning_picks("snap", "order") == repositories.planning_picks("snap", "order", call=False) == ["src/b.py", "src/a.py"]
+    assert len(prompts) == 1
+    monkeypatch.setattr(config, "llm_model", "other-model")
+    assert repositories.planning_picks("snap", "order", call=False) is None
+    monkeypatch.setattr(config, "source_llm_pick", False)
+    assert repositories.planning_picks("snap", "order") is None and len(prompts) == 1
+    monkeypatch.setattr(config, "source_llm_pick", True)
+
+    for failure in (httpx.ReadTimeout("slow"), ValueError("incomplete response")):
+        def failing(*args, failure=failure):
+            raise failure
+        monkeypatch.setattr(generation, "json_completion", failing)
+        assert repositories.planning_picks("snap", "failing " + type(failure).__name__) is None
+    monkeypatch.setattr(generation, "json_completion", lambda *args: "{broken")
+    caplog.clear()
+    assert repositories.planning_picks("snap", "broken") is None
+    assert "planning_llm_pick_failed type=JSONDecodeError" in caplog.text and "{broken" not in caplog.text
+    assert not any(key[1] == __import__("hashlib").sha256(b"broken").hexdigest() for key in repositories.LLM_PICKS)
+
+
+def test_project_creation_reuses_the_preview_llm_pick(client, repos, monkeypatch):
+    config = settings()
+    source = register(client, "alpha")
+    snapshot = queue(client, source)
+    repositories.process_analysis(snapshot["id"])
+    detail = client.get(f"/api/sources/{source}/snapshots/{snapshot['id']}").json()
+    manifest = {entry["path"] for entry in detail["analysis"]["manifest"]}
+    url = f"/api/sources/{source}/snapshots/{snapshot['id']}/preview"
+    for module in (source_api, main):  # a vector hit, as if the knowledge index answered
+        monkeypatch.setattr(module, "planning_vector", lambda snapshot_id, request: "[1,0]")
+    real = repositories.planning_context
+
+    def context(source, snapshot, idea, c=None, vector=repositories.EMBED, picks=None):
+        result = real(source, snapshot, idea)  # keyword evidence; the pick decides how much of it is kept
+        result["evidence"] = result["evidence"][:1 + len(picks or [])]
+        return result
+
+    monkeypatch.setattr(source_api, "planning_context", context)
+    calls = []
+
+    def completion(system, user, max_tokens, timeout):
+        calls.append(user)
+        listed = [line for line in user.split("\n") if line in manifest]
+        return json.dumps({"paths": listed[:len(calls)]})  # every call picks differently
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    assert client.post(url, json={"idea": "alpha search"}).status_code == 200 and calls == []  # mock mode
+
+    monkeypatch.setattr(config, "ai_mode", "live")
+
+    def create(fingerprint):
+        return client.post("/api/projects", json={
+            "id": str(uuid4()), "idea": "alpha search", "source_id": source, "code_snapshot_id": snapshot["id"],
+            "code_consent": fingerprint, "consent_scope": "plan+stage_packs.v2",
+        })
+
+    preview = client.post(url, json={"idea": "alpha search"}).json()
+    assert len(calls) == 1 and len(preview["context"]["evidence"]) == 2
+    assert client.post(url, json={"idea": "alpha search"}).json() == preview and len(calls) == 1
+    response = create(preview["fingerprint"])
+    assert response.status_code == 201, response.text
+    stored = client.get(f"/api/projects/{response.json()['id']}").json()["revision"]["snapshot"]["source_context"]
+    assert stored == preview["context"] and len(calls) == 1  # creation never calls the model for a pick
+    # Without the preview's pick (another process, eviction) the confirmed evidence cannot be rebuilt: 409.
+    repositories.LLM_PICKS.clear()
+    assert create(preview["fingerprint"]).status_code == 409 and len(calls) == 1

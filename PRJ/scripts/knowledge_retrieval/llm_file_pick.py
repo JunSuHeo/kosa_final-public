@@ -131,17 +131,17 @@ def pick(args, post=default_post, env=None):
     return 0
 
 
-def score_cases(golden, picks, studio):
+def score_cases(golden, picks, studio, strategy=STUDIO):
     """케이스별 Studio·LLM 값. picks: id -> 기록, studio: evaluate 결과의 cases."""
     by_id = {c["id"]: c for c in studio}
     rows = []
     for case in golden["cases"]:
         s = by_id[case["id"]]["strategies"]
-        k = s[STUDIO + ":no_rules"]["bundle_files"]
+        k = s[strategy + ":no_rules"]["bundle_files"]
         llm = picks.get(case["id"], {}).get("paths", [])
         expected = case["expected_paths"]
         rows.append({"id": case["id"], "repo": case["repo"], "k": k, "llm_files": len(llm),
-                     "studio": {m: s[STUDIO][m] for m in ("recall@bundle", "recall@5", "recall@10")},
+                     "studio": {m: s[strategy][m] for m in ("recall@bundle", "recall@5", "recall@10")},
                      "llm": {"recall@bundle": evaluate.recall_at(llm, expected, k),
                              "recall@5": evaluate.recall_at(llm, expected, 5),
                              "recall@10": evaluate.recall_at(llm, expected, 10),
@@ -159,8 +159,8 @@ def score(args):
     golden = json.loads(Path(args.golden).read_text(encoding="utf-8"))
     picks = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in Path(args.picks).glob("*.json")}
     studio = json.loads(Path(args.studio).read_text(encoding="utf-8"))["cases"]
-    rows = score_cases(golden, picks, studio)
-    report = {"model": MODEL, "cases": len(rows), "picked": sum(1 for r in rows if r["id"] in picks),
+    rows = score_cases(golden, picks, studio, args.strategy)
+    report = {"model": MODEL, "strategy": args.strategy, "cases": len(rows), "picked": sum(1 for r in rows if r["id"] in picks),
               "failed": sorted(r["id"] for r in rows if picks.get(r["id"], {}).get("status") != "ok"),
               "invalid_paths": sum(picks.get(r["id"], {}).get("invalid", 0) for r in rows), "subsets": {}}
     for name, part in subsets(rows).items():
@@ -195,6 +195,7 @@ def main(argv=None):
     s.add_argument("--golden", required=True)
     s.add_argument("--picks", required=True)
     s.add_argument("--studio", required=True, help="evaluate.py 결과 JSON(hybrid_tests 포함)")
+    s.add_argument("--strategy", default=STUDIO, help="Studio strategy in the result to compare")
     s.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     try:

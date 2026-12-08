@@ -29,12 +29,12 @@ def changes(name):
 def choose(cases, names):
     mes = [c for c in cases if c["repo"].startswith("mes-")]
     means = {n: sum(c["strategies"][n][METRIC] for c in mes) / len(mes) for n in names}
-    return max(names, key=lambda n: (round(means[n], 12), -changes(n), n == DEFAULT)), means
+    return max(names, key=lambda n: (round(means[n], 12), -changes(n), n == DEFAULT, -names.index(n))), means
 
 
-def report(result):
+def report(result, prefix="tune_", default=DEFAULT):
     cases = [c for c in result["cases"] if not c.get("errors")]
-    names = sorted(n for n in result["strategies"] if n.startswith("tune_"))
+    names = sorted(n for n in result["strategies"] if n.startswith(prefix) and ":" not in n)
     pick = [c for c in cases if is_pick_split(c["id"])]
     check = [c for c in cases if not is_pick_split(c["id"])]
     chosen, pick_means = choose(pick, names)
@@ -43,11 +43,11 @@ def report(result):
 
     def compare(rows):
         return {name: evaluate.paired_bootstrap([c["strategies"][chosen][METRIC] for c in rows if f(c)],
-                                                [c["strategies"][DEFAULT][METRIC] for c in rows if f(c)])
+                                                [c["strategies"][default][METRIC] for c in rows if f(c)])
                 for name, f in subsets.items() if any(f(c) for c in rows)}
 
     check_cmp, all_cmp = compare(check), compare(cases)
-    adopt = (chosen != DEFAULT and check_cmp["mes-pooled"]["lo"] > 0
+    adopt = (chosen != default and check_cmp["mes-pooled"]["lo"] > 0
              and all(row["hi"] >= 0 for row in check_cmp.values()))
     return {"pick_n": len(pick), "check_n": len(check), "chosen": chosen, "pick_mes_means": pick_means,
             "check": check_cmp, "all": all_cmp, "adopt": adopt}
@@ -57,8 +57,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("result")
     parser.add_argument("--out", required=True)
+    parser.add_argument("--prefix", default="tune_", help="candidate strategy name prefix")
+    parser.add_argument("--default", default=DEFAULT, help="strategy the chosen candidate is compared with")
     args = parser.parse_args(argv)
-    data = report(json.loads(Path(args.result).read_text(encoding="utf-8")))
+    data = report(json.loads(Path(args.result).read_text(encoding="utf-8")), args.prefix, args.default)
     Path(args.out).write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(data, ensure_ascii=False, indent=1))
     return 0

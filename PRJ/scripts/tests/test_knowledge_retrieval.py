@@ -211,6 +211,17 @@ def test_tuning_grid_names_and_default():
     assert "tune_kw1_gw0.5_d20" in ev.TUNING and "tune_kw0.5_gw0.5_d20" in ev.TUNING  # the old and the new product default
 
 
+def test_llm_vote_strategies_are_registered():
+    assert set(ev.LLM_VOTE) == {"llm_vote_w0.5", "llm_vote_w1", "llm_vote_w2"} and set(ev.LLM_VOTE) <= ev.HYBRID
+
+
+def test_tune_report_chooses_by_pick_split_and_breaks_ties_to_the_first_name():
+    import tune_report as tr
+    assert tr.is_pick_split("fe-a-01") == (__import__("hashlib").sha256(b"fe-a-01").hexdigest()[0] in "01234567")
+    cases = [{"id": "x", "repo": "mes-fe", "strategies": {"llm_vote_w1": {"recall@bundle": 1.0}, "llm_vote_w2": {"recall@bundle": 1.0}}}]
+    assert tr.choose(cases, ["llm_vote_w1", "llm_vote_w2"])[0] == "llm_vote_w1"
+
+
 def test_llm_file_pick_parses_and_scores_on_the_studio_budget():
     import llm_file_pick as lp
     files = ["a.ts", "b.ts", "c.ts", "d.ts"]
@@ -222,6 +233,58 @@ def test_llm_file_pick_parses_and_scores_on_the_studio_budget():
                   "hybrid_tests:no_rules": {"bundle_files": 1}}
     rows = lp.score_cases(golden, {"k1": {"paths": ["c.ts", "a.ts"]}}, [{"id": "k1", "strategies": strategies}])
     assert rows[0]["k"] == 1 and rows[0]["llm"]["recall@bundle"] == 0.5 and rows[0]["llm"]["recall@all"] == 1.0
+
+
+def test_product_llm_pick_prompt_matches_the_measured_one():
+    import llm_file_pick as lp
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+    from app import repositories
+    assert (repositories.LLM_PICK_SYSTEM, repositories.LLM_PICK_USER, repositories.LLM_PICK_MAX) == (lp.SYSTEM, lp.USER, lp.MAX_PICKS)
+    assert repositories.parse_picks('{"paths": ["b", "x", "b", "a"]}', ["a", "b"]) == lp.parse_paths('{"paths": ["b", "x", "b", "a"]}', ["a", "b"])[0]
+
+
+def test_llm_vote_through_the_product_path_matches_the_fuse_simulation(tmp_path, monkeypatch):
+    """llm_vote_w* now passes the pick to planning_context; the result equals the earlier monkeypatched fuse."""
+    from contextlib import nullcontext
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+    from app import repositories, source_knowledge
+    from app.config import settings
+    files = {"README.md": "order\n", **{f"src/m{i}.py": f"def order_{i}(): pass\n" * (i + 1) for i in range(12)},
+             **{f"src/p{i}.py": f"def plain_{i}(): pass\n" for i in range(12)}}
+    analysis = {"manifest": [{"path": p, "sha256": "0" * 64, "bytes": len(v)} for p, v in files.items()],
+                "files": files, "excluded": {}, "knowledge_status": "ready"}
+    ctx = {"source": {"id": "s", "name": "n", "repository": "r", "ref": "HEAD", "analysis_paths": []},
+           "snapshot": {"id": "llm-vote-fixture", "commit_sha": "0" * 40, "analysis_version": "v", "analysis": analysis}}
+    nodes = {p: {"path": p, "name": p, "kind": "file", "line": 1} for p in files}
+    graph = {"nodes": nodes, "edges": [[f"src/m{i}.py", f"src/p{i}.py", "calls"] for i in range(12)]}
+
+    class Connection:
+        def transaction(self):
+            return nullcontext()
+
+        def execute(self, sql, *args):
+            row = {"present": True} if "to_regclass" in sql else {"graph": graph, "embedding_model": "fixture"}
+            return type("Result", (), {"fetchone": lambda _: row})()
+
+    ctx["c"] = Connection()
+    config = settings()
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(source_knowledge, "embed", lambda model, inputs, timeout=5: ["[1,0]"])
+    monkeypatch.setattr(source_knowledge, "vector_paths",
+                        lambda c, snapshot_id, vector, excluded=(): {f"src/p{i}.py": 0 for i in (3, 1, 4)})
+    picks = ["src/p7.py", "README.md", "not/in/snapshot.py", "src/p5.py", "src/m2.py"]
+    (tmp_path / "picks.json").write_text(json.dumps({"order": picks}))
+    monkeypatch.setenv("KNOWLEDGE_EVAL_LLM_PICKS", str(tmp_path / "picks.json"))
+    for weight in (0.5, 1, 2):
+        saved = repositories.fuse
+        monkeypatch.setattr(repositories, "fuse", lambda *rankings, weights=None: saved(
+            *rankings, picks, weights=[*(weights or [1] * len(rankings)), weight]))
+        simulated = ev.hybrid(ctx, "order")
+        monkeypatch.setattr(repositories, "fuse", saved)
+        assert ev.LLM_VOTE[f"llm_vote_w{weight}"](ctx, "order") == simulated
+        assert repositories.LLM_PICK_WEIGHT == 2  # restored after the strategy
+    assert ev.LLM_VOTE["llm_vote_w2"](ctx, "order") != ev.hybrid(ctx, "order")
 
 
 def test_llm_file_pick_records_each_case_once(tmp_path):

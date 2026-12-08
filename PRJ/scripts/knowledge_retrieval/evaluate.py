@@ -18,6 +18,8 @@ Strategies (add one by registering a function in STRATEGIES):
   ai_perf_keyword  feat/ai-perf-retrieval planning_context (ai_perf_keyword.py) with the knowledge graph
   tune_kw{1|0.5|0}_gw{0.5|1}_d{20|40}
                  hybrid_tests with the keyword vote weight, GRAPH_WEIGHT and RRF_DEPTH set (tuning grid)
+  llm_vote_w{0.5|1|2}
+                 hybrid_tests plus a stored LLM file pick as one more fused ranking (KNOWLEDGE_EVAL_LLM_PICKS)
   hybrid_aiperf[_fb_keyword|_fb_keyword_graph]
                  hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
 recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle); ndcg@10 uses
@@ -207,9 +209,9 @@ def hybrid_variant(fuse_keyword, demote_tests):
     return strategy
 
 
-def hybrid(ctx, request):
+def hybrid(ctx, request, picks=None):
     from app.repositories import planning_context
-    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"])
+    context = planning_context(ctx["source"], ctx["snapshot"], request, ctx["c"], picks=picks)
     if context["retrieval"] != "hybrid":  # a silent fallback would understate the strategy
         raise RuntimeError("retrieval fell back to " + context["retrieval"])
     return [item["path"] for item in context["evidence"]]
@@ -317,6 +319,27 @@ def tuned(keyword_weight, graph_weight, rrf_depth):
 TUNING = {f"tune_kw{kw}_gw{gw}_d{depth}": tuned(kw, gw, depth)
           for kw in (1, 0.5, 0) for gw in (0.5, 1) for depth in (20, 40)}
 
+def llm_vote(weight):
+    """hybrid_tests with a stored LLM file pick (KNOWLEDGE_EVAL_LLM_PICKS: JSON {request: [paths]}) passed to the
+    product planning_context, which adds it to both fusions with LLM_PICK_WEIGHT (set to weight for the call).
+    hybrid() refuses a fallback, so this matches the earlier simulation that appended the pick to every fuse call."""
+    def strategy(ctx, request):
+        from app import repositories
+        from app.config import settings
+        settings().source_hybrid_retrieval = True
+        picks = json.loads(Path(os.environ["KNOWLEDGE_EVAL_LLM_PICKS"]).read_text(encoding="utf-8"))[request]
+        saved = repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS
+        repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS = weight, True
+        try:
+            return hybrid(ctx, request, picks)
+        finally:
+            repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS = saved
+    return strategy
+
+
+# docs/retrieval-tuning-llm-compare-preregistration.md section 3
+LLM_VOTE = {f"llm_vote_w{weight}": llm_vote(weight) for weight in (0.5, 1, 2)}
+
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
     # the knowledge search API on the knowledge-v4 snapshot; its related paths should match vector_graph (v3)
@@ -335,10 +358,11 @@ STRATEGIES = {
     "hybrid_aiperf_fb_keyword": fallback_variant("ai_perf", "keyword"),
     "hybrid_aiperf_fb_keyword_graph": fallback_variant("ai_perf", "keyword_graph"),
     **TUNING,
+    **LLM_VOTE,
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
 HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "vector", "hybrid_tests_nograph", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
-          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING}
+          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING, *LLM_VOTE}
 
 
 # ---------- isolated setup ----------

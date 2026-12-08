@@ -33,6 +33,21 @@
 - LLM 비교: MES Studio 0.724 vs LLM 0.862, 차이 -13.8%p(-17.7%p ~ -9.9%p). Studio가 낮다. realworld만 차이 없음.
 - 상세: [결과 문서](../../../../PRJ/docs/retrieval-tuning-llm-compare-results-2026-12-07.md)
 
+## 추가: LLM 투표 시뮬레이션 (2026-12-07 밤)
+
+- JS 요청: 추천 1(LLM 파일 선택을 검색 투표로 더하기)을 시뮬레이션. 사전 등록 3절을 측정 전에 추가했다.
+- 결과: `llm_vote_w2` 선택. 확인용 MES에서 현재 기본값보다 +15.5%p(+11.4%p ~ +19.8%p), LLM 혼자보다 +6.3%p(+3.6%p ~ +9.3%p). 새 호출 0.
+- 변경: `evaluate.py` `LLM_VOTE` 전략, `tune_report.py` `--prefix`·`--default`, `llm_file_pick.py score --strategy`. 제품 코드는 바꾸지 않았다(JS 결정 대기). 브랜치 `feat/retrieval-llm-vote`.
+- [보고 로그](logs/llm-vote-report-2026-12-07.json)
+
+## 제품 반영: LLM 투표 (2026-12-08)
+
+- JS 결정: `gpt-6-luna` 투표를 제품에 넣는다. 기능 카드·로컬 LLM·임베딩 교체는 효과가 없었다([기능 카드 기록](../2026-12-07-retrieval-feature-cards/README.md), [임베딩 기록](../2026-12-07-retrieval-embedding-models/README.md)).
+- 구현(dev-opus): `repositories.planning_picks`가 미리보기에서 잠금 밖에서 한 번 부르고, 서버 메모리 캐시(스냅샷·요청 해시·공급자·모델, 256개)로 생성이 같은 선택을 다시 쓴다. 생성(generate)은 캐시만 읽고 없으면 선택 없이 계산해 기존 409 흐름으로 다시 확인받는다. live·`SOURCE_LLM_PICK`·벡터 후보가 있을 때만, 실패하면 선택 없이 진행(예외 종류만 로그). `source_context` 계약은 바꾸지 않았다.
+- 동의: 요청과 분석 파일 경로 목록(코드 내용 제외)이 코드 전송 확인 전에 AI 공급자로 간다. 명세(`docs/spec/README.md`)와 확인 화면 문구(`frontend/src/Sources.tsx`)에 적었다.
+- 재측정: 제품과 같은 파일 목록으로 확인용 MES 0.947(현재 기본값 +18.4%p, LLM 혼자 +7.4%p).
+- 한계: 캐시는 API 프로세스 하나를 전제한다(현재 Dockerfile은 단일 uvicorn). 미리보기 1건마다 호출 1회(약 5~7천 토큰, 20초 제한).
+
 ## 변경 파일
 
 - `PRJ/backend/app/repositories.py`: `KEYWORD_WEIGHT = 0.5`(벡터 후보가 있을 때만)
@@ -63,5 +78,5 @@
 
 ## 인계
 
-- 남은 작업: (1) 커밋·PR은 JS 요청 시. (2) 발표 메시지 조정: "Studio가 LLM보다 코드를 잘 찾는다"는 이 데이터로 말할 수 없다. (3) 개선 후보: LLM의 파일 목록 선택을 검색 순위의 투표 하나로 더하기(재지 않음).
+- 남은 작업: 서비스 재시작 뒤 적용(JS가 정한다). 실제 사용에서 지연·호출 실패율 확인.
 - 주의: 골든셋 작성 방식(정답 파일을 먼저 정하고 요청을 씀)이 경로만 보는 LLM에 유리할 수 있다.

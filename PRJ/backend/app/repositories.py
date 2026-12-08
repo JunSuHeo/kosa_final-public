@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -23,6 +24,8 @@ from .config import settings
 from .db import connect
 from .github_connection import connected_token
 from . import source_knowledge
+
+log = logging.getLogger(__name__)
 
 LOCAL_ANALYSIS_VERSION = "git-text.v1"
 GITHUB_ANALYSIS_VERSION = "git-text.v2"
@@ -467,6 +470,7 @@ RRF_DEPTH = 20  # only each retriever's top paths vote; long noisy tails would o
 MAX_RULE_FILES = 3
 FUSE_KEYWORD = True  # False fuses only the vector and graph ranks; keyword scores still order chunks in a file
 KEYWORD_WEIGHT = 0.5  # word matches on Korean labels and comments outvoted embeddings (docs/retrieval-tuning-llm-compare-results-2026-12-07.md)
+LLM_PICK_WEIGHT = 2  # the LLM's file pick as one more vote; chosen in the same document, section 3 (simulated)
 DEMOTE_TESTS = True
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "e2e"}
 TEST_NAME = re.compile(r"^test_.*\.py$|_test\.(?:py|go)$|\.(?:test|spec)\.[jt]sx?$|(?:Test|Tests|IT)\.java$")
@@ -531,7 +535,67 @@ def planning_vector(snapshot_id, request):
         return None
 
 
-def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBED):
+# Same prompt and parsing as scripts/knowledge_retrieval/llm_file_pick.py, which measured the pick.
+LLM_PICK_MAX = 20
+LLM_PICK_MAX_TOKENS = 8_000
+LLM_PICK_TIMEOUT_SECONDS = 20
+LLM_PICK_SYSTEM = ("너는 이 저장소를 맡은 개발자다. 기획 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 기존 파일을 파일 목록에서 고른다. "
+                   "파일 내용은 볼 수 없으니 경로로 판단한다.")
+LLM_PICK_USER = """기획 요청:
+{request}
+
+저장소 파일 목록({count}개):
+{files}
+
+이 요청을 구현할 때 고치거나 반드시 열어 봐야 하는 기존 파일을 중요한 순서로 최대 {max_picks}개 골라라.
+목록에 있는 경로를 그대로 쓰고, 다음 JSON 한 개로만 답하라: {{"paths": ["경로", ...]}}"""
+LLM_PICKS = {}  # (snapshot, request digest, provider, model) -> picks; project creation reuses its preview's pick
+MAX_LLM_PICKS = 256
+LLM_PICK_LOCK = threading.Lock()
+
+
+def parse_picks(text, files):
+    """Listed paths the model picked, first occurrence only, at most LLM_PICK_MAX; ValueError on malformed JSON."""
+    data = json.loads(text)
+    paths = data.get("paths") if isinstance(data, dict) else None
+    if not isinstance(paths, list):
+        raise ValueError("no paths list")
+    allowed = set(files)
+    return [path for path in dict.fromkeys(p for p in paths if isinstance(p, str)) if path in allowed][:LLM_PICK_MAX]
+
+
+def planning_picks(snapshot_id, request, call=True):
+    """The LLM's pick from the snapshot's analyzed paths, made before a locking transaction starts; None: no pick.
+
+    Picks vary between calls, so they are kept per snapshot, request and model: a later call (call=False only
+    reads) gets the evidence the preview showed. Live mode with hybrid retrieval only; any failure means no pick."""
+    s = settings()
+    if not (s.ai_mode == "live" and s.source_llm_pick and s.source_hybrid_retrieval and snapshot_id):
+        return None
+    key = (str(snapshot_id), hashlib.sha256(request.encode()).hexdigest(), s.llm_provider, s.model)
+    with LLM_PICK_LOCK:
+        if key in LLM_PICKS or not call:
+            return LLM_PICKS.get(key)
+    from . import generation
+    try:
+        with connect() as c:
+            row = c.execute("SELECT analysis->'manifest' AS manifest FROM studio_code_snapshots WHERE id=%s",
+                            (snapshot_id,)).fetchone()
+        files = sorted(entry["path"] for entry in row["manifest"])
+        user = LLM_PICK_USER.format(request=request, count=len(files), files="\n".join(files), max_picks=LLM_PICK_MAX)
+        picks = parse_picks(generation.json_completion(LLM_PICK_SYSTEM, user, LLM_PICK_MAX_TOKENS,
+                                                       LLM_PICK_TIMEOUT_SECONDS), files)
+    except (DatabaseError, httpx.HTTPError, AttributeError, LookupError, TypeError, ValueError) as error:
+        log.warning("planning_llm_pick_failed type=%s", type(error).__name__)  # retrieval goes on without a pick
+        return None
+    with LLM_PICK_LOCK:
+        LLM_PICKS[key] = picks
+        while len(LLM_PICKS) > MAX_LLM_PICKS:
+            LLM_PICKS.pop(next(iter(LLM_PICKS)), None)
+    return picks
+
+
+def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBED, picks=None):
     """Keyword + pgvector + weighted two-hop graph ranks fused by RRF; rule files get a separate share."""
     rule = {path for path, *_ in chunks if PurePosixPath(path.lower()).name in RULE_FILES}
     keyword = [path for path in sorted(seed_paths, key=lambda path: (-seed_paths[path], path)) if path not in rule]
@@ -552,14 +616,19 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
         retrieval = "hybrid"
     voting = keyword if FUSE_KEYWORD else []
     keyword_weight = KEYWORD_WEIGHT if semantic else 1  # only the hybrid mix was tuned; keyword_graph keeps the full vote
-    ranked = fuse(voting, semantic, weights=[keyword_weight, 1])
+    # The LLM pick votes last in both fusions, as simulated, and only in the hybrid mix it was measured on.
+    pick = [picks] if semantic and picks else []
+    pick_weight = [LLM_PICK_WEIGHT] * len(pick)
+    if semantic:
+        log.info("planning_hybrid_retrieval llm_pick=%s", bool(pick))
+    ranked = fuse(voting, semantic, *pick, weights=[keyword_weight, 1, *pick_weight])
     graph = []
     if index:
         seeds = {path: 1 / (rank + 1) for rank, path in enumerate(ranked[:8])}
         reach = source_knowledge.expand(index.get("graph"), seeds, links=index.get("links"))
         graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
                  if path in files and path not in rule]
-        ranked = fuse(voting, semantic, graph, weights=[keyword_weight, 1, GRAPH_WEIGHT])
+        ranked = fuse(voting, semantic, graph, *pick, weights=[keyword_weight, 1, GRAPH_WEIGHT, *pick_weight])
     order = {path: rank for rank, path in enumerate(ranked)}
     # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
     lines_before = {}
@@ -600,11 +669,12 @@ def secret_key(snapshot):
                                       for entry in analysis["manifest"])
 
 
-def planning_context(source, snapshot, request, c=None, vector=EMBED):
+def planning_context(source, snapshot, request, c=None, vector=EMBED, picks=None):
     """Select bounded evidence deterministically; commit content never executes.
 
     vector: EMBED embeds the request here; a precomputed vector or None (no vector search) avoids
-    calling the embedding server inside a caller's locking transaction."""
+    calling the embedding server inside a caller's locking transaction. picks: the LLM file pick from
+    planning_picks (snapshot paths only), never computed here."""
     analysis = snapshot["analysis"]
     hybrid = settings().source_hybrid_retrieval
     words = {word.casefold() for word in re.findall(r"[\w]+", request) if len(word) >= 2}
@@ -655,7 +725,7 @@ def planning_context(source, snapshot, request, c=None, vector=EMBED):
                 index = {"embedding_model": index["embedding_model"], "links": derived[0], "modules": derived[1]}
     modules = None
     if hybrid:
-        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector)
+        evidence, retrieval = hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector, picks)
         modules = index["modules"] if index else None
     else:
         retrieval = "keyword"
