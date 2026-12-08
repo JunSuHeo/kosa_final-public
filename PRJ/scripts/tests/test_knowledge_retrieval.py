@@ -116,7 +116,7 @@ def test_golden_set_shape():
     assert all(case["version"] == 2 and case["review"] for case in cases if case not in base)
     assert all(repo.get("version", 1) == 1 for repo in golden["repos"] if repo["id"] in {"studio", "jpetstore"})
     for case in cases:  # every result row score() builds carries all metrics
-        assert set(ev.score(case["expected_paths"], case["expected_paths"])) == {*ev.METRICS, "bundle_files", "ranked"}
+        assert set(ev.score(case["expected_paths"], case["expected_paths"])) == {*ev.METRICS, "ranked", "bundle"}
     assert any(case["needs_graph"] for case in cases) and not all(case["needs_graph"] for case in cases)
 
 
@@ -245,37 +245,8 @@ def test_product_llm_pick_prompt_matches_the_measured_one():
 
 def test_llm_vote_through_the_product_path_matches_the_fuse_simulation(tmp_path, monkeypatch):
     """llm_vote_w* now passes the pick to planning_context; the result equals the earlier monkeypatched fuse."""
-    from contextlib import nullcontext
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-    from app import repositories, source_knowledge
-    from app.config import settings
-    files = {"README.md": "order\n", **{f"src/m{i}.py": f"def order_{i}(): pass\n" * (i + 1) for i in range(12)},
-             **{f"src/p{i}.py": f"def plain_{i}(): pass\n" for i in range(12)}}
-    analysis = {"manifest": [{"path": p, "sha256": "0" * 64, "bytes": len(v)} for p, v in files.items()],
-                "files": files, "excluded": {}, "knowledge_status": "ready"}
-    ctx = {"source": {"id": "s", "name": "n", "repository": "r", "ref": "HEAD", "analysis_paths": []},
-           "snapshot": {"id": "llm-vote-fixture", "commit_sha": "0" * 40, "analysis_version": "v", "analysis": analysis}}
-    nodes = {p: {"path": p, "name": p, "kind": "file", "line": 1} for p in files}
-    graph = {"nodes": nodes, "edges": [[f"src/m{i}.py", f"src/p{i}.py", "calls"] for i in range(12)]}
-
-    class Connection:
-        def transaction(self):
-            return nullcontext()
-
-        def execute(self, sql, *args):
-            row = {"present": True} if "to_regclass" in sql else {"graph": graph, "embedding_model": "fixture"}
-            return type("Result", (), {"fetchone": lambda _: row})()
-
-    ctx["c"] = Connection()
-    config = settings()
-    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
-    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
-    monkeypatch.setattr(source_knowledge, "embed", lambda model, inputs, timeout=5: ["[1,0]"])
-    monkeypatch.setattr(source_knowledge, "vector_paths",
-                        lambda c, snapshot_id, vector, excluded=(): {f"src/p{i}.py": 0 for i in (3, 1, 4)})
-    picks = ["src/p7.py", "README.md", "not/in/snapshot.py", "src/p5.py", "src/m2.py"]
-    (tmp_path / "picks.json").write_text(json.dumps({"order": picks}))
-    monkeypatch.setenv("KNOWLEDGE_EVAL_LLM_PICKS", str(tmp_path / "picks.json"))
+    ctx, picks = vote_fixture(tmp_path, monkeypatch)
+    from app import repositories
     for weight in (0.5, 1, 2):
         saved = repositories.fuse
         monkeypatch.setattr(repositories, "fuse", lambda *rankings, weights=None: saved(
@@ -296,3 +267,105 @@ def test_llm_file_pick_records_each_case_once(tmp_path):
     again = lp.pick_one({"id": "k1", "repo": "r", "request": "q"}, ["a.ts"], tmp_path, "key",
                         lambda *a: (_ for _ in ()).throw(AssertionError("called twice")), "m")
     assert again["paths"] == ["a.ts"]  # an existing record is never called again
+
+
+def test_score_keeps_the_whole_bundle_and_file_precision():
+    result = ev.score(["r", "a", "a", "b", *[f"f{i}" for i in range(10)]], ["a", "x"])
+    assert result["bundle"] == ["r", "a", "b", *[f"f{i}" for i in range(10)]] and len(result["ranked"]) == 10
+    assert result["bundle_files"] == 13 and result["precision@bundle"] == pytest.approx(1 / 13)
+    assert ev.score([], ["a"])["precision@bundle"] == 0.0
+
+
+def vote_fixture(tmp_path, monkeypatch, analysis_paths=()):
+    """Twelve keyword files m*, twelve plain files p* (m_i calls p_i), three vector hits and a stored LLM pick."""
+    from contextlib import nullcontext
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+    from app import source_knowledge
+    from app.config import settings
+    monkeypatch.chdir(Path(ev.__file__).parent)  # Settings reads ../.env: keep a local service .env out, as evaluate.py does
+    settings.cache_clear()
+    files = {"README.md": "order\n", **{f"src/m{i}.py": f"def order_{i}(): pass\n" * (i + 1) for i in range(12)},
+             **{f"src/p{i}.py": f"def plain_{i}(): pass\n" for i in range(12)}}
+    analysis = {"manifest": [{"path": p, "sha256": "0" * 64, "bytes": len(v)} for p, v in files.items()],
+                "files": files, "excluded": {}, "knowledge_status": "ready"}
+    nodes = {p: {"path": p, "name": p, "kind": "file", "line": 1} for p in files}
+    graph = {"nodes": nodes, "edges": [[f"src/m{i}.py", f"src/p{i}.py", "calls"] for i in range(12)]}
+
+    class Connection:
+        def transaction(self):
+            return nullcontext()
+
+        def execute(self, sql, *args):
+            row = {"present": True} if "to_regclass" in sql else {"graph": graph, "embedding_model": "fixture"}
+            return type("Result", (), {"fetchone": lambda _: row})()
+
+    config = settings()
+    monkeypatch.setattr(config, "source_embedding_url", "http://embedding.invalid")
+    monkeypatch.setattr(config, "source_hybrid_retrieval", True)
+    monkeypatch.setattr(source_knowledge, "embed", lambda model, inputs, timeout=5: ["[1,0]"])
+    monkeypatch.setattr(source_knowledge, "vector_paths",
+                        lambda c, snapshot_id, vector, excluded=(): {f"src/p{i}.py": 0 for i in (3, 1, 4)})
+    picks = ["src/p7.py", "README.md", "not/in/snapshot.py", "src/p5.py", "src/m2.py"]
+    (tmp_path / "picks.json").write_text(json.dumps({"order": picks}))
+    monkeypatch.setenv("KNOWLEDGE_EVAL_LLM_PICKS", str(tmp_path / "picks.json"))
+    source = {"id": "s", "name": "n", "repository": "r", "ref": "HEAD", "analysis_paths": list(analysis_paths)}
+    snapshot = {"id": "fusion-fixture-" + "-".join(analysis_paths), "commit_sha": "0" * 40, "analysis_version": "v",
+                "analysis": analysis}
+    return {"source": source, "snapshot": snapshot, "c": Connection()}, picks
+
+
+def test_recording_keeps_the_last_fusion_and_fusion_defaults_to_llm_vote_w2(tmp_path, monkeypatch):
+    from app import repositories
+    ctx, picks = vote_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(repositories, "fuse", ev.recording(repositories.fuse))
+    del ev.FUSE_CALLS[:]
+    expected = ev.LLM_VOTE["llm_vote_w2"](ctx, "order")
+    keyword, vector, graph, pick = ev.FUSE_CALLS[-1]  # the fusion after the graph expansion
+    assert len(ev.FUSE_CALLS) == 2 and pick == picks and vector == ["src/p3.py", "src/p1.py", "src/p4.py"]
+    assert "src/m3.py" in keyword and set(graph) >= {"src/m3.py", "src/m1.py"}
+    assert ev.fusion()(ctx, "order") == expected
+    assert repositories.LLM_PICK_WEIGHT == 2 and repositories.fuse.__name__ == "wrapper"  # restored
+
+
+def test_fusion_rules_cap_keep_scope_and_neighbours(tmp_path, monkeypatch):
+    from app import repositories
+    ctx, picks = vote_fixture(tmp_path, monkeypatch)
+    ev.fusion(cap=1)(ctx, "order")
+    assert ev.FUSE_CALLS[-1][3] == picks[:1]
+    ev.fusion(neighbors=0.5)(ctx, "order")
+    assert len(ev.FUSE_CALLS[-1]) == 5 and set(ev.FUSE_CALLS[-1][4]) == {"src/m7.py", "src/m5.py", "src/p2.py"}
+    repositories.DEMOTE_TESTS = True
+    kept = [p for p in dict.fromkeys(ev.hybrid(ctx, "order")) if p != "README.md"][:3]
+    top = list(dict.fromkeys(ev.fusion(keep=3)(ctx, "order")))[:10]
+    assert set(kept) <= set(top) and top[:7] == list(dict.fromkeys(ev.fusion()(ctx, "order")))[:7]
+    assert ev.in_scope("mes_backend/src/A.java", ["mes_backend"]) and not ev.in_scope("mes_backend2/A.java", ["mes_backend/"])
+    assert ev.in_scope("any/path.py", [])
+    scoped, _ = vote_fixture(tmp_path, monkeypatch, ["lib"])  # every pick is outside lib/
+    assert ev.fusion(scope=1)(scoped, "order") == ev.fusion()(scoped, "order")
+    assert ev.fusion(scope=0.01)(scoped, "order") != ev.fusion()(scoped, "order")
+
+
+def test_tune_report_adds_precision_and_means_for_new_results():
+    import tune_report as tr
+    ids = ["fe-a-01", "fe-a-02", "fe-a-03", "fe-a-04", "fe-a-05", "fe-a-06"]
+    def row(recall, precision):
+        return {"recall@bundle": recall, "precision@bundle": precision, "bundle_files": 10}
+    cases = [{"id": i, "repo": "mes-fe", "strategies": {"llm_vote_w2": row(0.5, 0.2), "fuse_a": row(1.0, 0.1)}}
+             for i in ids]
+    data = tr.report({"strategies": ["llm_vote_w2", "fuse_a"], "cases": cases}, "fuse_", "llm_vote_w2")
+    assert data["chosen"] == "fuse_a" and data["check_precision"]["mes-pooled"]["mean"] == pytest.approx(-0.1)
+    assert data["mes_means"]["fuse_a"]["check"] == {"recall@bundle": 1.0, "precision@bundle": 0.1, "bundle_files": 10}
+
+
+def test_miss_report_classifies_each_missed_file_once():
+    import miss_report as mr
+    retrievers = {"keyword": ["k"] + [f"x{i}" for i in range(20)] + ["deep"], "vector": [], "graph": ["g"],
+                  "llm_pick": ["cut"]}
+    case = {"id": "be-a-01", "repo": "mes-backend", "expected_paths": ["hit", "cut", "base", "k", "deep", "none"],
+            "strategies": {"vote": {"bundle": ["hit"]}, "base": {"bundle": ["base", "cut"]}},
+            "retrievers": {"vote": retrievers}}
+    rows = mr.misses({"cases": [case]}, "vote", "base")
+    assert [(r["path"], r["class"]) for r in rows] == [("cut", "llm_cut"), ("base", "baseline_dropped"), ("k", "voted_lost"),
+                                                       ("deep", "ranked_no_vote"), ("none", "no_candidate")]
+    assert rows[0]["in_baseline"] and rows[0]["ranks"] == {"llm_pick": 1}
+    assert mr.counts(rows)["all"] == {"files": 5, "cases": 1, **{name: 1 for name in mr.CLASSES}}

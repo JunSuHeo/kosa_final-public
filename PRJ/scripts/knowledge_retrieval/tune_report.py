@@ -2,6 +2,8 @@
 
 사전 등록: docs/retrieval-tuning-llm-compare-preregistration.md. 실행 위치: PRJ/backend.
   uv run --frozen python ../scripts/knowledge_retrieval/tune_report.py EVALUATE_RESULT.json --out REPORT.json
+융합 규칙 후보(docs/retrieval-miss-fusion-preregistration.md): --prefix fuse_ --default llm_vote_w2.
+결과에 precision@bundle이 있으면 확인용 precision 비교(check_precision)와 후보별 MES 평균(mes_means)도 낸다.
 """
 
 import argparse
@@ -15,6 +17,7 @@ import evaluate  # noqa: E402
 
 DEFAULT = "tune_kw1_gw0.5_d20"
 METRIC = "recall@bundle"
+PRECISION = "precision@bundle"
 
 
 def is_pick_split(case_id):
@@ -41,16 +44,28 @@ def report(result, prefix="tune_", default=DEFAULT):
     subsets = {"mes-pooled": lambda c: c["repo"].startswith("mes-")}
     subsets.update({"repo:" + r: (lambda r: lambda c: c["repo"] == r)(r) for r in dict.fromkeys(c["repo"] for c in cases)})
 
-    def compare(rows):
-        return {name: evaluate.paired_bootstrap([c["strategies"][chosen][METRIC] for c in rows if f(c)],
-                                                [c["strategies"][default][METRIC] for c in rows if f(c)])
+    def compare(rows, metric=METRIC):
+        return {name: evaluate.paired_bootstrap([c["strategies"][chosen][metric] for c in rows if f(c)],
+                                                [c["strategies"][default][metric] for c in rows if f(c)])
                 for name, f in subsets.items() if any(f(c) for c in rows)}
 
     check_cmp, all_cmp = compare(check), compare(cases)
     adopt = (chosen != default and check_cmp["mes-pooled"]["lo"] > 0
              and all(row["hi"] >= 0 for row in check_cmp.values()))
-    return {"pick_n": len(pick), "check_n": len(check), "chosen": chosen, "pick_mes_means": pick_means,
-            "check": check_cmp, "all": all_cmp, "adopt": adopt}
+    result = {"pick_n": len(pick), "check_n": len(check), "chosen": chosen, "pick_mes_means": pick_means,
+              "check": check_cmp, "all": all_cmp, "adopt": adopt}
+    if all(PRECISION in c["strategies"][default] for c in cases):  # results before precision@bundle lack it
+        result["check_precision"] = compare(check, PRECISION)
+        result["mes_means"] = {name: {split: {m: mean(rows, name, m) for m in (METRIC, PRECISION, "bundle_files")}
+                                      for split, rows in (("pick", pick), ("check", check))}
+                               for name in [default, *names]}
+    return result
+
+
+def mean(cases, name, metric):
+    """MES mean of one strategy's metric."""
+    rows = [c["strategies"][name][metric] for c in cases if c["repo"].startswith("mes-")]
+    return round(sum(rows) / len(rows), 4)
 
 
 def main(argv=None):

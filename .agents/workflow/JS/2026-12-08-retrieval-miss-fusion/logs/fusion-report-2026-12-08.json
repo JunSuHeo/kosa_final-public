@@ -1,0 +1,300 @@
+{
+ "pick_n": 240,
+ "check_n": 236,
+ "chosen": "fuse_nb0.5",
+ "pick_mes_means": {
+  "fuse_cap12": 0.9334095707248417,
+  "fuse_cap12_keep3": 0.9333391977480648,
+  "fuse_cap12_keep3_scope0.25_nb0.5": 0.9232817264836969,
+  "fuse_cap12_scope0.25": 0.9308233638282899,
+  "fuse_cap8": 0.9246774571897725,
+  "fuse_decay0.8": 0.8824712643678162,
+  "fuse_decay0.9": 0.911904761904762,
+  "fuse_decay0.9_keep3": 0.9139573070607553,
+  "fuse_decay0.9_keep3_scope0.25_nb0.5": 0.9064919071076706,
+  "fuse_keep3": 0.9322777386816795,
+  "fuse_keep5": 0.9152357494722027,
+  "fuse_nb0.5": 0.9348639455782313,
+  "fuse_nb1": 0.9275158339197748,
+  "fuse_scope0.25": 0.932641332395027
+ },
+ "check": {
+  "mes-pooled": {
+   "n": 196,
+   "mean": 0.0021258503401360546,
+   "lo": -0.002551020408163265,
+   "hi": 0.007227891156462585
+  },
+  "repo:mes-fe": {
+   "n": 97,
+   "mean": 0.0,
+   "lo": 0.0,
+   "hi": 0.0
+  },
+  "repo:mes-backend": {
+   "n": 99,
+   "mean": 0.0042087542087542095,
+   "lo": -0.005050505050505051,
+   "hi": 0.01430976430976431
+  },
+  "repo:realworld": {
+   "n": 21,
+   "mean": 0.017460317460317457,
+   "lo": 0.0,
+   "hi": 0.04444444444444443
+  },
+  "repo:mall-tiny": {
+   "n": 19,
+   "mean": 0.015350877192982454,
+   "lo": 0.0,
+   "hi": 0.03947368421052631
+  }
+ },
+ "all": {
+  "mes-pooled": {
+   "n": 399,
+   "mean": 0.0008592910848549952,
+   "lo": -0.0033834586466165405,
+   "hi": 0.004887218045112782
+  },
+  "repo:mes-fe": {
+   "n": 200,
+   "mean": 0.002130952380952382,
+   "lo": -0.0025,
+   "hi": 0.00717857142857143
+  },
+  "repo:mes-backend": {
+   "n": 199,
+   "mean": -0.0004187604690117249,
+   "lo": -0.007956448911222781,
+   "hi": 0.005862646566164155
+  },
+  "repo:realworld": {
+   "n": 39,
+   "mean": 0.0094017094017094,
+   "lo": 0.0,
+   "hi": 0.023931623931623926
+  },
+  "repo:mall-tiny": {
+   "n": 38,
+   "mean": -0.005482456140350878,
+   "lo": -0.03618421052631579,
+   "hi": 0.016447368421052627
+  }
+ },
+ "adopt": false,
+ "check_precision": {
+  "mes-pooled": {
+   "n": 196,
+   "mean": 0.0014274253657506949,
+   "lo": -0.0002534667713239149,
+   "hi": 0.003190548197300897
+  },
+  "repo:mes-fe": {
+   "n": 97,
+   "mean": 0.0011063981500609747,
+   "lo": -0.0005223223309942539,
+   "hi": 0.0027681889567881058
+  },
+  "repo:mes-backend": {
+   "n": 99,
+   "mean": 0.001741967183143653,
+   "lo": -0.0010952010952010964,
+   "hi": 0.004823335705688645
+  },
+  "repo:realworld": {
+   "n": 21,
+   "mean": 0.008728049965334352,
+   "lo": 0.001429138907024797,
+   "hi": 0.018464754322781746
+  },
+  "repo:mall-tiny": {
+   "n": 19,
+   "mean": 0.010213166120757993,
+   "lo": 0.0018403852769177831,
+   "hi": 0.02194272445820433
+  }
+ },
+ "mes_means": {
+  "llm_vote_w2": {
+   "pick": {
+    "recall@bundle": 0.9352,
+    "precision@bundle": 0.1775,
+    "bundle_files": 14.9507
+   },
+   "check": {
+    "recall@bundle": 0.9467,
+    "precision@bundle": 0.1803,
+    "bundle_files": 14.9082
+   }
+  },
+  "fuse_cap12": {
+   "pick": {
+    "recall@bundle": 0.9334,
+    "precision@bundle": 0.1766,
+    "bundle_files": 14.9704
+   },
+   "check": {
+    "recall@bundle": 0.9427,
+    "precision@bundle": 0.1786,
+    "bundle_files": 14.9541
+   }
+  },
+  "fuse_cap12_keep3": {
+   "pick": {
+    "recall@bundle": 0.9333,
+    "precision@bundle": 0.1771,
+    "bundle_files": 14.9163
+   },
+   "check": {
+    "recall@bundle": 0.943,
+    "precision@bundle": 0.1798,
+    "bundle_files": 14.8469
+   }
+  },
+  "fuse_cap12_keep3_scope0.25_nb0.5": {
+   "pick": {
+    "recall@bundle": 0.9233,
+    "precision@bundle": 0.1734,
+    "bundle_files": 14.9606
+   },
+   "check": {
+    "recall@bundle": 0.9387,
+    "precision@bundle": 0.1768,
+    "bundle_files": 14.9592
+   }
+  },
+  "fuse_cap12_scope0.25": {
+   "pick": {
+    "recall@bundle": 0.9308,
+    "precision@bundle": 0.175,
+    "bundle_files": 15.0049
+   },
+   "check": {
+    "recall@bundle": 0.9414,
+    "precision@bundle": 0.1773,
+    "bundle_files": 14.9694
+   }
+  },
+  "fuse_cap8": {
+   "pick": {
+    "recall@bundle": 0.9247,
+    "precision@bundle": 0.1767,
+    "bundle_files": 14.8571
+   },
+   "check": {
+    "recall@bundle": 0.9294,
+    "precision@bundle": 0.1767,
+    "bundle_files": 14.7755
+   }
+  },
+  "fuse_decay0.8": {
+   "pick": {
+    "recall@bundle": 0.8825,
+    "precision@bundle": 0.1646,
+    "bundle_files": 14.7291
+   },
+   "check": {
+    "recall@bundle": 0.9113,
+    "precision@bundle": 0.1731,
+    "bundle_files": 14.6122
+   }
+  },
+  "fuse_decay0.9": {
+   "pick": {
+    "recall@bundle": 0.9119,
+    "precision@bundle": 0.1714,
+    "bundle_files": 14.8768
+   },
+   "check": {
+    "recall@bundle": 0.9358,
+    "precision@bundle": 0.178,
+    "bundle_files": 14.801
+   }
+  },
+  "fuse_decay0.9_keep3": {
+   "pick": {
+    "recall@bundle": 0.914,
+    "precision@bundle": 0.1713,
+    "bundle_files": 14.9015
+   },
+   "check": {
+    "recall@bundle": 0.9348,
+    "precision@bundle": 0.1776,
+    "bundle_files": 14.8112
+   }
+  },
+  "fuse_decay0.9_keep3_scope0.25_nb0.5": {
+   "pick": {
+    "recall@bundle": 0.9065,
+    "precision@bundle": 0.1696,
+    "bundle_files": 14.8079
+   },
+   "check": {
+    "recall@bundle": 0.9249,
+    "precision@bundle": 0.1737,
+    "bundle_files": 14.8316
+   }
+  },
+  "fuse_keep3": {
+   "pick": {
+    "recall@bundle": 0.9323,
+    "precision@bundle": 0.1769,
+    "bundle_files": 14.9113
+   },
+   "check": {
+    "recall@bundle": 0.9434,
+    "precision@bundle": 0.1802,
+    "bundle_files": 14.8112
+   }
+  },
+  "fuse_keep5": {
+   "pick": {
+    "recall@bundle": 0.9152,
+    "precision@bundle": 0.1725,
+    "bundle_files": 14.8079
+   },
+   "check": {
+    "recall@bundle": 0.9371,
+    "precision@bundle": 0.1793,
+    "bundle_files": 14.7347
+   }
+  },
+  "fuse_nb0.5": {
+   "pick": {
+    "recall@bundle": 0.9349,
+    "precision@bundle": 0.1769,
+    "bundle_files": 15.0148
+   },
+   "check": {
+    "recall@bundle": 0.9488,
+    "precision@bundle": 0.1817,
+    "bundle_files": 14.8724
+   }
+  },
+  "fuse_nb1": {
+   "pick": {
+    "recall@bundle": 0.9275,
+    "precision@bundle": 0.1733,
+    "bundle_files": 15.1379
+   },
+   "check": {
+    "recall@bundle": 0.949,
+    "precision@bundle": 0.1791,
+    "bundle_files": 15.1071
+   }
+  },
+  "fuse_scope0.25": {
+   "pick": {
+    "recall@bundle": 0.9326,
+    "precision@bundle": 0.1758,
+    "bundle_files": 14.9951
+   },
+   "check": {
+    "recall@bundle": 0.9454,
+    "precision@bundle": 0.1791,
+    "bundle_files": 14.9184
+   }
+  }
+ }
+}
