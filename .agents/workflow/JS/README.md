@@ -46,3 +46,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [놓친 정답 원인 확정과 LLM 선택 융합 규칙 조정](2026-12-08-retrieval-miss-fusion/README.md)
 - [파일 내용 재정렬 측정](2026-12-08-retrieval-content-rerank/README.md)
 - [재정렬 후보 40개 측정](2026-12-08-retrieval-rerank-top40/README.md)
+- [재정렬 2회 합치기 측정](2026-12-08-retrieval-rerank-twice/README.md)

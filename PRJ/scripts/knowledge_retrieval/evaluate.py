@@ -26,7 +26,9 @@ Strategies (add one by registering a function in STRATEGIES):
   rerank_*       llm_vote_w2 with the last fusion's top candidates reordered by a stored LLM rerank (RERANK,
                  KNOWLEDGE_EVAL_RERANKS from content_rerank.py export, docs/retrieval-content-rerank-preregistration.md);
                  rerank_fill and rerank_fill_repeat go through the product planning_rerank with the stored answers;
-                 rerank_fill40 the same with 40 candidates (docs/retrieval-rerank-top40-preregistration.md)
+                 rerank_fill40 the same with 40 candidates (docs/retrieval-rerank-top40-preregistration.md);
+                 rerank_twice_* merge rerank_fill's answer with a second stored answer for the same candidates
+                 (docs/retrieval-rerank-twice-preregistration.md)
 recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle), precision@bundle the
 share of bundle files that are expected; each score keeps the whole bundle order ("bundle"), and each case keeps the
 full keyword/vector/graph/LLM pick rankings of the last fusion per strategy ("retrievers"). ndcg@10 uses
@@ -490,12 +492,31 @@ def rerank(source, mode, weight=None):
     return strategy
 
 
-def product_rerank(source, n=None):
+TWICE_UNION_K = 10  # docs/retrieval-rerank-twice-preregistration.md
+
+
+def merge_rankings(first, second, rule):
+    """Two full rankings of the same candidates as one (docs/retrieval-rerank-twice-preregistration.md); ties keep
+    the first order. rrf: RRF_K reciprocal ranks summed; mean: ranks summed; union: the first answer's top
+    TWICE_UNION_K, then the second answer's top TWICE_UNION_K not yet taken, then the rest in the first order."""
+    from app.repositories import RRF_K
+    one, two = {p: i for i, p in enumerate(first)}, {p: i for i, p in enumerate(second)}
+    if rule == "union":
+        top = list(dict.fromkeys([*first[:TWICE_UNION_K], *second[:TWICE_UNION_K]]))
+        return [*top, *(p for p in first if p not in top)]
+    if rule == "rrf":
+        return sorted(first, key=lambda p: (-(1 / (RRF_K + one[p] + 1) + 1 / (RRF_K + two[p] + 1)), one[p]))
+    return sorted(first, key=lambda p: (one[p] + two[p], one[p]))
+
+
+def product_rerank(source, n=None, second=None, rule=None):
     """llm_vote_w2 through the product content rerank (planning_context's rerank argument, planning_rerank in live
     mode) with the stored model answer in place of the call; measured as rerank("content", "fill") before the product
     took it. The live candidates must equal the stored ones and the product prompt must have the stored size (same
     skeletons). A failed call (no stored text) keeps llm_vote_w2's order, as the product fallback does.
-    n: RERANK_CANDIDATES for the call (None keeps the product default)."""
+    n: RERANK_CANDIDATES for the call (None keeps the product default). second: another stored answer for the same
+    candidates and prompt, merged with the product's ranking by merge_rankings(rule); when one of the two failed the
+    other is used alone."""
     def strategy(ctx, request):
         from app import generation, repositories
         from app.config import settings
@@ -514,7 +535,15 @@ def product_rerank(source, n=None):
         def rerank(snapshot, candidates):
             if candidates != stored["candidates"]:
                 raise RuntimeError("rerank candidates differ from the live fusion")
-            return repositories.planning_rerank(snapshot, request, candidates)
+            ranking = repositories.planning_rerank(snapshot, request, candidates)
+            if second is None:
+                return ranking
+            other = RERANKS[path][second][request]
+            if other["candidates"] != candidates or other["prompt_chars"] != stored["prompt_chars"]:
+                raise RuntimeError("second rerank differs from the first")
+            if ranking is None or other["ranking"] is None:
+                return ranking or other["ranking"]
+            return merge_rankings(ranking, other["ranking"], rule)
 
         config = settings()
         saved = config.ai_mode, config.source_content_rerank, generation.json_completion, repositories.RERANK_CANDIDATES
@@ -537,6 +566,8 @@ RERANK = {
     "rerank_path_fill": rerank("path", "fill"), "rerank_fill_repeat": product_rerank("repeat"),
     # docs/retrieval-rerank-top40-preregistration.md: the product rerank with 40 candidates (export --content40)
     "rerank_fill40": product_rerank("content40", 40),
+    # docs/retrieval-rerank-twice-preregistration.md: rerank_fill merged with a second answer (export --second)
+    **{f"rerank_twice_{rule}": product_rerank("content", second="second", rule=rule) for rule in ("rrf", "mean", "union")},
 }
 
 STRATEGIES = {
