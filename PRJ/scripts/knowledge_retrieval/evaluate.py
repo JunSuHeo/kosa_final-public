@@ -22,7 +22,10 @@ Strategies (add one by registering a function in STRATEGIES):
                  hybrid_tests plus a stored LLM file pick as one more fused ranking (KNOWLEDGE_EVAL_LLM_PICKS)
   hybrid_aiperf[_fb_keyword|_fb_keyword_graph]
                  hybrid_tests and its fallbacks with the ai_perf_keyword scores as the keyword list and chunk scores
-recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle); ndcg@10 uses
+  fuse_*         llm_vote_w2 with one or more fusion rules changed (FUSION, docs/retrieval-miss-fusion-preregistration.md)
+recall@bundle is recall over the whole de-duplicated evidence path list (the evidence bundle), precision@bundle the
+share of bundle files that are expected; each score keeps the whole bundle order ("bundle"), and each case keeps the
+full keyword/vector/graph/LLM pick rankings of the last fusion per strategy ("retrievers"). ndcg@10 uses
 binary relevance. --golden PATH selects another golden file; "comparisons" holds paired bootstrap differences.
 Each strategy is also scored as "<name>:no_rules": the same ranking without RULE_FILES (README,
 AGENTS.md, package.json...), which planning_context always ranks first regardless of the request.
@@ -51,7 +54,7 @@ BACKEND = HERE.parents[1] / "backend"
 GOLDEN = HERE / "golden.json"
 OUT = HERE.parents[1] / ".research" / "knowledge-retrieval"
 OWNER = "knowledge-eval"
-METRICS = ("recall@5", "recall@10", "mrr", "recall@bundle", "ndcg@10")
+METRICS = ("recall@5", "recall@10", "mrr", "recall@bundle", "ndcg@10", "precision@bundle", "bundle_files")
 BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED = 10_000, 20261207
 COMPARISONS = (("hybrid_tests", "keyword"), ("hybrid_tests", "vector"), ("hybrid_tests", "hybrid_tests_nograph"))
 
@@ -77,9 +80,11 @@ def ndcg_at(ranked, expected, k):
 
 def score(ranked, expected):
     ranked = list(dict.fromkeys(ranked))
+    hits = len(set(ranked) & set(expected))
     return {"recall@5": recall_at(ranked, expected, 5), "recall@10": recall_at(ranked, expected, 10),
             "mrr": reciprocal_rank(ranked, expected), "recall@bundle": recall_at(ranked, expected, len(ranked)),
-            "ndcg@10": ndcg_at(ranked, expected, 10), "bundle_files": len(ranked), "ranked": ranked[:10]}
+            "ndcg@10": ndcg_at(ranked, expected, 10), "precision@bundle": hits / len(ranked) if ranked else 0.0,
+            "bundle_files": len(ranked), "ranked": ranked[:10], "bundle": ranked}
 
 
 def paired_bootstrap(first, second, resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED):
@@ -144,11 +149,12 @@ def summarize(cases):
 
 
 def markdown(summary):
-    lines = ["| 전략 | 범위 | n | recall@5 | recall@10 | MRR | recall@bundle | nDCG@10 |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    lines = ["| 전략 | 범위 | n | recall@5 | recall@10 | MRR | recall@bundle | nDCG@10 | precision@bundle | 묶음 파일 수 |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, subsets in summary.items():
         for subset, row in subsets.items():
             lines.append(f"| {name} | {subset} | {row['n']} | {row['recall@5']:.3f} | {row['recall@10']:.3f} | {row['mrr']:.3f} "
-                         f"| {row['recall@bundle']:.3f} | {row['ndcg@10']:.3f} |")
+                         f"| {row['recall@bundle']:.3f} | {row['ndcg@10']:.3f} | {row['precision@bundle']:.3f} | {row['bundle_files']:.1f} |")
     return "\n".join(lines)
 
 
@@ -340,6 +346,101 @@ def llm_vote(weight):
 # docs/retrieval-tuning-llm-compare-preregistration.md section 3
 LLM_VOTE = {f"llm_vote_w{weight}": llm_vote(weight) for weight in (0.5, 1, 2)}
 
+RETRIEVERS = ("keyword", "vector", "graph", "llm_pick", "llm_pick_neighbors")  # ranking order of the last fuse call
+FUSE_CALLS = []  # rankings of each fuse call in the running strategy; run() keeps the last one per case and strategy
+
+
+def recording(fuse):
+    """repositories.fuse that also appends its rankings to FUSE_CALLS."""
+    def wrapper(*rankings, weights=None):
+        FUSE_CALLS.append(rankings)
+        return fuse(*rankings, weights=weights)
+    return wrapper
+
+
+def in_scope(path, analysis_paths):
+    return not analysis_paths or any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in analysis_paths)
+
+
+def fusion(cap=None, decay=None, keep=0, scope=None, neighbors=None):
+    """llm_vote_w2 with fusion rules changed only for the call (docs/retrieval-miss-fusion-preregistration.md).
+
+    cap: only the first cap picks vote. decay: the pick at rank r votes with LLM_PICK_WEIGHT * decay**r.
+    scope: picks outside the source's analysis_paths vote with LLM_PICK_WEIGHT * scope. neighbors: one-hop graph
+    neighbours of the picks (seed weight 1/rank) vote in the last fusion as one more ranking with this weight.
+    keep: hybrid_tests' first keep code files take slots inside the final top 10 code files (after the first 10 - keep)."""
+    def strategy(ctx, request):
+        from app import repositories, source_knowledge
+        from app.config import settings
+        settings().source_hybrid_retrieval = True
+        picks = json.loads(Path(os.environ["KNOWLEDGE_EVAL_LLM_PICKS"]).read_text(encoding="utf-8"))[request][:cap]
+        names = "LLM_PICK_WEIGHT", "DEMOTE_TESTS", "FUSE_KEYWORD"
+        saved = [getattr(repositories, name) for name in names]
+        saved_fuse, saved_expand = repositories.fuse, source_knowledge.expand
+        files = ctx["snapshot"]["analysis"]["files"]
+        analysis_paths = ctx["source"].get("analysis_paths") or []
+        state = {"links": None}
+
+        def expand(graph, seeds, hops=2, links=None):
+            state["links"] = links if links is not None else source_knowledge.path_links(graph)
+            return saved_expand(graph, seeds, hops, links)
+
+        def fuse(*rankings, weights=None):
+            weights = list(weights or [1] * len(rankings))
+            final = state["links"] is not None  # hybrid_evidence fuses once before and once after the graph expansion
+            if neighbors and final and picks:
+                seeds = {path: 1 / (rank + 1) for rank, path in enumerate(picks)}
+                reach = saved_expand(None, seeds, hops=1, links=state["links"])
+                near = [path for path in sorted(reach, key=lambda path: (-reach[path], path)) if path not in seeds
+                        and path in files and path.rsplit("/", 1)[-1].casefold() not in repositories.RULE_FILES]
+                rankings, weights = (*rankings, near), [*weights, neighbors]
+            FUSE_CALLS.append(rankings)
+            scores = {}
+            for ranking, weight in zip(rankings, weights):
+                for rank, path in enumerate(ranking[:repositories.RRF_DEPTH]):
+                    vote = weight
+                    if ranking is picks:
+                        vote *= decay ** rank if decay else 1
+                        vote *= scope if scope is not None and not in_scope(path, analysis_paths) else 1
+                    scores[path] = scores.get(path, 0) + vote / (repositories.RRF_K + rank + 1)
+            order = sorted(scores, key=lambda path: (-scores[path], path))
+            if keep and final:  # count only code files: picks may name rule files, which never take a bundle slot here
+                code = [path for path in order if path in files
+                        and path.rsplit("/", 1)[-1].casefold() not in repositories.RULE_FILES]
+                head = code[:10 - keep]
+                slots = [path for path in reserved if path not in head]
+                order = head + slots + [path for path in order if path not in head and path not in slots]
+            return order
+
+        repositories.LLM_PICK_WEIGHT, repositories.DEMOTE_TESTS, repositories.FUSE_KEYWORD = 2, True, True
+        try:
+            reserved = []
+            if keep:  # hybrid_tests' own order, before the patched fusion is installed
+                reserved = [path for path in dict.fromkeys(hybrid(ctx, request))
+                            if path.rsplit("/", 1)[-1].casefold() not in repositories.RULE_FILES][:keep]
+            del FUSE_CALLS[:]
+            repositories.fuse, source_knowledge.expand = fuse, expand
+            return hybrid(ctx, request, picks)
+        finally:
+            repositories.fuse, source_knowledge.expand = saved_fuse, saved_expand
+            for name, value in zip(names, saved):
+                setattr(repositories, name, value)
+    return strategy
+
+
+# docs/retrieval-miss-fusion-preregistration.md: candidates against llm_vote_w2 (the product default since PR #89)
+FUSION = {
+    "fuse_cap8": fusion(cap=8), "fuse_cap12": fusion(cap=12),
+    "fuse_decay0.9": fusion(decay=0.9), "fuse_decay0.8": fusion(decay=0.8),
+    "fuse_keep3": fusion(keep=3), "fuse_keep5": fusion(keep=5),
+    "fuse_scope0.25": fusion(scope=0.25),
+    "fuse_nb0.5": fusion(neighbors=0.5), "fuse_nb1": fusion(neighbors=1),
+    "fuse_cap12_keep3": fusion(cap=12, keep=3), "fuse_decay0.9_keep3": fusion(decay=0.9, keep=3),
+    "fuse_cap12_scope0.25": fusion(cap=12, scope=0.25),
+    "fuse_cap12_keep3_scope0.25_nb0.5": fusion(cap=12, keep=3, scope=0.25, neighbors=0.5),
+    "fuse_decay0.9_keep3_scope0.25_nb0.5": fusion(decay=0.9, keep=3, scope=0.25, neighbors=0.5),
+}
+
 STRATEGIES = {
     "keyword": keyword, "keyword_graph": keyword_graph, "vector_graph": vector_graph,
     # the knowledge search API on the knowledge-v4 snapshot; its related paths should match vector_graph (v3)
@@ -359,10 +460,11 @@ STRATEGIES = {
     "hybrid_aiperf_fb_keyword_graph": fallback_variant("ai_perf", "keyword_graph"),
     **TUNING,
     **LLM_VOTE,
+    **FUSION,
 }
 # Strategies that read the clustered knowledge-v4 snapshot (analysed with SOURCE_HYBRID_RETRIEVAL on).
 HYBRID = {"vector_graph_v4", "hybrid", "hybrid_tests", "hybrid_tests_nokw", "vector", "hybrid_tests_nograph", "hybrid_tests_fb_keyword", "hybrid_tests_fb_keyword_graph",
-          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING, *LLM_VOTE}
+          "hybrid_aiperf", "hybrid_aiperf_fb_keyword", "hybrid_aiperf_fb_keyword_graph", *TUNING, *LLM_VOTE, *FUSION}
 
 
 # ---------- isolated setup ----------
@@ -458,6 +560,7 @@ def run(args):
     target = configure(args)
     from app import source_knowledge
     from app.db import connect, initialize
+    from app import repositories
     from app.repositories import RULE_FILES
 
     golden = json.loads(args.golden.read_text())
@@ -499,15 +602,22 @@ def run(args):
                    "needs_graph": case["needs_graph"],
                    "expected_paths": case["expected_paths"],
                    "unanalyzed": [p for p in case["expected_paths"] if p not in base["manifest"]],
-                   "strategies": {}, "errors": {}}
+                   "strategies": {}, "retrievers": {}, "errors": {}}
             for name in names:
                 ctx = {**contexts[case["repo"] + (":hybrid" if name in HYBRID else "")], "c": c}
+                del FUSE_CALLS[:]
+                saved_fuse = repositories.fuse
+                repositories.fuse = recording(saved_fuse)
                 try:
                     ranked = STRATEGIES[name](ctx, case["request"]) if ctx["snapshot"]["status"] == "ready" else []
                 except Exception as error:  # record and score as an empty ranking
                     c.rollback()
                     row["errors"][name] = type(error).__name__ + ": " + str(error)[:200]
                     ranked = []
+                finally:
+                    repositories.fuse = saved_fuse
+                if FUSE_CALLS:
+                    row["retrievers"][name] = dict(zip(RETRIEVERS, map(list, FUSE_CALLS[-1])))
                 row["strategies"][name] = score(ranked, case["expected_paths"])
                 row["strategies"][name + ":no_rules"] = score(without_rule_files(ranked, RULE_FILES),
                                                               case["expected_paths"])
