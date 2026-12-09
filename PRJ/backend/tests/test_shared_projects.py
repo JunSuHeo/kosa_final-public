@@ -10,7 +10,7 @@ from test_assignments import auth
 from test_business_planning import job, setup_business
 from test_source_planning import queue, register, repos, source_body
 from test_business_planning import process_analysis, publish
-from test_studio import approve, bundle
+from test_studio import approve, bundle, generated, make_project
 
 pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
 
@@ -42,7 +42,7 @@ def test_shared_responses_never_include_conversation(client, repos):
     listed, detail, revision = [r.json() for r in responses]
     fields = {"id", "title", "author_name", "mine", "status", "current_version", "updated_at"}
     assert set(listed[0]) == fields and listed[0]["status"] == "draft"
-    assert set(detail) == fields | {"source_id", "revisions", "draft", "confirmed", "ui_runtime"}
+    assert set(detail) == fields | {"source_id", "assigned", "revisions", "draft", "confirmed", "ui_runtime"}
     assert [set(r) for r in detail["revisions"]] == [{"version", "created_at"}]
     assert set(revision) == {"version", "created_at", "snapshot"}
     for snapshot in (detail["draft"], detail["confirmed"], revision["snapshot"]):
@@ -131,7 +131,7 @@ def test_roles_author_fallback_and_revocation(client, repos, request):
     server.put("/api/roles/DEVELOPER/plans.read", json={"enabled": True})
     server.delete(f"/api/sources/{source}/assignments/{people[2]['id']}")
     login("dev", "new-password!")
-    assert server.get(path).status_code == 404
+    assert server.get(path).json()["assigned"] is False
     assert server.get(f"/api/projects/{pid}").status_code == 200
 
 GENERATED = "ZQXGEN 주문 승인 개선"
@@ -188,18 +188,19 @@ def test_list_sources_exposes_only_id_and_name(client, repos):
     assert [set(r) for r in client.get("/api/shared/sources", headers=auth("user1")).json()] == [{"id", "name"}]
 
 
-def test_developer_handoff_requires_completed_revision_and_assignment(client, repos, request):
+def test_unassigned_developer_reviews_and_publishes_confirmed_plan(client, repos, request):
     pid, source = confirmed(client, repos)
     actions = client.get(f"/api/projects/{pid}/revisions/1").json()["screen_actions"]
     path = f"/api/shared/projects/{pid}/revisions/1/handoff"
     server, login, _, _ = request.getfixturevalue("auth_server")
     login()
-    dev = create(server, "handoffdev", "DEVELOPER").json()
+    create(server, "handoffdev", "DEVELOPER").raise_for_status()
     planner = create(server, "handoffplanner", "USER1").json()
-    for account in (dev, planner):
-        assert server.put(f"/api/sources/{source}/assignments/{account['id']}").status_code == 200
+    assert server.put(f"/api/sources/{source}/assignments/{planner['id']}").status_code == 200
+    roles_path = path.replace("/handoff", "/role-review")
     login("handoffplanner", "new-password!")
     assert server.get(path + "/export").status_code == 403
+    assert server.get(roles_path).status_code == server.post(path, json={}).status_code == 403
     login("handoffdev", "new-password!")
     assert not server.get(path).json()["ready"] and server.get(path).json()["screen_actions"] == actions
     assert server.get(path + "/export").status_code == 409
@@ -210,6 +211,16 @@ def test_developer_handoff_requires_completed_revision_and_assignment(client, re
     assert not server.get(path).json()["ready"]
     assert server.get(path + "/export").status_code == 409
     from app.role_reviews import process_review
+    assert server.get(roles_path).json() is None
+    assert server.post(path.replace("/1/", "/0/"), json={}).status_code == 404
+    single = server.post(path + "?role=qa", json={})
+    single.raise_for_status()
+    process_review(single.json()["report_id"])
+    report = server.get(roles_path).json()
+    assert report["review_progress"] == {"stage": "roles_remaining", "completed": 1, "failed": 0}
+    assert [agent["role"] for agent in report["agents"]] == ["qa"]
+    assert report["agents"][0]["result"]
+    assert set(report["agents"][0]) == {"role", "status", "error", "result"}
     begin = server.post(path, json={})
     assert begin.status_code == 200, begin.text
     process_review(begin.json()["report_id"])
@@ -222,8 +233,103 @@ def test_developer_handoff_requires_completed_revision_and_assignment(client, re
             assert response.status_code == 200, response.text
             draft = response.json()
     assert server.post(path + "/decision",json={"operation":"publish","generation":draft["generation"]}).json()["ready"]
+    assert server.get(roles_path).json()["review_progress"]["stage"] == "published"
     assert "# 개발명세서 v1" in server.get(path + "/export").text
+    assert server.post(path + "/decision", json={"operation": "keep_policy", "generation": 0}).status_code == 403
+
+def test_developer_can_read_all_confirmed_plans_without_assignment(client, repos, request):
+    pid, source = confirmed(client, repos)
+    job(client, pid, "revise", "미확정 변경")
+    legacy, result = generated(client)
+    assert approve(client, legacy, result["proposal"]).status_code == 200
+    pending, _ = make_project(client)
+
+    server, login, _, _ = request.getfixturevalue("auth_server")
     login()
-    assert server.delete(f"/api/sources/{source}/assignments/{dev['id']}").status_code == 200
-    login("handoffdev", "new-password!")
-    assert server.get(path + "/export").status_code == 404
+    create(server, "readerdev", "DEVELOPER")
+    create(server, "planner", "USER1")
+    listing = "/api/shared/projects"
+    assert server.get(listing).status_code == 403
+    login("planner", "new-password!")
+    assert server.get(listing).status_code == 403
+    assert server.get(f"{listing}/{pid}").status_code == 404
+
+    login("readerdev", "new-password!")
+    rows = server.get(listing).json()
+    assert {r["id"] for r in rows} == {pid, legacy}
+    assert all(r["status"] == "confirmed" for r in rows)
+    for project in (pid, legacy):
+        detail = server.get(f"{listing}/{project}").json()
+        assert detail["confirmed"] and detail["draft"] is None and not detail["assigned"]
+        assert server.get(f"{listing}/{project}/revisions/1").json()["snapshot"] == detail["confirmed"]
+        assert server.get(f"{listing}/{project}/revisions/0").status_code == 404
+    assert server.get(f"{listing}/{pending}").status_code == 404
+    assert server.get(f"/api/projects/{pid}").status_code == 404
+    assert server.get(f"/api/shared/sources/{source}/projects").status_code == 404
+    login()
+    server.put("/api/roles/DEVELOPER/plans.read", json={"enabled": False}).raise_for_status()
+    login("readerdev", "new-password!")
+    assert server.get(listing).status_code == server.get(f"{listing}/{pid}").status_code == 403
+
+
+def test_shared_review_progress_and_retry_preserve_completed_roles(client, repos, request, monkeypatch):
+    from app import developer_spec, role_reviews
+    from app.generation import ModelError
+
+    pid, _ = confirmed(client, repos)
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    create(server, "progressdev", "DEVELOPER").raise_for_status()
+    login("progressdev", "new-password!")
+    base = f"/api/shared/projects/{pid}/revisions/1"
+
+    def listing():
+        rows = server.get("/api/shared/projects").json()
+        return next(row["review_progress"] for row in rows if row["id"] == pid)
+
+    def progress(stage, completed, failed):
+        expected = {"stage": stage, "completed": completed, "failed": failed}
+        assert listing() == expected
+        report = server.get(base + "/role-review").json()
+        assert report["review_progress"] == expected
+        return report
+
+    assert listing() == {"stage": "not_started", "completed": 0, "failed": 0}
+    report_id = server.post(base + "/handoff", json={}).json()["report_id"]
+    progress("queued", 0, 0)
+    amendments = developer_spec.amendments
+    stages = []
+
+    def observe_amendments(report, findings=None):
+        stages.append(listing())
+        return amendments(report, findings)
+
+    monkeypatch.setattr(developer_spec, "amendments", observe_amendments)
+    original = role_reviews.run_agent
+
+    def fail_two(role, report):
+        if role in {"ux", "qa"}:
+            raise ModelError(role_reviews.MODEL_MISMATCH)
+        return original(role, report)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(role_reviews, "run_agent", fail_two)
+        role_reviews.process_review(report_id)
+    partial = progress("retry_needed", 3, 2)
+    assert all(a["error"] == "검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다."
+               for a in partial["agents"] if a["role"] in {"ux", "qa"})
+    with connect() as c:
+        saved = role_reviews.read_report(c, report_id)["agents"]
+    for role in ("ux", "qa"):
+        server.post(base + "/handoff?role=" + role, json={}).raise_for_status()
+        role_reviews.process_review(report_id)
+    progress("awaiting_publication", 5, 0)
+    assert stages == [
+        {"stage": "drafting", "completed": 0, "failed": 0},
+        {"stage": "refining", "completed": 5, "failed": 0},
+    ]
+    with connect() as c:
+        final = role_reviews.read_report(c, report_id)["agents"]
+    assert [a for a in saved if a["status"] == "completed"] == [
+        a for a in final if a["role"] not in {"ux", "qa"}]
+    assert all(len(a["attempts"]) == 2 for a in final if a["role"] in {"ux", "qa"})

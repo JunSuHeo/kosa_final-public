@@ -105,8 +105,8 @@ export default function HandoffReview({ projectId, version, shared, canStart, ca
     {!data && !error && <p>검토 상태를 확인하고 있습니다.</p>}
     {data?.status === "not_started" && <>
       <p>역할 분석 {count}/5 완료 · {modern ? "개발자 초안을 작성한 뒤 다섯 역할이 함께 검토합니다." : "다섯 역할의 검토가 끝나면 개발명세서 초안이 열립니다."}</p>
-      {(shared || data.spec_error) && <button disabled={busy || !canStart || analyzing} onClick={() => run(() => api(path, {}))}>
-        {data.spec_error ? "명세 자동 보완 다시 시도" : analyzing ? "역할 분석 중" : Object.values(data.roles).includes("failed") ? "실패한 역할 다시 분석" : "전체 역할 분석"}
+      {data.spec_error && <button disabled={busy || !canStart || analyzing} onClick={() => run(() => api(path, {}))}>
+        명세 자동 보완 다시 시도
       </button>}
       {data.spec_error && <p role="alert">{data.spec_error}</p>}
       <ScreenActions actions={data.screen_actions} detailed collapsible />

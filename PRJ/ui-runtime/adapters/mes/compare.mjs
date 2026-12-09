@@ -92,5 +92,14 @@ export async function compare(page,url,catalog,work){
  await native.getByRole('dialog').getByRole('button',{name:'확인',exact:true}).click();
  await native.getByRole('heading',{name:'생산계획',exact:true}).waitFor();
  if(await native.getByRole('row').filter({hasText:'긴급'}).count())throw Error('Synthetic delete did not remove saved row');
- return {original_pixels:true,inline_completion_date:true,label_only_pixels:true,other_fields_preserved:true,controlled_select:true,source_save_detail_delete:true,opaque_origin:true};
+ for(const [suffix,count] of [['Board',1],['Entry',2],['View',1],['Update',1]]){
+  const target=catalog.screens.find(s=>s.kind==='page'&&s.path.endsWith('/ProductionPlan'+suffix+'Page.tsx'));
+  const changes=target.elements.filter(e=>e.label==='비고'&&e.operations.includes('label')).map(e=>({element_id:e.id,operation:'label',label:'생산특이사항'}));
+  if(changes.length!==count)throw Error('Missing production plan remark binding: '+suffix);
+  await send(page,target,changes);
+  await native.waitForFunction(count=>[...document.querySelectorAll('th,td')].filter(c=>c.textContent.trim()==='생산특이사항').length===count,count);
+  await send(page,target);
+  await native.waitForFunction(count=>[...document.querySelectorAll('th,td')].filter(c=>c.textContent.trim()==='비고').length===count,count);
+ }
+ return {production_remark_labels:true,original_pixels:true,inline_completion_date:true,label_only_pixels:true,other_fields_preserved:true,controlled_select:true,source_save_detail_delete:true,opaque_origin:true};
 }

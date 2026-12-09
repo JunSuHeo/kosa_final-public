@@ -9,6 +9,7 @@ from app.role_reviews import (
     AgentResult,
     evidence_items,
     process_review,
+    ready_reviews,
     snapshot_hash,
     validate_evidence,
 )
@@ -250,19 +251,27 @@ def test_role_schema_is_strict_and_only_unbacked_evidence_is_removed(client):
     assert validate_evidence(clean, items) == [] and "evidence_removed" not in clean
 
 
-def test_changed_provider_fails_without_fallback(client):
+@pytest.mark.parametrize(("setting", "other"), [
+    ("llm_provider", "openai"), ("llm_model", "another-model"), ("ai_mode", "live"),
+])
+def test_only_matching_worker_claims_review(client, monkeypatch, setting, other):
+    from app.config import settings
+
     pid, result = generated(client)
     report = start(client, pid, result["proposal"])
+    with monkeypatch.context() as mismatch:
+        mismatch.setattr(settings(), setting, other)
+        with connect() as c:
+            assert not ready_reviews(c)
+        process_review(report["id"])
+        assert get_review(client, pid, result["proposal"]) == report
+
     with connect() as c:
-        c.execute(
-            "UPDATE studio_reviews SET provider='openai' WHERE id=%s", (report["id"],)
-        )
+        assert [str(row["id"]) for row in ready_reviews(c)] == [report["id"]]
     process_review(report["id"])
     final = get_review(client, pid, result["proposal"])
-    assert final["status"] == "failed"
-    assert all(
-        a["result"] is None and "모델 설정" in a["error"] for a in final["agents"]
-    )
+    assert final["status"] == "completed"
+    assert all(len(a["attempts"]) == 1 for a in final["agents"])
 
 
 def test_live_roles_use_distinct_calls_and_prompts_with_same_snapshot(

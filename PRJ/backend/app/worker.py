@@ -6,7 +6,7 @@ import time
 import uuid
 from psycopg.types.json import Jsonb
 from . import attachments
-from .generation import structured_completion
+from .generation import ModelError, structured_completion
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
@@ -307,7 +307,23 @@ def _process(job_id):
                 cases = reference_cases(c, s.question_feedback_dir / FILENAME, project, job)
             if cases:
                 context["question_feedback_examples"] = cases
-        result, tokens = generate("discuss", context, job)
+        if usage and usage[-1].get("discussion_format_issues"):
+            context["discussion_format_issues"] = usage[-1]["discussion_format_issues"]
+        while True:
+            try:
+                result, tokens = generate("discuss", context, job)
+                break
+            except ModelError as exc:
+                issues = (exc.usage or {}).get("discussion_format_issues")
+                if not issues:
+                    raise
+                usage = [*usage, exc.usage]
+                if "discussion_format_issues" in context:
+                    persist(job_id, status="failed", error=str(exc), usage=usage)
+                    return
+                if not persist(job_id, usage=usage):
+                    return
+                context["discussion_format_issues"] = issues
         if strict_discuss:
             readiness = business_readiness.check(result.pop("readiness"), context)
             result["questions"] = readiness["questions"]
@@ -723,14 +739,17 @@ def _process_api_specs():
 
 
 def ready_jobs(c):
+    s = settings()
     return c.execute(
-        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) ORDER BY created_at LIMIT 20",
-        (job_queue.POLLABLE, sorted(SUPPORTED_PROMPT_VERSIONS)),
+        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) "
+        "AND (prompt_version <> ALL(%s) OR (provider=%s AND model=%s AND ai_mode=%s)) ORDER BY created_at LIMIT 20",
+        (job_queue.POLLABLE, sorted(SUPPORTED_PROMPT_VERSIONS), list(draft_revision.REVALIDATION_VERSIONS),
+         s.llm_provider, s.model, s.ai_mode),
     ).fetchall()
 
 
 def main():
-    from .role_reviews import process_review
+    from .role_reviews import process_review, ready_reviews
     logging.basicConfig(level=logging.INFO)
     if settings().should_migrate:
         initialize()
@@ -750,7 +769,7 @@ def main():
         for job in jobs:
             process(job["id"])
         with connect() as c:
-            reviews = c.execute("SELECT id FROM studio_reviews WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20").fetchall()
+            reviews = ready_reviews(c)
         for report in reviews:
             try:
                 process_review(report["id"])

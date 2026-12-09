@@ -113,10 +113,57 @@ def complete_case(case, screen, sim, rules):
     return True
 
 
+def repair_display_tables(plan, screens):
+    """Rebuild missing display-only bindings from the linked grid and its example rows."""
+    sim = plan.get("simulation") or {}
+    tables = sim.get("tables", [])
+    if not tables or sim.get("fields") or sim.get("inputs") or sim.get("actions"):
+        return []
+    examples = {t["id"]: list(t["rows"]) for t in tables}
+    for case in plan.get("scenarios", []):
+        if case.get("steps") or case.get("initial") or (case.get("expected") or {}).get("conditions"):
+            return []
+        for seed in case.get("tables", []) + case.get("expected_tables", []):
+            if seed["table_id"] not in examples:
+                return []
+            examples[seed["table_id"]].extend(seed["rows"])
+    grids = {b["id"]: b["columns"] for s in screens for b in s["blocks"]
+             if b["type"] == "table" and b["id"] == s.get("grid_preview_block_id")}
+    labels = {}
+    for table in tables:
+        columns = grids.get(table["block_id"], [])
+        ids = table["field_ids"]
+        rows = examples[table["id"]]
+        if (table["select_when"]["conditions"] or not rows or len(ids) != len(columns)
+                or any(len(row) != len(ids) or not all(isinstance(v, str) for v in row) for row in rows)):
+            return []
+        for key, label in zip(ids, columns):
+            if labels.setdefault(key, label) != label:
+                return []
+    if len(labels) > 80:
+        return []
+    from .planning_schema import SimField
+    sim["fields"] = [SimField(id=key, label=label, type="text", initial=None, options=[],
+                              required=False, minimum=None, maximum=None).model_dump() for key, label in labels.items()]
+    for table in tables:
+        ids = []
+        for key in table["policy_ids"]:
+            if any(p["id"] == key and p["status"] == "superseded" for p in plan["policies"]):
+                successors = [p["id"] for p in plan["policies"] if p["status"] == "confirmed"
+                              and p["origin"] != "inference" and key in p["replaces"]]
+                if len(successors) == 1:
+                    key = successors[0]
+            if key not in ids:
+                ids.append(key)
+        table["policy_ids"] = ids
+    return ["조회용 모의 표의 열과 업무 기준 연결을 복구했어요."]
+
+
 def repair_structure(snapshot, catalog=None):
     result = deepcopy(snapshot)
     notes = endpoints(result["flow"]) + connect_screens(result["screens"], catalog or {})
     plan = result.get("planning") or {}
+    notes += repair_display_tables(plan, result["screens"])
     sim = plan.get("simulation") or {}
     confirmed = {p["id"]:p["statement"] for p in plan.get("policies",[]) if p["status"]=="confirmed"}
     screens = {s["id"]:s for s in result["screens"]}

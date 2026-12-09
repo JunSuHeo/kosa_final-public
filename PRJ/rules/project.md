@@ -52,7 +52,7 @@ kosa_final-public/
 | diff·경고를 확인하고 승인·거절 | `Review.tsx` | `main.py:decide`, `review.py`: 승인 재검증과 원자적 버전 갱신 |
 | 개발자·기획자·보안·UX·QA 전체 또는 선택 역할 검토 | `RoleReview.tsx` | `main.py`의 선택적 role과 `role_reviews.py`: 같은 snapshot, 요청한 역할만 실행·미분석 역할 추가, 최대 3개 동시 호출, 기획 자동 변경 없음 |
 | 과거 버전 조회·복원 제안·다운로드 | `App.tsx` | 복원도 새 proposal. `main.py:export`는 선택한 확정 revision만 사용 |
-| 배정된 프로젝트의 기획을 읽기 전용으로 조회 | `SharedProjects.tsx`, `SharedProject.tsx` | `shared_api.py`: 배정 확인 후 허용 필드만 응답, 작성자 API와 분리 |
+| 배정된 기획 또는 개발자의 전체 현업 확정본을 조회 | `SharedProjects.tsx`, `SharedProject.tsx` | `shared_api.py`: 역할·배정·확정 여부에 따라 허용 필드만 응답, 작성자 API와 분리 |
 | 기준 저장소 등록 → 코드 범위 확인 → 변경 기획 | `Sources.tsx`, `App.tsx` | `source_api.py`, `repositories.py`, `source_review.py`, `source.v1.md` |
 
 재현 시나리오: [studio.spec.ts](../frontend/tests/studio.spec.ts), [source-planning.spec.ts](../frontend/tests/source-planning.spec.ts), [test_studio.py](../backend/tests/test_studio.py), [test_source_planning.py](../backend/tests/test_source_planning.py).

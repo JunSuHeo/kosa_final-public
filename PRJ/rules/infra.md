@@ -242,6 +242,8 @@ API와 worker 배포 전에 기존 마이그레이션 절차로 018_draft_checkl
 API와 worker 교체 전 migration 020_spec_publications.sql을 적용한다. 기존 인계 검사 기록만 있는 버전은 다섯 역할 분석 및 IT 최종 확정 이후 다운로드한다.
 설계 검토와 개발 후 실행 검수 분리 기능은 `023_spec_executions.sql`을 별도 DB에서 먼저 검증하고, 배포 전 명시적 migration 절차로 적용한다. API와 웹을 함께 갱신한다. 기존 발행 문서는 그대로 유지하며 실행 결과만 새 테이블에 기록한다.
 
+IT 역할 검토 워커 배정 변경에는 DB 마이그레이션이 없다. 배포 전에 같은 DB에서 역할 검토를 읽는 모든 워커를 확인한다. 진행 중인 작업을 마친 구형 워커를 모두 교체한 뒤 검토의 공급자·모델·AI 모드와 일치하는 워커가 실행 중인지 확인한다. 일치하는 워커가 없으면 새 검토와 재시도는 대기한다. 이전 설정 불일치로 실패한 역할은 개발자가 최신 확정본에서 하나씩 재시도한다.
+
 신규 개발자 초안 흐름 배포 전 021_developer_draft.sql을 적용한다. 이미 시작한 역할 분석에는 기존 절차를 유지한다.
 
 기획서 PDF의 그림은 `pdf-capture`가 렌더링한다. API와 작업 볼륨만 공유하며 외부 네트워크와 DB에 연결하지 않고 서비스 키를 받지 않는다. 원본 UI 오버레이는 원본 번들을 읽기 전용으로 마운트한다.
@@ -249,3 +251,5 @@ API와 worker 교체 전 migration 020_spec_publications.sql을 적용한다. �
 ### 원본 UI 지침 v2 대기열
 
 `022_native_ui_queue.sql` 적용 후 `native.source.v2` 기획 작업은 내부적으로 `queued_v3`·`running_v3`를 사용한다. 기존 `queued_v2`까지 처리하는 worker가 새 지침 작업을 가져가 실패시키지 않도록 분리하며, API 응답은 기존 `queued`·`running`을 유지한다. 배포 전 같은 DB의 API 쓰기와 실행 중인 기획 작업을 중지·완료하고 migration을 적용한 뒤 API와 worker를 함께 갱신한다. migration은 기존 대상 작업의 advisory lock을 얻지 못하면 중단하고 기존 데이터를 보존한다. 이전 worker는 새 작업을 처리하지 못하므로 모든 환경에서 worker를 갱신해야 한다. 롤백은 v3 작업을 완료하거나 취소한 후 수행한다.
+
+생산계획 비고 표시명 지원을 배포할 때 API·worker, 새 원본 준비용 MES builder/executor, PDF 캡처 이미지와 native-ui Compose 마운트·nginx 템플릿을 함께 갱신한다. 기존 배포 번들은 `plan_labels=1`에서 서버 소유 `mes-plan-labels.js`를 읽는다. 이미 준비 안내를 받은 기획은 같은 대화에 요청을 다시 전송한다.

@@ -1,5 +1,6 @@
 import { businessNames, plannerDiagnosticText, plannerRequestErrorText, validationText } from "./businessDisplay";
 import { useEffect, useId, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 import { ScreenActions } from "./ScreenActions";
 import { api } from "./api";
 import type { Proposal, ReviewItem } from "./types";
@@ -145,8 +146,10 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   }, [path, prepare, attempt]);
   if (proposal.review_needs_preparation) return <section className="draft-checklist" role="status">
     {error ? <><p>{plannerRequestErrorText(error)}</p><button onClick={() => setAttempt(value => value + 1)}>다시 시도</button></>
-      : <><p>{working ? "초안을 정리하고 있어요." : canEdit ? "업무에서 결정할 질문을 모으고 있어요." : "편집 담당자가 검토 목록을 준비하면 확인할 수 있어요."}</p>
-        {(working || canEdit) && <progress aria-label="검토 목록 준비 중" style={{width: "100%"}} />}</>}
+      : <p>
+        {(working || canEdit) && <LoaderCircle className="spin" size={16} aria-hidden="true" />}
+        {working ? "초안을 정리하고 있어요." : canEdit ? "업무에서 결정할 질문을 모으고 있어요." : "편집 담당자가 검토 목록을 준비하면 확인할 수 있어요."}
+      </p>}
   </section>;
   async function run(action: () => Promise<unknown>) {
     setSaving(true);
@@ -165,9 +168,11 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   }
   return <section className="draft-checklist" aria-label="초안 검토 목록">
     <div className="checklist-progress" role="status">
-      <h4>{validating ? "초안을 다시 검증하고 있어요" : working ? "초안 처리 중" : complete ? readyHeading : followUp.length ? "초안 보완에 필요한 질문이에요" : blocked ? "초안에 보완할 부분이 있어요" : `검토할 항목 · ${confirmed}/${rows.length} 완료`}</h4>
+      <h4>
+        {validating && <LoaderCircle className="spin" size={16} aria-hidden="true" />}
+        {validating ? "초안을 다시 검증하고 있어요" : working ? "초안 처리 중" : complete ? readyHeading : followUp.length ? "초안 보완에 필요한 질문이에요" : blocked ? "초안에 보완할 부분이 있어요" : `검토할 항목 · ${confirmed}/${rows.length} 완료`}
+      </h4>
       <p>{validating ? "초안을 보완한 뒤 다시 확인하고 있어요." : working ? "작업이 끝나면 여기에 결과가 표시돼요." : complete ? readyMessage : followUp.length ? "필요한 답을 모두 저장한 뒤 답변을 반영해 주세요." : blocked ? repairExhausted ? "시스템이 확인 절차를 보완하지 못했어요. 업무 관리자에게 알려 주세요." : "이미 정한 업무 기준을 사용해 시스템이 초안을 보완하고 다시 검증해요." : canEdit ? "원하는 항목부터 답을 저장해 주세요. 답을 바꾸면 목록 아래에서 변경 내용을 한꺼번에 반영할 수 있어요." : "편집 담당자가 답을 저장하면 이 목록에서 확인할 수 있어요."}</p>
-      {validating && <progress aria-label="초안 검증 진행 중" style={{width: "100%"}} />}
       {blocked && !working && !validating && <>
         <ul>{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
         {canEdit && !repairExhausted && <button className="primary small" disabled={disabled} onClick={() => {

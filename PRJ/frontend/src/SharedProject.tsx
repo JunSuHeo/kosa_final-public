@@ -1,7 +1,10 @@
+import RoleReview from "./RoleReview";
+import { businessNames } from "./businessDisplay";
 import HandoffReview from "./HandoffReview";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  ClipboardCheck,
   Braces,
   FileText,
   GitBranch,
@@ -16,13 +19,14 @@ import type { SharedDetail, SharedRevision, Snapshot, Tab } from "./types";
 import { isDenied, isUnauthorized, useSharedResource } from "./useSharedResource";
 import Wireframes from "./Wireframes";
 
-type SharedTab = Tab | "api-spec";
+type SharedTab = Tab | "api-spec" | "it-review";
 const tabs: { id: Tab; label: string; icon: typeof FileText }[] = [
   { id: "prd", label: "기획 내용", icon: FileText },
   { id: "features", label: "기능 상세", icon: LayoutDashboard },
   { id: "flow", label: "업무 흐름", icon: GitBranch },
   { id: "wireframes", label: "화면 시안", icon: LayoutTemplate },
 ];
+const reviewTab = { id: "it-review" as const, label: "IT 상세 검토", icon: ClipboardCheck };
 const specTab = { id: "api-spec" as const, label: "API 명세", icon: Braces };
 const noop = () => {};
 const routeFromURL = () => {
@@ -34,7 +38,7 @@ const routeFromURL = () => {
       : version === "draft"
         ? version
         : null,
-    tab: ([...tabs, specTab].find(({ id }) => id === query.get("tab"))?.id ?? "prd") as SharedTab,
+    tab: ([...tabs, specTab, reviewTab].find(({ id }) => id === query.get("tab"))?.id ?? "prd") as SharedTab,
   };
 };
 function isEmpty(snapshot: Snapshot, tab: Tab) {
@@ -165,10 +169,12 @@ function SharedContent({
         </button>
       </main>
     );
-  const specVersion = canReadSpec && typeof version === "number" ? version : null;
-  const tab: Tab = route.tab === "api-spec" ? "prd" : route.tab;
+  const specVersion = canReadSpec && plan.assigned && typeof version === "number" ? version : null;
+  const reviewVersion = canReadSpec && typeof version === "number" ? version : null;
+  const showReview = route.tab === "it-review" && reviewVersion !== null;
+  const tab: Tab = route.tab === "it-review" || route.tab === "api-spec" ? "prd" : route.tab;
   const showSpec = route.tab === "api-spec" && specVersion !== null;
-  const activeTab = showSpec ? "api-spec" : tab;
+  const activeTab = showReview ? "it-review" : showSpec ? "api-spec" : tab;
   return (
     <main className="shared-project">
       <header className="shared-project-header">
@@ -177,7 +183,7 @@ function SharedContent({
         </button>
         <h1>{plan.title}</h1>
         <span>{plan.author_name}</span>
-        <span className="version-tag">읽기 전용</span>
+        <span className="version-tag">{reviewVersion !== null ? "개발자 검토" : "읽기 전용"}</span>
       </header>
       {version !== null && (
         <div className="shared-project-version">
@@ -197,10 +203,9 @@ function SharedContent({
 
         </div>
       )}
-      {canReadSpec && typeof version === "number" && <HandoffReview key={version} projectId={projectId} version={version} shared canDecide={isLatest} canStart={isLatest} canExport canAnswer={false} />}
       {errorNotice}
       <div className="workspace-tabs" role="tablist" aria-label="기획 산출물">
-        {[...tabs, ...(specVersion !== null ? [specTab] : [])].map(({ id, label, icon: Icon }) => (
+        {[...tabs, ...(reviewVersion !== null ? [reviewTab] : []), ...(specVersion !== null ? [specTab] : [])].map(({ id, label, icon: Icon }) => (
           <button
             role="tab"
             aria-selected={activeTab === id}
@@ -213,7 +218,21 @@ function SharedContent({
           </button>
         ))}
       </div>
-      {showSpec ? (
+      {showReview && snapshot ? (
+        <div className="it-review-scroll">
+          <RoleReview key={`${projectId}:${reviewVersion}`} shared projectId={projectId} proposalId={null} version={reviewVersion}
+            disabled={!isLatest} itemNames={businessNames(snapshot)}
+            onLocate={id => {
+              const next = snapshot.screens.some(s => s.id === id || s.blocks.some(b => b.id === id)) ? "wireframes"
+                : snapshot.flow.nodes.some(n => n.id === id) ? "flow"
+                : [...snapshot.features, ...snapshot.requirements].some(i => i.id === id) ? "features" : "prd";
+              go("tab", next);
+              setSelected(id);
+            }} />
+          <HandoffReview key={`handoff-${reviewVersion}`} projectId={projectId} version={reviewVersion} shared
+            canDecide={isLatest} canStart={isLatest} canExport canAnswer={false} />
+        </div>
+      ) : showSpec ? (
         <ApiSpecView
           key={`${projectId}:${specVersion}`}
           projectId={projectId}
@@ -244,6 +263,7 @@ function SharedContent({
                 snapshot={snapshot}
                 editing={false}
                 update={noop}
+                selected={selected}
                 onSelect={noop}
                 readOnly
               />
@@ -272,6 +292,7 @@ function SharedContent({
                 snapshot={snapshot}
                 editing={false}
                 update={noop}
+                focusId={selected}
                 onSelectItem={noop}
                 onFlow={() => go("tab", "flow")}
                 uiRuntime={plan?.ui_runtime}

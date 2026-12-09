@@ -19,12 +19,14 @@ def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
                 catalog = catalog_for(c, native)
         except ValueError:
             return {"url": "", "protocol": 2, "required": True, "error": "고정된 원본 UI 검증 기준을 읽을 수 없습니다."}
+        from .production_plan_labels import PUBLISHED_BUNDLES
+        preview_query = "?plan_labels=1" if native["bundle_hash"] in PUBLISHED_BUNDLES else ""
         prefix = ""
         if not native["adapter_version"].startswith("mes.admin.v1+"):
             from .ui_activation import runtime_cap
             with connect() as c:
                 prefix = runtime_cap(c, native["preparation_id"]) + "/"
-        return {"url": f"{config.native_ui_url.rstrip('/')}/{prefix}{native['preparation_id']}/index.html" if available else "",
+        return {"url": f"{config.native_ui_url.rstrip('/')}/{prefix}{native['preparation_id']}/index.html{preview_query}" if available else "",
                 "protocol": 2, "required": True,
                 "catalog": [{"id": screen["id"], "title": screen["title"], "elements": screen["elements"],
                              "production_plan_grid": screen.get("path") in {

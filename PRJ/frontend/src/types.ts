@@ -257,7 +257,14 @@ export type PublicSnapshot = Pick<
   "prd" | "requirements" | "features" | "flow" | "screens"
 > & { design_profile: DesignProfile | null };
 export type SharedSource = { id: string; name: string };
+export type ReviewProgress = {
+  stage: "not_started" | "queued" | "drafting" | "reviewing" | "refining" | "refinement_failed"
+    | "retry_needed" | "roles_remaining" | "awaiting_publication" | "published";
+  completed: number;
+  failed: number;
+};
 export type SharedSummary = {
+  review_progress?: ReviewProgress;
   id: string;
   title: string;
   author_name: string;
@@ -267,7 +274,8 @@ export type SharedSummary = {
   updated_at: string;
 };
 export type SharedDetail = SharedSummary & {
-  source_id: string;
+  source_id: string | null;
+  assigned: boolean;
   revisions: { version: number; created_at: string }[];
   draft: PublicSnapshot | null;
   confirmed: PublicSnapshot | null;
@@ -353,6 +361,7 @@ export type ReviewFinding = {
   acceptance: string[];
 };
 export type RoleReport = {
+  review_progress?: ReviewProgress;
   id: string;
   proposal_id: string | null;
   version: number;

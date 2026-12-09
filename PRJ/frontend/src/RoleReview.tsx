@@ -9,6 +9,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { api } from "./api";
+import { isDenied } from "./useSharedResource";
+import { reviewProgressText } from "./reviewProgress";
 import type { RoleReport, ReviewRole } from "./types";
 
 const roles: { id: ReviewRole; name: string; checks: string[] }[] = [
@@ -117,6 +119,7 @@ export type RoleReviewProps = {
   disabled: boolean;
   onLocate: (id: string) => void;
   itemNames?: Record<string, string>;
+  shared?: boolean;
 };
 
 export default function RoleReview({
@@ -126,6 +129,7 @@ export default function RoleReview({
   disabled,
   onLocate,
   itemNames = {},
+  shared = false,
 }: RoleReviewProps) {
   const [report, setReport] = useState<RoleReport | null>(null);
   const [role, setRole] = useState<ReviewRole>("developer");
@@ -135,10 +139,11 @@ export default function RoleReview({
   const alive = useRef(true);
   const path = `/api/projects/${projectId}/reviews`;
   const target = { version };
-  const query = `version=${version}`;
+  const sharedBase = `/api/shared/projects/${projectId}/revisions/${version}`;
+  const reportUrl = shared ? `${sharedBase}/role-review` : `${path}?version=${version}`;
   const available = !proposalId && version > 0;
-  const currentKey = useRef(`${path}?${query}`);
-  currentKey.current = `${path}?${query}`;
+  const currentKey = useRef(reportUrl);
+  currentKey.current = reportUrl;
   useEffect(() => {
     alive.current = true;
     const controller = new AbortController();
@@ -151,7 +156,7 @@ export default function RoleReview({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     const load = () => {
-      getReport(`${path}?${query}`, controller.signal)
+      getReport(reportUrl, controller.signal)
         .then((r) => {
           if (controller.signal.aborted) return;
           setError("");
@@ -177,15 +182,17 @@ export default function RoleReview({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [path, query, available]);
+  }, [reportUrl, available]);
   const active = report?.status === "queued" || report?.status === "running";
+  const watchShared = shared && available && !loading && !working && report?.review_progress?.stage !== "published";
   useEffect(() => {
-    if (!active) return;
+    if (!active && !watchShared) return;
+    const interval = active ? 1600 : 4000;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     const poll = () => {
-      getReport(`${path}?${query}`, controller.signal)
+      getReport(reportUrl, controller.signal)
         .then((r) => {
           if (controller.signal.aborted) return;
           failures = 0;
@@ -195,28 +202,35 @@ export default function RoleReview({
         .catch((e) => {
           if (controller.signal.aborted) return;
           failures += 1;
+          if (shared && isDenied(e)) setReport(null);
           setError(e instanceof PollTimeout ? TIMEOUT_MESSAGE : e.message);
         })
         .finally(() => {
           if (controller.signal.aborted) return;
           timer = setTimeout(
             poll,
-            Math.min(1600 * 2 ** failures, 12800),
+            Math.min(interval * 2 ** failures, 12800),
           );
         });
     };
-    timer = setTimeout(poll, 1600);
+    timer = setTimeout(poll, interval);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [active, path, query]);
+  }, [active, reportUrl, shared, watchShared]);
   const submit = async (selectedRole?: ReviewRole, retry = false) => {
     if (working || active) return;
     const key = currentKey.current;
     setWorking(true);
     setError("");
     try {
+      if (shared) {
+        await api(`${sharedBase}/handoff${selectedRole ? "?role=" + selectedRole : ""}`, {});
+        const latest = await api<RoleReport | null>(reportUrl);
+        if (alive.current && currentKey.current === key) setReport(latest);
+        return;
+      }
       const r = await api<RoleReport>(
         retry ? `${path}/${report!.id}/retry` : path,
         retry ? { role: selectedRole } : { ...target, ...(selectedRole ? { role: selectedRole } : {}) },
@@ -241,7 +255,10 @@ export default function RoleReview({
       <div className="eyebrow">
         {proposalId ? `수정안 · 확정본 v${version} 기준` : `확정본 v${version}`}
       </div>
-      <h3>다섯 관점으로 더 단단한 기획</h3>
+      <h3>{shared ? "IT 상세 검토" : "다섯 관점으로 더 단단한 기획"}</h3>
+      {shared && !loading && !error && (!report || report.review_progress) && <p role="status">
+        {report?.review_progress ? reviewProgressText(report.review_progress) : "검토 시작 전"}
+      </p>}
       <p className="role-intro">
         역할마다 독립적으로 읽고, 근거와 수정 방향을 제안합니다.
       </p>
@@ -309,7 +326,7 @@ export default function RoleReview({
         <p className="subtle">현업이 기획서를 확정하면 검토할 수 있어요.</p>
       )}
       {disabled && (
-        <p className="subtle">직접 편집 중에는 수정안을 먼저 저장해 주세요.</p>
+        <p className="subtle">{shared ? "이 확정본의 역할 분석 결과를 조회할 수 있습니다." : "직접 편집 중에는 수정안을 먼저 저장해 주세요."}</p>
       )}
       {loading && <p className="subtle">검토 결과를 불러오고 있어요.</p>}
       {error && (

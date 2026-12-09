@@ -3,6 +3,10 @@ map $arg_grid_preview $grid_preview_script {
  default "";
  1 '<script defer src="/_studio/grid-preview.js"></script>';
 }
+map $arg_plan_labels $plan_label_script {
+ default "";
+ 1 '<script defer src="/_studio/plan-labels.js"></script>';
+}
 server {
  listen 80;
  root /usr/share/nginx/html;
@@ -13,7 +17,10 @@ server {
  add_header Access-Control-Allow-Origin "*" always;
  add_header X-Content-Type-Options "nosniff" always;
  add_header Referrer-Policy "no-referrer" always;
- sub_filter '</head>' '$grid_preview_script</head>';
+ sub_filter '</head>' '$grid_preview_script$plan_label_script</head>';
+ location = /_studio/plan-labels.js {
+  alias /opt/studio/plan-labels.js;
+ }
  location = /_studio/grid-preview.js {
   alias /opt/studio/grid-preview.js;
  }

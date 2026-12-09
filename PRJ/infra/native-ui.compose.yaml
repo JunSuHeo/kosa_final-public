@@ -64,6 +64,7 @@ services:
     environment:
       UI_RUNTIME_FRAME_ANCESTORS: ${UI_RUNTIME_FRAME_ANCESTORS:-http://127.0.0.1:${STUDIO_WEB_PORT:-5174} http://localhost:${STUDIO_WEB_PORT:-5174}}
     volumes:
+      - ./ui-runtime/mes-plan-labels.js:/opt/studio/plan-labels.js:ro
       - ./ui-runtime/mes-grid-preview.js:/opt/studio/grid-preview.js:ro
       - ./infra/native-ui.nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
       - studio-native-ui:/usr/share/nginx/html:ro

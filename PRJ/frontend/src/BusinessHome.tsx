@@ -69,7 +69,7 @@ export default function BusinessHome({
   projects: Project[];
   health: Health;
   onOpen: (id: string, confirmed: boolean) => void;
-  onOpenShared: (id: string) => void;
+  onOpenShared: (id: string, itReview: boolean) => void;
   onStart: (source: Source, intent: PlanningIntent) => void;
   onSettings: () => void;
   onError: (e: unknown) => void;
@@ -152,7 +152,7 @@ export default function BusinessHome({
           <p>
             {canStart
               ? "업무를 선택하고, 바꾸고 싶은 내용을 이야기해 주세요."
-              : "배정된 프로젝트의 기획을 확인해 보세요."}
+              : "전체 현업 확정본과 배정된 업무의 기획을 확인해 보세요."}
           </p>
         </div>
         {canStart && <section className="home-step" aria-label="업무 선택">

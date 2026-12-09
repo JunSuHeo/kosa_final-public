@@ -13,6 +13,6 @@ RUN npm ci --ignore-scripts --no-audit --no-fund \
  && apt-get update && apt-get install -y --no-install-recommends fonts-nanum \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=frontend /studio/dist /opt/pdf-preview
-COPY ui-runtime/pdf-capture.mjs /opt/ui-check/
+COPY ui-runtime/pdf-capture.mjs ui-runtime/mes-plan-labels.js /opt/ui-check/
 USER pwuser
 CMD ["node", "/opt/ui-check/pdf-capture.mjs"]

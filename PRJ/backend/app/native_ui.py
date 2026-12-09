@@ -5,6 +5,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 from .config import settings
+from . import production_plan_labels
 
 MES_REPOSITORY = "https://github.com/uzini-1412/standard-single-process-mes"
 from .ui_version import versions
@@ -114,7 +115,7 @@ def catalog_for(c, fixed, *, require_artifact=False):
     row = c.execute("SELECT * FROM studio_ui_preparations WHERE id=%s AND status='ready'", (fixed["preparation_id"],)).fetchone()
     if not row or basis(row) != fixed or (require_artifact and not runtime_available(row["id"])):
         raise ValueError("고정된 원본 UI 기준을 확인할 수 없습니다.")
-    return row["catalog"]
+    return production_plan_labels.published_catalog(row["catalog"], row["bundle_hash"])
 
 
 def model_context(c, fixed, request, preferred=(), *, require_artifact=False):
@@ -130,7 +131,9 @@ def model_context(c, fixed, request, preferred=(), *, require_artifact=False):
 
     def score(screen):
         text = screen["path"].lower() + " " + screen["title"] + " " + " ".join(e["label"] for e in screen["elements"])
-        return ((1000 if screen["id"] in preferred[:1] else 100 if screen["id"] in preferred else 0)
+        plan_page = ("생산계획" in request and screen.get("kind") == "page"
+                     and screen["path"] in production_plan_labels.PLAN_PAGES)
+        return (3000 * (plan_page and "비고" in request) + (1000 if screen["id"] in preferred[:1] else 100 if screen["id"] in preferred else 0)
                 + 2000 * exact(screen) + sum(fragment in screen["title"] for fragment in fragments) * 2
                 + sum(word in text for word in words) + (10 if "생산계획" in request and "/production/plan/" in text else 0))
     verified = [screen for screen in catalog["screens"] if not screen.get("source_only")]

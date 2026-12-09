@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';
-import {labels}from './instrument.mjs';
+import {labels,planRemarkBinding}from './instrument.mjs';
 import {apiFixtures}from './fixture-schema.mjs';
 import {bindDynamicScreens}from './bindings.mjs';
 const [app,work]=process.argv.slice(2),here=path.join(app,'.studio-native'),src=path.join(app,'src');
@@ -19,6 +19,8 @@ for(const [i,file]of pages.entries()){
  const id='mes-screen-'+crypto.createHash('sha256').update(relative).digest('hex').slice(0,20);
  const elements=labels(code,relative).map(({id,label})=>({id,label,operations:['label']}));
  if(/production\/plan\/ProductionPlan(?:Entry|Update)Page.tsx$/.test(relative))elements.push({id:'production-plan.remark',label:'비고',operations:['control','options','required']});
+ const binding=planRemarkBinding(code,relative);
+ if(binding)elements.push({id:binding.id,label:binding.label,operations:binding.operations});
  screens.push({id,path:'mes_fe/src/'+relative,title:elements.find(e=>/등록|현황|관리|계획|조회/.test(e.label))?.label||basename,
   kind:/Dialog|Modal|Popup/.test(basename)?'dialog':'page',expected_headings:labels(code,relative).filter(e=>e.tag==='h1').map(e=>e.label),elements});
  registry+=`${JSON.stringify(id)}:lazy(()=>import(${JSON.stringify('../src/'+relative)}).then(m=>({default:m[${JSON.stringify(defaultExport?'default':name)}]}))),\n`;

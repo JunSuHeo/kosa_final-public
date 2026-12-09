@@ -377,8 +377,8 @@ export default function App() {
     setError("");
     if (next === "home") refreshProjects().catch(handleError);
   };
-  const openShared = (id: string) => {
-    window.history.pushState({}, "", `/?shared=${id}`);
+  const openShared = (id: string, itReview: boolean) => {
+    window.history.pushState({}, "", `/?shared=${id}${itReview ? "&tab=it-review" : ""}`);
     idRef.current = null;
     setProjectId(null);
     setSharedId(id);

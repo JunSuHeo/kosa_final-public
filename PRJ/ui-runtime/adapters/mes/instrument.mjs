@@ -2,6 +2,32 @@ import ts from 'typescript';
 import crypto from 'node:crypto';
 const productionPlanEntry = 'app/pages/production/plan/ProductionPlanEntryPage.tsx';
 
+// Keep the column key and its values intact. Only expressions rendering the
+// shared column label in these two pages, and the read-only caption, are bound.
+export function planRemarkBinding(code,file){
+ const prefix='app/pages/production/plan/ProductionPlan';
+ const screen=new Map([[prefix+'BoardPage.tsx','board'],[prefix+'EntryPage.tsx','entry'],[prefix+'ViewPage.tsx','view']]).get(file);
+ if(!screen)return null;
+ const id='production-plan.'+screen+(screen==='view'?'.remark-caption':'.remark-header');
+ const tree=ts.createSourceFile(file,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),edits=[];
+ function walk(node){
+  if(screen==='view'&&ts.isJsxSelfClosingElement(node)&&node.tagName.getText(tree)==='ReadonlyCell'){
+   const caption=node.attributes.properties.find(p=>ts.isJsxAttribute(p)&&p.name.getText(tree)==='caption'&&p.initializer&&ts.isStringLiteral(p.initializer)&&p.initializer.text==='비고');
+   if(caption)edits.push([caption.initializer.getStart(tree),caption.initializer.end,'{window.__studioLabel('+JSON.stringify(id)+',"비고")}']);
+  }
+  if(screen!=='view'&&ts.isPropertyAccessExpression(node)&&node.getText(tree)==='col.label'){
+   let call=node.parent;
+   while(call&&!ts.isCallExpression(call))call=call.parent;
+   if(call?.expression.getText(tree)==='productionPlanColumns.map'){
+    edits.push([node.getStart(tree),node.end,'(col.key==="remark"?window.__studioLabel('+JSON.stringify(id)+',col.label):col.label)']);
+   }
+  }
+  ts.forEachChild(node,walk);
+ }
+ walk(tree);
+ return edits.length?{id,label:'비고',operations:['label'],edits}:null;
+}
+
 export function labels(code,file){
  const tree=ts.createSourceFile(file,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX), result=[];
  function walk(node){
@@ -20,6 +46,8 @@ export function labels(code,file){
 export function instrument(code,id,root){
  if(!/\.tsx?$/.test(id))return null;
  const file=id.slice(root.length+1), edits=[];
+ const binding=planRemarkBinding(code,file);
+ if(binding)edits.push(...binding.edits);
  const tree=ts.createSourceFile(file,code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  let routing=false;
  function stateWalk(node){
