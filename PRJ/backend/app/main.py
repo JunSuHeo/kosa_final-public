@@ -18,7 +18,7 @@ from .config import settings
 from .ui_runtime import project_runtime
 from .ui_activation import router as ui_activation_router
 from .github_connection import router as github_router
-from .db import connect, initialize
+from .db import close_pool, connect, initialize, open_pool, pooled
 from .schema import Snapshot, empty_snapshot, review_screen
 from .review import review
 from .business_readiness import MAX_READINESS_QUESTIONS, decided
@@ -43,10 +43,12 @@ async def lifespan(app):
     if settings().should_migrate:
         initialize()
     job_queue.require_schema()
+    open_pool()
     maintenance = asyncio.create_task(attachments.maintenance())
     try:
         yield
     finally:
+        close_pool()
         maintenance.cancel()
         with suppress(asyncio.CancelledError):
             await maintenance
@@ -328,7 +330,7 @@ def health():
 
 @app.get("/api/projects")
 def projects(owner: User, source_id: UUID | None = None):
-    with connect() as c:
+    with pooled() as c:
         if source_id:
             owned_source(c, source_id, owner)
         return c.execute(

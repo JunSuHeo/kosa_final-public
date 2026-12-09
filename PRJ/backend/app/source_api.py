@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from . import source_knowledge, native_ui
 from .auth import current_user
 from .config import settings
-from .db import connect
+from .db import connect, pooled
 from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, planning_picks, planning_vector, reranked, resolve, schedule
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
@@ -197,7 +197,7 @@ def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
 
 @router.get("")
 def list_sources(owner: User):
-    with connect() as c:
+    with pooled() as c:
         rows = c.execute(
                 "SELECT s.*, cs.commit_sha, cs.analysis_version, cs.status, cs.error, "
                 "cs.analysis->>'knowledge_status' AS knowledge_status, "

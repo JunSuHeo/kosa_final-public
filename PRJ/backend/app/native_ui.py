@@ -58,7 +58,13 @@ def summary(c, source, snapshot_id=None):
         return setup_summary(c, source, snapshot_id)
     if not applies(source):
         return None
-    row = latest(c, source["id"], snapshot_id)
+    # Status columns only: the catalog can be megabytes and the source list calls this per source.
+    row = c.execute(
+        "SELECT id,snapshot_id,adapter_version,validation_version,status,error,total_screens,verified_screens "
+        "FROM studio_ui_preparations WHERE source_id=%s " + ("AND snapshot_id=%s " if snapshot_id else "")
+        + "ORDER BY created_at DESC,id DESC LIMIT 1",
+        (source["id"], snapshot_id) if snapshot_id else (source["id"],),
+    ).fetchone()
     if row and (row["adapter_version"] != ADAPTER_VERSION or row["validation_version"] != VALIDATION_VERSION
                 or (snapshot_id is None and row["status"] == "ready" and row["snapshot_id"] != source.get("current_snapshot_id"))):
         return {"id": row["id"], "status": "queued", "stage": "queued", "error": None, "retryable": False, "total_screens": 0, "verified_screens": 0}

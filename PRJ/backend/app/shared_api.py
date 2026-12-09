@@ -8,7 +8,7 @@ from .auth import current_user
 from . import handoff, spec_workflow, stage_evidence
 from .role_reviews import ROLES, Role, read_report
 from .config import settings
-from .db import connect
+from .db import connect, pooled
 from .schema import DesignProfile, DraftSnapshot, NativeChange
 from .ui_runtime import project_runtime
 
@@ -148,7 +148,7 @@ def confirmed_revision(c, project):
 
 @router.get("/sources")
 def list_sources(viewer: User):
-    with connect() as c:
+    with pooled() as c:
         deny_administrator(c, viewer)
         rows = c.execute(
             "SELECT s.id, s.name FROM studio_sources s WHERE s.publication_id IS NOT NULL AND EXISTS "
@@ -159,17 +159,21 @@ def list_sources(viewer: User):
 
 @router.get("/sources/{source_id}/projects")
 def list_projects(source_id: UUID, viewer: User):
-    with connect() as c:
+    with pooled() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         shared_source(c, source_id, viewer)
+        # One query, titles only: the draft and confirmed snapshots are large and the list needs just their titles.
         rows = c.execute(
-            PROJECT_COLUMNS + "WHERE p.source_id=%s ORDER BY p.updated_at DESC", (source_id,)).fetchall()
-        result = []
-        for row in rows:
-            candidate = draft_candidate(c, row["id"])
-            revision = confirmed_revision(c, row)
-            result.append(summary(row, viewer, candidate or (revision and revision["snapshot"]), candidate is not None))
-        return result
+            "SELECT p.id,p.title,p.idea,p.owner_id,p.source_id,p.current_version,p.updated_at,a.name AS account_name, "
+            "q.project_id IS NOT NULL AS draft, q.candidate->'prd'->>'title' AS draft_title, "
+            "r.version IS NOT NULL AS confirmed, r.snapshot->'prd'->>'title' AS revision_title "
+            "FROM studio_projects p LEFT JOIN studio_accounts a ON a.id=p.owner_id "
+            "LEFT JOIN studio_proposals q ON q.project_id=p.id AND q.status='pending' "
+            "LEFT JOIN studio_revisions r ON r.project_id=p.id AND r.version=p.current_version AND r.version>=1 "
+            "WHERE p.source_id=%s ORDER BY p.updated_at DESC", (source_id,)).fetchall()
+        return [summary(row, viewer,
+                        {"prd": {"title": row["draft_title"] if row["draft"] else row["revision_title"]}}
+                        if row["draft"] or row["confirmed"] else None, row["draft"]) for row in rows]
 
 
 # Both reads join the exact confirmed revision, excluding replaced reports for the same version.
