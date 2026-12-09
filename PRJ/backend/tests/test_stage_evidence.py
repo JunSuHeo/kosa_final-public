@@ -591,7 +591,7 @@ def test_a_changed_model_setting_builds_no_review_pack(client, repos, monkeypatc
     monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("must check the model first"))
     role_reviews.process_review(report["id"])
     view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
-    assert view["status"] == "failed" and all("모델 설정" in agent["error"] for agent in view["agents"])
+    assert view["status"] == "queued" and all(not agent["attempts"] for agent in view["agents"])
 
 
 def test_an_older_scope_never_sends_or_counts_the_implementation_pack(client, repos, monkeypatch, stage_on):

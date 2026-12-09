@@ -7,6 +7,7 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - 공동 작업은 대표 담당자의 기록과 서로 링크하고 담당 범위를 명시한다.
 
 ## 작업 목록
+- [생산계획 전체 비고 명칭 변경](2026-12-09-production-plan-remark/README.md)
 - [개발자 확정본 IT 상세 검토 탭](2026-12-09-shared-it-tab/README.md)
 - [개발자 확정본 조회와 화면 배치 배포](2026-12-09-deploy-confirmed-plans/README.md)
 - [개발자의 현업 확정 기획 조회](2026-12-09-developer-confirmed-plans/README.md)
@@ -132,3 +133,5 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [결정 카드 배치와 초안 보완](2026-12-09-checklist-follow-up/README.md)
 
 - [기존 화면 표 열 추가](2026-12-09-기존화면표열추가/README.md)
+
+- [IT 상세 검토 진행 상태와 워커 배정](2026-12-09-it-review-progress/README.md)

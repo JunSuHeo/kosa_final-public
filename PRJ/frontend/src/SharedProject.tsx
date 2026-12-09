@@ -220,7 +220,7 @@ function SharedContent({
       </div>
       {showReview && snapshot ? (
         <div className="it-review-scroll">
-          <RoleReview key={reviewVersion} shared projectId={projectId} proposalId={null} version={reviewVersion}
+          <RoleReview key={`${projectId}:${reviewVersion}`} shared projectId={projectId} proposalId={null} version={reviewVersion}
             disabled={!isLatest} itemNames={businessNames(snapshot)}
             onLocate={id => {
               const next = snapshot.screens.some(s => s.id === id || s.blocks.some(b => b.id === id)) ? "wireframes"

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FileText, LoaderCircle } from "lucide-react";
 import type { Identity } from "./accounts";
 import type { SharedSource, SharedSummary } from "./types";
+import { reviewProgressText } from "./reviewProgress";
 import { isUnauthorized, useSharedResource } from "./useSharedResource";
 
 const statusLabel = (project: SharedSummary) =>
@@ -66,7 +67,10 @@ export default function SharedProjects({
                   : onOpenShared(project.id, developer && project.current_version > 0)
               }
             >
-              <strong>{project.title}</strong>
+              <div className="shared-plan-title">
+                <strong>{project.title}</strong>
+                {developer && project.review_progress && <small>IT 상세 검토 · {reviewProgressText(project.review_progress)}</small>}
+              </div>
               <span>{project.author_name}</span>
               <span className="version-tag">{statusLabel(project)}</span>
             </button>

@@ -749,7 +749,7 @@ def ready_jobs(c):
 
 
 def main():
-    from .role_reviews import process_review
+    from .role_reviews import process_review, ready_reviews
     logging.basicConfig(level=logging.INFO)
     if settings().should_migrate:
         initialize()
@@ -769,7 +769,7 @@ def main():
         for job in jobs:
             process(job["id"])
         with connect() as c:
-            reviews = c.execute("SELECT id FROM studio_reviews WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20").fetchall()
+            reviews = ready_reviews(c)
         for report in reviews:
             try:
                 process_review(report["id"])

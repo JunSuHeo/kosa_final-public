@@ -217,6 +217,7 @@ def test_unassigned_developer_reviews_and_publishes_confirmed_plan(client, repos
     single.raise_for_status()
     process_review(single.json()["report_id"])
     report = server.get(roles_path).json()
+    assert report["review_progress"] == {"stage": "roles_remaining", "completed": 1, "failed": 0}
     assert [agent["role"] for agent in report["agents"]] == ["qa"]
     assert report["agents"][0]["result"]
     assert set(report["agents"][0]) == {"role", "status", "error", "result"}
@@ -232,6 +233,7 @@ def test_unassigned_developer_reviews_and_publishes_confirmed_plan(client, repos
             assert response.status_code == 200, response.text
             draft = response.json()
     assert server.post(path + "/decision",json={"operation":"publish","generation":draft["generation"]}).json()["ready"]
+    assert server.get(roles_path).json()["review_progress"]["stage"] == "published"
     assert "# 개발명세서 v1" in server.get(path + "/export").text
     assert server.post(path + "/decision", json={"operation": "keep_policy", "generation": 0}).status_code == 403
 
@@ -268,3 +270,66 @@ def test_developer_can_read_all_confirmed_plans_without_assignment(client, repos
     server.put("/api/roles/DEVELOPER/plans.read", json={"enabled": False}).raise_for_status()
     login("readerdev", "new-password!")
     assert server.get(listing).status_code == server.get(f"{listing}/{pid}").status_code == 403
+
+
+def test_shared_review_progress_and_retry_preserve_completed_roles(client, repos, request, monkeypatch):
+    from app import developer_spec, role_reviews
+    from app.generation import ModelError
+
+    pid, _ = confirmed(client, repos)
+    server, login, _, _ = request.getfixturevalue("auth_server")
+    login()
+    create(server, "progressdev", "DEVELOPER").raise_for_status()
+    login("progressdev", "new-password!")
+    base = f"/api/shared/projects/{pid}/revisions/1"
+
+    def listing():
+        rows = server.get("/api/shared/projects").json()
+        return next(row["review_progress"] for row in rows if row["id"] == pid)
+
+    def progress(stage, completed, failed):
+        expected = {"stage": stage, "completed": completed, "failed": failed}
+        assert listing() == expected
+        report = server.get(base + "/role-review").json()
+        assert report["review_progress"] == expected
+        return report
+
+    assert listing() == {"stage": "not_started", "completed": 0, "failed": 0}
+    report_id = server.post(base + "/handoff", json={}).json()["report_id"]
+    progress("queued", 0, 0)
+    amendments = developer_spec.amendments
+    stages = []
+
+    def observe_amendments(report, findings=None):
+        stages.append(listing())
+        return amendments(report, findings)
+
+    monkeypatch.setattr(developer_spec, "amendments", observe_amendments)
+    original = role_reviews.run_agent
+
+    def fail_two(role, report):
+        if role in {"ux", "qa"}:
+            raise ModelError(role_reviews.MODEL_MISMATCH)
+        return original(role, report)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(role_reviews, "run_agent", fail_two)
+        role_reviews.process_review(report_id)
+    partial = progress("retry_needed", 3, 2)
+    assert all(a["error"] == "검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다."
+               for a in partial["agents"] if a["role"] in {"ux", "qa"})
+    with connect() as c:
+        saved = role_reviews.read_report(c, report_id)["agents"]
+    for role in ("ux", "qa"):
+        server.post(base + "/handoff?role=" + role, json={}).raise_for_status()
+        role_reviews.process_review(report_id)
+    progress("awaiting_publication", 5, 0)
+    assert stages == [
+        {"stage": "drafting", "completed": 0, "failed": 0},
+        {"stage": "refining", "completed": 5, "failed": 0},
+    ]
+    with connect() as c:
+        final = role_reviews.read_report(c, report_id)["agents"]
+    assert [a for a in saved if a["status"] == "completed"] == [
+        a for a in final if a["role"] not in {"ux", "qa"}]
+    assert all(len(a["attempts"]) == 2 for a in final if a["role"] in {"ux", "qa"})

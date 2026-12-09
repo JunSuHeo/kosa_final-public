@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, headers, loginHeaders } from "./server-fixture";
 import { begin, confirm, draft, login } from "./business-helpers";
 import type { Browser, Page } from "@playwright/test";
@@ -48,6 +49,62 @@ test("개발자는 배정 해제 후에도 전체 현업 확정본에서 기획�
   await reader.getByRole("button", { name: "선택한 역할 분석" }).click();
   await expect(reader.locator(".role-progress")).toContainText("1/5 역할 완료", { timeout: 20000 });
   await expect(reader.getByRole("button", { name: "전체 역할 분석" })).toBeEnabled();
+});
+
+// Recreate a pre-upgrade partial review in the disposable E2E DB.
+function queueRemainingWithTwoLegacyFailures(id: string) {
+  const project = process.env.E2E_COMPOSE_PROJECT;
+  if (!project || !/^kosa-e2e-[a-z0-9]+$/.test(project)) throw new Error("Use the isolated E2E Compose project.");
+  execFileSync("docker", ["exec", "-i", `${project}-api-1`, "/app/.venv/bin/python", "-c", `
+import sys
+from urllib.parse import urlsplit
+from app.config import settings
+from app.db import connect
+from app.role_reviews import MODEL_MISMATCH
+
+url = urlsplit(settings().database_url)
+assert settings().ai_mode == "mock" and (url.hostname, url.path) == ("db", "/studio_e2e")
+with connect() as c:
+    row = c.execute("UPDATE studio_reviews SET status='queued' WHERE project_id=%s AND target_key='revision:1' AND status='completed' RETURNING id", (sys.stdin.read(),)).fetchone()
+    for role in ("planner", "security", "ux", "qa"):
+        failed = role in {"ux", "qa"}
+        c.execute("INSERT INTO studio_review_agents(review_id,role,status,error) VALUES (%s,%s,%s,%s)",
+                  (row["id"], role, "failed" if failed else "queued", MODEL_MISMATCH if failed else None))
+`], { input: id });
+}
+
+test("다른 개발자 세션의 검토를 열린 목록과 IT 상세 검토에서 확인한다", async ({ page, browser }) => {
+  test.setTimeout(150000);
+  const { id, reader } = await shared(page, browser);
+  const observer = await browser.newContext();
+  try {
+    const list = await observer.newPage();
+    await login(list, "/", "developer1");
+    const row = list.getByRole("button", { name: /확인본 v1/ });
+    await expect(row).toContainText("검토 시작 전");
+    const tab = await observer.newPage();
+    await login(tab, `/?shared=${id}&tab=it-review`, "developer1");
+    await expect(tab.locator(".role-review-content [role=status]")).toHaveText("검토 시작 전");
+    await reader.getByRole("button", { name: /확인본 v1/ }).click();
+    await reader.getByRole("button", { name: "선택한 역할 분석" }).click();
+    await expect(tab.getByRole("button", { name: "개발자 완료" })).toBeVisible({ timeout: 15000 });
+    await expect(tab.locator(".role-review-content [role=status]")).toHaveText("미분석 역할 남음 · 1/5 완료");
+    await expect(row).toContainText("미분석 역할 남음 · 1/5 완료", { timeout: 35000 });
+
+    queueRemainingWithTwoLegacyFailures(id);
+    const status = tab.locator(".role-review-content [role=status]");
+    await expect(status).toHaveText("3/5 완료 · 2개 재시도 필요", { timeout: 15000 });
+    await expect(row).toContainText("3/5 완료 · 2개 재시도 필요", { timeout: 35000 });
+    for (const [role, next] of [["UI/UX", "4/5 완료 · 1개 재시도 필요"], ["QA", "최종 확정 대기"]]) {
+      await reader.getByRole("button", { name: role + " 실패" }).click();
+      await expect(reader.locator(".role-failure")).toContainText("검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다.");
+      await reader.getByRole("button", { name: "이 역할만 재시도" }).click();
+      await expect(status).toHaveText(next, { timeout: 15000 });
+    }
+    await expect(row).toContainText("최종 확정 대기", { timeout: 35000 });
+  } finally {
+    await observer.close();
+  }
 });
 
 test("기획을 바꾼 뒤 늦게 온 응답은 표시하지 않는다", async ({ page, browser }) => {

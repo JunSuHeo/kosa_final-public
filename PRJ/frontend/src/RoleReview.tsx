@@ -9,6 +9,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { api } from "./api";
+import { isDenied } from "./useSharedResource";
+import { reviewProgressText } from "./reviewProgress";
 import type { RoleReport, ReviewRole } from "./types";
 
 const roles: { id: ReviewRole; name: string; checks: string[] }[] = [
@@ -182,8 +184,10 @@ export default function RoleReview({
     };
   }, [reportUrl, available]);
   const active = report?.status === "queued" || report?.status === "running";
+  const watchShared = shared && available && !loading && !working && report?.review_progress?.stage !== "published";
   useEffect(() => {
-    if (!active) return;
+    if (!active && !watchShared) return;
+    const interval = active ? 1600 : 4000;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
@@ -198,22 +202,23 @@ export default function RoleReview({
         .catch((e) => {
           if (controller.signal.aborted) return;
           failures += 1;
+          if (shared && isDenied(e)) setReport(null);
           setError(e instanceof PollTimeout ? TIMEOUT_MESSAGE : e.message);
         })
         .finally(() => {
           if (controller.signal.aborted) return;
           timer = setTimeout(
             poll,
-            Math.min(1600 * 2 ** failures, 12800),
+            Math.min(interval * 2 ** failures, 12800),
           );
         });
     };
-    timer = setTimeout(poll, 1600);
+    timer = setTimeout(poll, interval);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [active, reportUrl]);
+  }, [active, reportUrl, shared, watchShared]);
   const submit = async (selectedRole?: ReviewRole, retry = false) => {
     if (working || active) return;
     const key = currentKey.current;
@@ -250,7 +255,10 @@ export default function RoleReview({
       <div className="eyebrow">
         {proposalId ? `수정안 · 확정본 v${version} 기준` : `확정본 v${version}`}
       </div>
-      <h3>다섯 관점으로 더 단단한 기획</h3>
+      <h3>{shared ? "IT 상세 검토" : "다섯 관점으로 더 단단한 기획"}</h3>
+      {shared && !loading && !error && (!report || report.review_progress) && <p role="status">
+        {report?.review_progress ? reviewProgressText(report.review_progress) : "검토 시작 전"}
+      </p>}
       <p className="role-intro">
         역할마다 독립적으로 읽고, 근거와 수정 방향을 제안합니다.
       </p>

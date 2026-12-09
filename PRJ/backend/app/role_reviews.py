@@ -23,6 +23,7 @@ class ReviewError(RuntimeError):
     """Public review validation error."""
 
 
+MODEL_MISMATCH = "모델 설정이 바뀌었습니다. 검토에 고정된 설정을 확인해 주세요."
 PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 재시도하면 이 기록을 남기고 새 검토를 시작합니다."
 REVIEW_PROMPT_VERSION = "review.v2+roles.v1"
 SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v1"
@@ -214,16 +215,14 @@ def previous_review(c, report):
             "items":[{"index":n,"section":i["section"],"sentence":i["sentence"],"checks":i["checks"]} for n,i in enumerate(row["items"])]}
 
 
-def run_agent(role, report):
+def matches_worker(report):
     s = settings()
-    if (report["provider"], report["model"], report["ai_mode"]) != (
-        s.llm_provider,
-        s.model,
-        s.ai_mode,
-    ):
-        raise ModelError(
-            "모델 설정이 바뀌었습니다. 검토에 고정된 설정을 확인해 주세요."
-        )
+    return (report["provider"], report["model"], report["ai_mode"]) == (s.llm_provider, s.model, s.ai_mode)
+
+
+def run_agent(role, report):
+    if not matches_worker(report):
+        raise ModelError(MODEL_MISMATCH)
     version = report.get("prompt_version", review_prompt_version(report["snapshot"]))
     legacy = version == review_prompt_version(report["snapshot"], legacy=True)
     if not legacy and version != review_prompt_version(report["snapshot"]):
@@ -481,6 +480,15 @@ def review_evidence(report):
     return pack
 
 
+def ready_reviews(c):
+    s = settings()
+    return c.execute(
+        "SELECT id FROM studio_reviews WHERE status IN ('queued','running') "
+        "AND provider=%s AND model=%s AND ai_mode=%s ORDER BY created_at LIMIT 20",
+        (s.llm_provider, s.model, s.ai_mode),
+    ).fetchall()
+
+
 def process_review(report_id):
     with connect() as lock:
         lock.autocommit = True
@@ -496,7 +504,7 @@ def process_review(report_id):
                     "WHERE id=%s AND status IN ('queued','running') FOR UPDATE",
                     (report_id,),
                 ).fetchone()
-                if not report:
+                if not report or not matches_worker(report):
                     return
                 if snapshot_hash(report["snapshot"]) != report["snapshot_hash"]:
                     raise RuntimeError("Review snapshot hash mismatch")
@@ -518,12 +526,9 @@ def process_review(report_id):
                         (report_id,),
                     ).fetchall()
                 ]
-            s = settings()
             try:
-                # A changed model setting fails every role (run_agent) before any pack is built or embedded.
-                pinned = (report["provider"], report["model"], report["ai_mode"]) == (s.llm_provider, s.model, s.ai_mode)
-                report["evidence_pack"] = review_evidence(report) if pinned else None
-                if pinned and report["auto_spec"] and report["developer_draft"] is None:
+                report["evidence_pack"] = review_evidence(report)
+                if report["auto_spec"] and report["developer_draft"] is None:
                     from .developer_spec import amendments
                     try:
                         draft = amendments(report)

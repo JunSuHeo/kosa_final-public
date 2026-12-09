@@ -2698,6 +2698,8 @@ textarea::placeholder {
   padding: 14px 18px;
   text-align: left;
 }
+.shared-plan-title { display: grid; gap: 4px; }
+.shared-plan-title small { color: var(--muted); }
 .shared-plan-list button + button { border-top: 1px solid var(--line); }
 .shared-plan-list button:hover:not(:disabled) { background: #f8fbff; }
 .shared-plan-list strong,
@@ -2729,7 +2731,7 @@ textarea::placeholder {
 }
 @media (max-width: 600px) {
   .shared-plan-list button { grid-template-columns: minmax(0, 1fr) auto; }
-  .shared-plan-list strong { grid-column: 1 / -1; }
+  .shared-plan-title { grid-column: 1 / -1; }
 }
 .api-spec { overflow-wrap: anywhere; }
 .api-spec-endpoint {

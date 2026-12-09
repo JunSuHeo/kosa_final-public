@@ -12,9 +12,9 @@ from test_source_planning import repos, source_body
 from test_studio import bundle
 
 
-def conversation(client, mes, monkeypatch, idea):
+def conversation(client, mes, monkeypatch, idea, **preparation):
     source, snapshot, _ = mes
-    ready(mes)
+    ready(mes, **preparation)
     context = {"source_id": source, "snapshot_id": snapshot, "name": "MES", "repository": "https://example.com/mes",
                "ref": "main", "commit_sha": "a" * 40, "analysis_version": "fixture", "analysis_paths": [],
                "files_analyzed": 0, "excluded": {}, "evidence": []}
@@ -372,3 +372,32 @@ def test_discussion_format_repair_preserves_draft(client, mes, monkeypatch, bad_
     draft = job(client, pid, "generate")["proposal"]["candidate"]
     for key in ("prd", "requirements", "features", "flow", "screens"):
         assert draft[key] == expected[key]
+
+def test_retry_all_production_plan_remark_labels(client, mes, monkeypatch):
+    from app import production_plan_labels as labels
+
+    screens = []
+    for index, (path, title) in enumerate(zip(labels.PLAN_PAGES, ["생산계획", "생산계획 등록", "생산계획 상세", "생산계획 수정"], strict=True)):
+        elements = [{"id": f"text-{index}", "label": "비고", "operations": ["label"]},
+                    {"id": "production-plan.remark", "label": "비고", "operations": ["control"]}] if index in (1, 3) else []
+        screens.append({"id": f"plan-{index}", "path": path, "title": title, "kind": "page", "elements": elements})
+    screens.append({**screens[1], "id": "item-dialog", "kind": "inline_dialog"})
+    raw = {"version": "fixture", "app": "mes_fe", "screens": screens}
+    request = "생산계획에 관련된 모든 비고를 생산특이사항으로 바꿔 주세요."
+    pid = conversation(client, mes, monkeypatch, request, catalog=raw, bundle_hash=sorted(labels.PUBLISHED_BUNDLES)[0])
+    initial = bundle(client, pid)
+    assert initial["job"]["partial"]["discussion"]["source_blocker"] is None
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET created_at=now()-interval '2 seconds', "
+                  "partial=jsonb_set(partial,'{discussion,source_blocker}',to_jsonb(%s::text)) WHERE id=%s",
+                  ("생산계획 목록의 비고 열 제목은 아직 이름 변경을 준비해야 합니다.", initial["job"]["id"]))
+    retry = job(client, pid, "discuss", request)
+    assert retry["job"]["partial"]["discussion"]["source_blocker"] is None
+    result = job(client, pid, "generate")
+    assert result["job"]["status"] == "waiting_review", result["job"]["error"]
+    changes = {s["source_screen_id"]: [(c["element_id"], c["operation"], c["label"]) for c in s["native_changes"]]
+               for s in result["proposal"]["candidate"]["screens"]}
+    expected = [["production-plan.board.remark-header"], ["text-1", "production-plan.entry.remark-header"],
+                ["production-plan.view.remark-caption"], ["text-3"]]
+    assert changes == {f"plan-{i}": [(element, "label", "생산특이사항") for element in items] for i, items in enumerate(expected)}
+    assert labels.rename_decisions(screens, "생산특이사항") == []

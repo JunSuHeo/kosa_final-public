@@ -150,6 +150,10 @@ async function capture(dir, plan) {
       return route.abort();
     });
     const page = await context.newPage();
+    if (plan.pairs.some(pair => [pair.before, pair.after].some(item => item?.screen.native_changes?.some(
+      change => change.operation === "label" && change.element_id.startsWith("production-plan."))))) {
+      await page.addInitScript({ path: "/opt/ui-check/mes-plan-labels.js" });
+    }
     page.setDefaultTimeout(7000);
     if (plan.flow.nodes.length) await preview(page, { kind: "flow", flow: plan.flow }, join(dir, "flow.png"));
     for (const [index, pair] of plan.pairs.entries()) {

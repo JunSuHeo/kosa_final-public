@@ -6,7 +6,7 @@ from .accounts import is_administrator, require
 from .api_specs import NOT_FOUND, read_api_spec, request_api_spec
 from .auth import current_user
 from . import handoff, spec_workflow, stage_evidence
-from .role_reviews import Role, read_report
+from .role_reviews import MODEL_MISMATCH, ROLES, Role, read_report
 from .config import settings
 from .db import connect
 from .schema import DesignProfile, DraftSnapshot, NativeChange
@@ -172,6 +172,51 @@ def list_projects(source_id: UUID, viewer: User):
         return result
 
 
+# Both reads join the exact confirmed revision, excluding replaced reports for the same version.
+PROGRESS_COLUMNS = """
+    rv.id AS review_id, rv.status AS review_status,
+    rv.auto_spec AND rv.developer_draft IS NULL AS needs_draft,
+    rv.spec_error IS NOT NULL AS spec_failed, w.published_at IS NOT NULL AS published,
+    counts.completed, counts.failed
+"""
+PROGRESS_JOINS = """
+    LEFT JOIN studio_reviews rv ON rv.project_id = r.project_id AND rv.version = r.version
+        AND rv.target_key = 'revision:' || r.version AND rv.proposal_id IS NULL
+    LEFT JOIN studio_spec_workflows w ON w.project_id = r.project_id AND w.version = r.version
+    CROSS JOIN LATERAL (
+        SELECT count(*) FILTER (WHERE status = 'completed') AS completed,
+               count(*) FILTER (WHERE status = 'failed') AS failed
+        FROM studio_review_agents WHERE review_id = rv.id
+    ) counts
+"""
+
+
+def review_progress(row):
+    status, completed, failed = row["review_status"], row["completed"], row["failed"]
+    if row["published"]:
+        stage = "published"
+    elif status is None:
+        stage = "not_started"
+    elif status == "queued":
+        stage = "queued"
+    elif status == "running":
+        if row["needs_draft"]:
+            stage = "drafting"
+        elif completed == len(ROLES):
+            stage = "refining"
+        else:
+            stage = "reviewing"
+    elif row["spec_failed"]:
+        stage = "refinement_failed"
+    elif failed:
+        stage = "retry_needed"
+    elif completed < len(ROLES):
+        stage = "roles_remaining"
+    else:
+        stage = "awaiting_publication"
+    return {"stage": stage, "completed": completed, "failed": failed}
+
+
 @router.get("/projects")
 def list_confirmed_projects(viewer: User):
     with connect() as c:
@@ -179,12 +224,13 @@ def list_confirmed_projects(viewer: User):
             raise HTTPException(403, "개발자만 전체 현업 확정본을 조회할 수 있습니다.")
         rows = c.execute(
             "SELECT p.id,p.title,p.idea,p.owner_id,p.current_version,p.updated_at,a.name AS account_name, "
-            "r.snapshot->'prd'->>'title' AS revision_title FROM studio_projects p "
+            f"r.snapshot->'prd'->>'title' AS revision_title, {PROGRESS_COLUMNS} FROM studio_projects p "
             "JOIN studio_revisions r ON r.project_id=p.id AND r.version=p.current_version "
-            "LEFT JOIN studio_accounts a ON a.id=p.owner_id WHERE p.current_version>0 "
+            f"{PROGRESS_JOINS} LEFT JOIN studio_accounts a ON a.id=p.owner_id WHERE p.current_version>0 "
             "ORDER BY p.updated_at DESC, p.id"
         ).fetchall()
-        return [summary(row, viewer, {"prd": {"title": row["revision_title"]}}, False) for row in rows]
+        return [{**summary(row, viewer, {"prd": {"title": row["revision_title"]}}, False),
+                 "review_progress": review_progress(row)} for row in rows]
 
 
 @router.get("/projects/{project_id}")
@@ -254,10 +300,13 @@ def shared_role_review(project_id: UUID, version: int, viewer: User):
         require_spec_access(c, viewer)
         readable_plan(c, project_id, viewer)
         snapshot = handoff.revision(c, project_id, version)
-        row = spec_workflow.report_for(c, project_id, version)
-        if not row:
+        row = c.execute(
+            f"SELECT {PROGRESS_COLUMNS} FROM studio_revisions r {PROGRESS_JOINS} "
+            "WHERE r.project_id=%s AND r.version=%s", (project_id, version),
+        ).fetchone()
+        if row["review_id"] is None:
             return None
-        report = read_report(c, row["id"])
+        report = read_report(c, row["review_id"])
         plan_items = handoff.item_names(snapshot)
         code = [item for field in ("source_context", "implementation_evidence")
                 for item in (snapshot.get(field) or {}).get("evidence", [])]
@@ -268,9 +317,13 @@ def shared_role_review(project_id: UUID, version: int, viewer: User):
                 for finding in result["findings"]:
                     finding["evidence"] = [e for e in finding["evidence"] if e.get("quote") and e["target_id"] in plan_items]
                 stage_evidence.mask(result, stage_evidence.excerpt_texts(code), (*stage_evidence.REVIEW_TEXT, "quote"))
+            error = "역할 분석에 실패했습니다." if agent["error"] else None
+            if agent["error"] == MODEL_MISMATCH:
+                error = "검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다."
             agents.append({"role": agent["role"], "status": agent["status"], "result": result,
-                           "error": "역할 분석에 실패했습니다." if agent["error"] else None})
-        return {"id": report["id"], "status": report["status"], "ai_mode": report["ai_mode"], "agents": agents}
+                           "error": error})
+        return {"id": report["id"], "status": report["status"], "ai_mode": report["ai_mode"],
+                "review_progress": review_progress(row), "agents": agents}
 
 
 @router.get("/projects/{project_id}/revisions/{version}/handoff")

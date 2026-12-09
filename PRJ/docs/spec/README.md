@@ -182,7 +182,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 배정된 USER/DEVELOPER는 공유 API(`/api/shared`)로만 읽는다. 기획 원문 편집과 작성자 API(`/api/projects`)는 소유자 전용이다. 기획 조회에는 `plans.read`가 필요하다. DEVELOPER는 배정·업무 연결·게시 여부와 관계없이 승인된 revision 1 이상을 공유 API로 조회할 수 있다. 미배정 기획의 진행 중 수정안은 반환하지 않는다. Supabase 모드의 ADMINISTRATOR는 배정돼 있어도 403이며 소유 업무라는 이유만으로 허용하지 않는다. 조회 범위 밖의 리소스는 없는 리소스와 동일한 404다. mock 인증은 역할 검사를 생략하지만 배정은 검사한다.
 
-- `GET /api/shared/projects`: DEVELOPER의 전체 현업 확정본 목록. 업무별 목록과 같은 필드를 반환하며 상태는 confirmed다.
+- `GET /api/shared/projects`: DEVELOPER의 전체 현업 확정본 목록. 업무별 목록의 공통 필드와 현재 확정 버전의 `review_progress`를 반환하며 상태는 confirmed다.
 - `GET /api/shared/sources`: 배정된 게시 업무 `[{id,name}]`.
 - `GET /api/shared/sources/{source_id}/projects`: 업무의 모든 기획 `[{id,title,author_name,mine,status,current_version,updated_at}]`, `updated_at` 내림차순. `status`는 `draft`/`confirmed`/`preparing`.
 - `GET /api/shared/projects/{project_id}`: 위 필드와 `source_id`(업무가 없으면 null), `assigned`(게시 업무의 현재 배정 여부), `revisions[{version,created_at}]`, `draft`, `confirmed`, `ui_runtime`(`{url}` 또는 null, [원본 UI 런타임](../source-ui-runtime.md)). 읽기 전용 REPEATABLE READ.
@@ -228,6 +228,8 @@ Screen의 source_screen_id/presentation, Block의 source_element_id/presentation
 ## 확정본 IT상세검토와 파일 제공
 
 현업 확정 후 기획서는 PDF로 제공한다. 개발 인계는 같은 버전의 개발·기획·보안·UX·QA 분석이 모두 성공하면 시작한다. GET handoff는 분석 상태와 조치 목록을 반환한다. POST handoff는 기존 분석에서 초안을 복원한다. 개발자는 업무 배정 없이 공유 경로에서 확정본의 IT 상세 검토를 진행한다. `GET .../revisions/{version}/role-review`는 다섯 역할의 진행 상태와 기획 항목에 연결된 검토 결과를 반환한다. 최신 확정본에 대한 POST handoff는 전체 또는 선택한 역할(선택적 role 쿼리)의 분석과 실패 역할 재시도를 시작한다.
+
+개발자 전체 확정본 목록과 공유 역할 검토 응답의 `review_progress`는 같은 버전의 `stage`, `completed`, `failed`만 제공한다. 단계는 `not_started`, `queued`, `drafting`, `reviewing`, `roles_remaining`, `retry_needed`, `refining`, `refinement_failed`, `awaiting_publication`, `published`다. 아직 시작하지 않은 역할 검토 단건 응답은 기존대로 null이다. 모델 설정 불일치로 실패한 기존 역할은 공유 응답에 안전한 전용 사유를 표시한다.
 
 초안 상태는 not_started, draft, blocked, completed이다. POST handoff/decision은 generation을 검사하고 명세 반영·설계 검토·업무 변경 요청·IT 최종 확정을 기록한다. POST handoff/answers로 현업이 보완한 업무 기준은 수정안이 되고 현업이 확정하면 새 버전에서 다시 분석한다. 최종 발행은 현재 버전의 미해결 질문·변경 요청이 없고 모든 조치가 명세에 반영됐으며 실행 검수 외 설계 검토가 완료돼야 한다. 개발 후 실행 검수의 대기는 명세 발행을 막지 않는다.
 

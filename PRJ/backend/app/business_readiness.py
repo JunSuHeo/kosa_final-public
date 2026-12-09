@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
+from .production_plan_labels import rename_decisions
 from .schema import DiscussionV1, NativeChange, PreviewInputLabel, Question, StrictModel
 
 
@@ -41,13 +42,14 @@ class ScreenDecision(StrictModel):
 
 
 class Readiness(StrictModel):
+    production_plan_remark_label: PreviewInputLabel | None = Field(default=None, exclude_if=lambda value: value is None)
     questions: list[Question] = Field(default_factory=list, max_length=MAX_READINESS_QUESTIONS)
     screens: list[ScreenDecision] = Field(default_factory=list, max_length=20)
     source_blocker: str | None = Field(default=None, min_length=1, max_length=300)
 
     @model_validator(mode="after")
     def check_outcome(self):
-        if sum(map(bool, (self.questions, self.screens, self.source_blocker))) != 1:
+        if sum(map(bool, (self.questions, self.screens, self.source_blocker, self.production_plan_remark_label))) != 1:
             raise ValueError("필수 질문, 준비된 화면, 원본 준비 사유 중 하나가 필요합니다.")
         if len({q.key for q in self.questions}) != len(self.questions):
             raise ValueError("질문 key가 중복되었습니다.")
@@ -139,6 +141,11 @@ def check(result, context):
     messages = [message["content"] for message in context.get("messages", []) if message["role"] == "user"]
     if messages and any(line.strip() in {OTHER_SOURCE_OPTION, f"답변: {OTHER_SOURCE_OPTION}"} for line in messages[-1].splitlines()):
         return Readiness(source_blocker=MISSING_SOURCE).model_dump()
+    if label := result.pop("production_plan_remark_label", None):
+        decisions = rename_decisions(sources.values(), label)
+        if not decisions:
+            return Readiness(source_blocker=UNSUPPORTED_CHANGE).model_dump()
+        result = Readiness(screens=decisions).model_dump()
     references = native_context.get("reference_screens", list(sources.values()))
     for decision in result["screens"]:
         source = sources.get(decision["source_screen_id"])
@@ -208,6 +215,10 @@ def mock_readiness(context):
         return Readiness(source_blocker=MISSING_SOURCE).model_dump()
     messages = [message["content"] for message in context["messages"] if message["role"] == "user"]
     text = "\n".join(messages)
+    latest = next((message for message in reversed(messages) if "비고" in message), "")
+    if ("생산계획" in latest and "비고" in latest and "생산특이사항" in latest
+            and any(word in latest for word in ("모든", "전체", "모두", "전부"))):
+        return Readiness(production_plan_remark_label="생산특이사항").model_dump()
     candidates = [(screen, quote) for screen in sources for quote in
                   (f"{screen['title']} ({screen['path']}) [{screen['id']}]",
                    f"{screen['title']} ({screen['path']})", screen["path"], screen["id"], screen["title"])

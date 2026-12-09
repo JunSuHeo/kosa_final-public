@@ -29,13 +29,13 @@ def mes(client, tmp_path, monkeypatch):
     return source['id'], str(snapshot), tmp_path
 
 
-def ready(mes):
+def ready(mes, *, catalog=None, bundle_hash=None):
     source, snapshot, root = mes
-    catalog={'version':'catalog-test','app':'mes_fe','screens':[{'id':'mes-plan','path':'mes_fe/src/app/pages/production/plan/ProductionPlanEntryPage.tsx','title':'생산계획 등록','kind':'page',
+    catalog=catalog or {'version':'catalog-test','app':'mes_fe','screens':[{'id':'mes-plan','path':'mes_fe/src/app/pages/production/plan/ProductionPlanEntryPage.tsx','title':'생산계획 등록','kind':'page',
         'elements':[{'id':'remark-label','label':'비고','operations':['label']},{'id':'production-plan.remark','label':'비고','operations':['control','options','required']}]}]}
     with connect() as c:
         row=native_ui.latest(c,source)
-        c.execute("UPDATE studio_ui_preparations SET status='ready',catalog=%s,bundle_hash=%s,total_screens=1,verified_screens=1 WHERE id=%s",(Jsonb(catalog),'b'*64,row['id']))
+        c.execute("UPDATE studio_ui_preparations SET status='ready',catalog=%s,bundle_hash=%s,total_screens=%s,verified_screens=%s WHERE id=%s",(Jsonb(catalog),bundle_hash or 'b'*64,len(catalog['screens']),len(catalog['screens']),row['id']))
         row=native_ui.latest(c,source)
     path=root/str(row['id']);path.mkdir();(path/'index.html').write_text('<!doctype html>')
     return row
