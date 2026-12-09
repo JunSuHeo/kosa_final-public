@@ -19,7 +19,7 @@ worker → 모델 공급자 / 허용된 로컬 저장소 / GitHub
 | `compose.yaml` | 기본 프로젝트명 `planning-studio`, db/api/worker/web |
 | `db` | PostgreSQL 17 Alpine, named volume `studio-data`, 호스트 loopback 공개 |
 | `api` | backend 이미지, uvicorn `app.main:app`, DB healthcheck 뒤 시작 |
-| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 3)개 컨테이너로 실행 |
+| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 1)개 컨테이너로 실행. 업무 대화 시작은 프로세스 안 별도 스레드 |
 | `web` | frontend 빌드 후 nginx, API healthcheck 뒤 시작 |
 | `backend/Dockerfile` | uv/Python 3.12, Git, frozen 서버 의존성, 코드·프롬프트 |
 | `infra/frontend.Dockerfile` | Node 24에서 npm ci·build, nginx로 배포 |
@@ -38,7 +38,7 @@ DEVELOPER 역할(009 migration)을 배포·롤백하는 절차는 순서가 중�
 
 2026-11-20 이 체크아웃의 관리형 Supabase 앱은 별도 `planning-studio-supabase` 프로젝트의 웹 5178/API 8014에서 실제 인증·mock AI로 검증했다. 실행 명령은 [README의 Supabase 연결](../README.md#supabase-postgresql-연결), 실제 확인 사항은 [실계정 검증](../docs/supabase-verification.md#관리형-supabase-연결-검증-2026-11-20)을 따른다. 기존 기본 프로젝트의 로컬 DB·서비스와 구분한다.
 
-팀 개발용 `make up`은 저장소 루트에서 실행한다. `.env`와 `.env.supabase`로 Supabase 앱을 실행한다. `infra/dev.compose.yaml`은 기본적으로 체크아웃 전용 프로젝트와 자동 할당 포트를 사용하고, `.env.supabase`의 `STUDIO_COMPOSE_PROJECT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT`로 기존 앱을 재사용할 수 있다. 로컬 DB는 자동 실행하지 않는다. `UI_RUNTIME_HOST_DIR`(기본 `~/.local/share/studio-ui-runtime`) 폴더가 있으면 `infra/ui-runtime.compose.yaml`과 `ui-runtime` 프로필을 더해 원본 UI 런타임 서버(기본 5190)도 띄우며, frame-ancestors 기본값은 `STUDIO_WEB_PORT`의 Studio 주소다. 폴더가 없으면 기존과 같다. 나머지 공용 명령은 [팀 개발 가이드](../../README.md#자주-쓰는-명령)를 참고한다.
+팀 개발용 `make up`은 저장소 루트에서 실행한다. `.env`와 `.env.supabase`로 Supabase 앱을 실행한다. 서비스를 올리기 전에 `manage` 컨테이너(`supabase-tools` 프로필)로 미적용 migration을 먼저 적용한다(API·worker는 필요한 migration이 없으면 시작하지 않는다). `infra/dev.compose.yaml`은 기본적으로 체크아웃 전용 프로젝트와 자동 할당 포트를 사용하고, `.env.supabase`의 `STUDIO_COMPOSE_PROJECT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT`로 기존 앱을 재사용할 수 있다. 로컬 DB는 자동 실행하지 않는다. `UI_RUNTIME_HOST_DIR`(기본 `~/.local/share/studio-ui-runtime`) 폴더가 있으면 `infra/ui-runtime.compose.yaml`과 `ui-runtime` 프로필을 더해 원본 UI 런타임 서버(기본 5190)도 띄우며, frame-ancestors 기본값은 `STUDIO_WEB_PORT`의 Studio 주소다. 폴더가 없으면 기존과 같다. 나머지 공용 명령은 [팀 개발 가이드](../../README.md#자주-쓰는-명령)를 참고한다.
 
 기존 상태를 먼저 확인한다. `.env` 원문은 로그에 출력하지 않는다.
 
@@ -60,11 +60,11 @@ cd .. && make up
 
 ## worker 여러 개 실행
 
-worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 3)개의 worker를 띄운다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
+worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 1)개의 worker를 띄운다. 사양이 넉넉한 장비는 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작(`main.py:process_start`)은 각 worker 프로세스의 별도 스레드(`worker.py:_start_loop`, 1초 간격)가 처리하므로 긴 기획 작업 중에도 기다리지 않는다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
 
 - worker마다 세션 잠금용 연결을 유지하고 처리 중 연결을 더 연다. Supabase Session pooler의 연결 상한을 넘지 않도록 수를 정한다.
 - 모델 공급자의 분당 요청 한도에 worker 수만큼 더 빨리 다가간다.
-- 하나로 되돌리려면 `STUDIO_WORKER_REPLICAS=1`로 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
+- 다시 하나로 줄이려면 `.env`의 `STUDIO_WORKER_REPLICAS`를 지우거나 1로 두고 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
 
 ## 기획 작업 대기열 배포
 
@@ -93,7 +93,7 @@ worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명�
 | `UI_RUNTIME_URL`, `UI_RUNTIME_DIR` | API 전용. 원본 UI 번들의 브라우저용 기본 URL과 읽기 전용 번들 경로. 둘 다 비면 사용 안 함 |
 | `UI_RUNTIME_HOST_DIR`, `UI_RUNTIME_PORT`, `UI_RUNTIME_FRAME_ANCESTORS` | `infra/ui-runtime.compose.yaml`(profile `ui-runtime`)의 out-root 마운트·루프백 포트(기본 5190)·허용 Studio origin |
 | `STUDIO_COMPOSE_PROJECT`, `STUDIO_DB_PORT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT` | Compose 프로젝트·포트 격리 |
-| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 3). 아래 [worker 여러 개 실행](#worker-여러-개-실행) 참고 |
+| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 1). 아래 [worker 여러 개 실행](#worker-여러-개-실행) 참고 |
 | `QUESTION_FEEDBACK_DIR` | API와 worker가 쓰는 질문 평가 디렉터리. Compose는 `/var/lib/hplanit/feedback`, `PRJ/backend/`에서 직접 실행할 때의 기본값은 `../.research/question-feedback` |
 
 API와 worker는 같은 `.env`와 주요 environment를 사용한다. 프런트엔드 `VITE_*`에는 서버 키·JWT/DB 비밀·GitHub 토큰을 넣지 않는다. 환경변수를 펼치는 `docker compose config` 등의 출력을 기록에 복사하지 않는다.

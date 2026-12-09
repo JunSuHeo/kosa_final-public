@@ -22,7 +22,7 @@ make ps
 
 - 웹/API: `make up` 출력 또는 `make ps`의 포트를 사용한다. 이 장비의 Supabase 앱은 웹 5178/API 8014다.
 - DB: `.env.supabase`의 외부 Supabase PostgreSQL. 기존 로컬 DB는 자동 실행하거나 이전하지 않는다.
-- `make up`은 DB 마이그레이션을 실행하지 않는다. `main` 갱신에 새 migration이 포함됐다면 서비스 재기동 전에 [명시적 마이그레이션 절차](docs/supabase-transition.md)를 확인한다. 011·012의 적용·동의 범위 규칙은 이 문서의 롤아웃 절차를 따른다.
+- `make up`은 서비스를 올리기 전에 관리 컨테이너(`manage`, `supabase-tools` 프로필)로 `python -m app.manage migrate`를 먼저 실행해 아직 적용하지 않은 migration을 `.env.supabase`의 DB(`MIGRATION_DATABASE_URL`, 없으면 `DATABASE_URL`)에 적용한다. 공유 DB를 쓰면 한 사람의 `make up`이 모두에게 적용되므로, 롤아웃 순서가 필요한 migration(011·012 등)은 [명시적 마이그레이션 절차](docs/supabase-transition.md)를 먼저 확인하고 `main`에 반영한다.
 - 소스: `frontend/`, `backend/app/`, `backend/migrations/`, `prompts/`
 
 `.env.example`은 공통 설정과 격리 백엔드 테스트용 mock 값을 제공한다. 브라우저 앱은 `.env.supabase`와 Supabase Compose 구성으로 실행한다. mock 인증은 백엔드 격리 검사 전용이며 브라우저 계정 저장소는 사용하지 않는다.
@@ -47,7 +47,7 @@ STUDIO_COMPOSE_PROJECT=planning-studio-supabase STUDIO_API_PORT=8014 STUDIO_WEB_
   -f compose.yaml -f infra/supabase.compose.yaml up --build -d api worker web
 ```
 
-worker는 기본 3개(`STUDIO_WORKER_REPLICAS`)로 실행되어 여러 사용자의 작업을 동시에 처리한다. 연결 상한과 되돌리는 방법은 [worker 여러 개 실행](rules/infra.md#worker-여러-개-실행)을 따른다.
+worker는 기본 1개로 실행한다. 사양이 넉넉한 장비에서 여러 사용자의 작업을 동시에 처리하려면 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작은 각 worker의 별도 스레드가 처리하므로 worker가 하나여도 긴 기획 작업 뒤에서 기다리지 않는다. 연결 상한과 되돌리는 방법은 [worker 여러 개 실행](rules/infra.md#worker-여러-개-실행)을 따른다.
 
 실제 DB·인증과 mock AI를 사용한 검증 결과 및 제한은 [Supabase 실계정 검증](docs/supabase-verification.md#관리형-supabase-연결-검증-2026-11-20)에 기록한다. 재실행에는 이 장비의 Git 제외 설정 파일이 필요하다.
 
