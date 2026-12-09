@@ -361,11 +361,12 @@ test("검토 추가 근거는 인용문 대신 코드 위치로 보이고 위치
   };
   state.queue.push(async () => ({ status: 200, body: completed }));
   await page.getByRole("button", { name: "IT 상세 검토", exact: true }).click();
-  const evidence = page.getByRole("button", { name: /src\/order\/OrderService\.java:17–32/ });
+  const evidence = page.getByRole("button", { name: "코드 근거 상세 보기" });
   await expect(evidence).toBeVisible();
-  await expect(page.getByRole("button", { name: "기존 업무 goal" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "기존 업무 제품 목표" })).toBeVisible();
   await evidence.click();
-  const target = page.getByRole("region", { name: "검토 추가 근거 위치" }).locator("#review-evidence-code-pack-1");
+  await expect(page.locator("#role-code-evidence")).toHaveAttribute("open", "");
+  const target = page.locator("#role-code-evidence #review-evidence-code-pack-1");
   await expect(target).toBeFocused();
   await expect(target).toContainText("src/order/OrderService.java:17–32");
 });
@@ -387,7 +388,7 @@ test("서버가 제외한 검토 근거는 지적마다 한 줄로 안내하고 
   await page.getByRole("button", { name: "IT 상세 검토", exact: true }).click();
   const [partly, emptied] = [page.locator(".role-finding").nth(0), page.locator(".role-finding").nth(1)];
   await expect(partly).toContainText("AI가 인용한 근거 1개가 기획·코드 발췌와 맞지 않아 제외했습니다.");
-  await expect(partly.getByRole("button", { name: "기존 업무 goal" })).toBeVisible();
+  await expect(partly.getByRole("button", { name: "기존 업무 제품 목표" })).toBeVisible();
   await expect(emptied).toContainText("근거 없음: AI가 인용한 근거가 기획·코드 발췌와 맞지 않아 모두 제외했습니다.");
   await expect(emptied.locator(".finding-evidence")).toHaveCount(0);
   await expect(emptied.locator(".finding-severity")).toHaveText("확인 필요"); // 심각도는 그대로
