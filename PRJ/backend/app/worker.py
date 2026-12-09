@@ -2,6 +2,7 @@ from . import business_readiness, native_ui, simulation_recovery, draft_structur
 import copy
 import json
 import logging
+import threading
 import time
 import uuid
 from psycopg.types.json import Jsonb
@@ -765,6 +766,16 @@ def _process_starts():
             log.error("Project start interrupted; will resume: %s type=%s", start["id"], type(exc).__name__)
 
 
+def _start_loop():
+    """Conversation starts in their own thread, so a waiting user never queues behind a long planning job."""
+    while True:
+        try:
+            _process_starts()
+        except Exception as exc:  # keep the thread alive; the next round retries
+            log.error("Project start loop error type=%s", type(exc).__name__)
+        time.sleep(1)
+
+
 def ready_jobs(c):
     return c.execute(
         "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) ORDER BY created_at LIMIT 20",
@@ -778,8 +789,8 @@ def main():
     if settings().should_migrate:
         initialize()
     job_queue.require_schema()
+    threading.Thread(target=_start_loop, name="project-starts", daemon=True).start()
     while True:
-        _process_starts()
         with connect() as c:
             analyses = c.execute(
                 "SELECT id FROM studio_code_snapshots WHERE status IN ('queued','running') ORDER BY created_at LIMIT 5"
@@ -792,7 +803,6 @@ def main():
         with connect() as c:
             jobs = ready_jobs(c)
         for job in jobs:
-            _process_starts()  # a waiting user's start goes before each planning job
             process(job["id"])
         with connect() as c:
             reviews = ready_reviews(c)

@@ -48,4 +48,5 @@
 ## 인계
 
 - 검증 에이전트: `make test` 또는 README 방식 pytest, `make e2e`(begin helper 사용 spec, pdf-planning, users, app-journey-regressions).
-- 남은 위험: live에서 모든 worker replica가 긴 기획 작업 중이면 시작 처리가 그만큼 늦어진다(루프 사이·작업 사이에서만 처리). 준비 상태 문단(`.intake-preparing`)에 전용 CSS 없음(다른 세션이 hplan.css 작업 중이라 손대지 않음).
+- 후속: [make-up-migrate](../2026-12-09-make-up-migrate/README.md)에서 대화 시작을 worker 안 별도 스레드로 옮겨 아래 첫 위험을 해소.
+- 남은 위험(해소됨): live에서 모든 worker replica가 긴 기획 작업 중이면 시작 처리가 그만큼 늦어진다(루프 사이·작업 사이에서만 처리). 준비 상태 문단(`.intake-preparing`)에 전용 CSS 없음(다른 세션이 hplan.css 작업 중이라 손대지 않음).
