@@ -14,6 +14,11 @@ MISSING_SOURCE = "지금 쓰는 업무 화면을 불러오지 못했어요. 잠�
 PREVIOUS_MISSING_SOURCE = "원본 화면을 확인할 수 없습니다. 업무 연결에서 검증된 원본 준비를 마친 뒤 해당 업무에서 대화를 시작해 주세요."
 UNSUPPORTED_CHANGE = "말씀하신 변경을 지금 쓰는 화면에 보여 주려면 화면 준비가 더 필요해요. 업무 관리자에게 알려 주세요."
 SCREEN_MISMATCH = "상세 기획의 화면이 확인된 원본과 일치하지 않습니다. 상세 기획을 다시 시도해 주세요."
+REPEATED_ANSWER = "답해 주신 내용으로 진행하지 못했어요. 같은 질문을 반복하지 않도록 여기서 멈출게요. 메뉴에 보이는 화면 이름과 바꿀 내용을 적어 다시 요청해 주세요. 계속 같은 문제가 나면 업무 관리자에게 알려 주세요."
+SCREEN_QUESTIONS = {"existing": ("target_screen", "지금 쓰는 어느 화면을 바꾸면 될까요?", "말씀하신 화면이 다음 중 어느 것인가요?"),
+                    "derived": ("reference_screen", "새 화면은 지금 쓰는 어느 화면을 참고할까요?", "참고할 화면이 다음 중 어느 것인가요?")}
+ANSWER = re.compile(r"^(.+)\n답변: (.+)$", re.MULTILINE)
+ANSWER_ENDING = re.compile(r"(?:이에요|예요|이요|입니다|에요|요|임)$")
 UNDECIDED = {"", "미정", "미정이에요", "아직미정이에요", "아직정하지않았어요", "아직정하지못했어요",
              "아직결정하지못했어요", "결정하지못했어요", "모르겠어요", "아직모르겠어요"}
 REFERENCE_REJECTION = re.compile(
@@ -88,7 +93,11 @@ def discussion_readiness(c, job, discussion_versions):
     ).fetchall()
     answered = {key.partition(":")[2] for row in earlier for decision in row["decisions"]
                 for key, value in decision["answers"].items() if decided(value)}
-    return [question for question in questions if question["key"] not in answered], None
+    answered_titles = {question_title(question["title"]) for row in earlier for decision in row["decisions"]
+                       for question in decision.get("questions", [])
+                       if decided(decision["answers"].get(question["key"], ""))}
+    return [question for question in questions if question["key"] not in answered
+            and question_title(question["title"]) not in answered_titles], None
 
 
 def remaining_questions(decision, suggested):
@@ -132,6 +141,68 @@ def has_reference_quote(quote, messages):
     return False
 
 
+def question_title(title):
+    return re.sub(r"[\s.?!]", "", title.casefold())
+
+
+def screen_text(value):
+    text = re.sub(r"[\s'\"‘’“”.,!?~]", "", value.casefold()).removeprefix("답변:")
+    return ANSWER_ENDING.sub("", text).replace("화면", "")
+
+
+def resolve_screen(text, screens):
+    """Exact title/path/ID first, then the one longest title contained in the normalized answer."""
+    if exact := resolve_reference(text, screens):
+        return exact
+    answer = screen_text(text)
+    matches = [(len(title), screen["id"]) for screen in screens
+               if len(title := screen_text(screen["title"])) >= 2 and title in answer]
+    longest = {screen_id for size, screen_id in matches if size == max(matches)[0]} if matches else set()
+    return longest.pop() if len(longest) == 1 else None
+
+
+def screen_answers(messages, decisions, kind):
+    """Decided answers to the screen question of this kind, oldest first: (asked again or narrowed, answer)."""
+    key, title, narrowed = SCREEN_QUESTIONS[kind]
+    titles = {title} | {question["title"] for decision in decisions for question in decision.get("questions", [])
+                        if question["key"].partition(":")[2] == key}
+    return [(asked == narrowed, answer.strip()) for message in messages for asked, answer in ANSWER.findall(message)
+            if (asked in titles or asked == narrowed) and decided(answer)]
+
+
+def unrepeated(questions, messages, decisions, confirmed):
+    """Drop a question already answered twice (same key or title) and the screen question its answer settled."""
+    titles = Counter(question_title(title) for message in messages
+                     for title, answer in ANSWER.findall(message) if decided(answer))
+    keys = Counter(question["key"].partition(":")[2] for decision in decisions for question in decision.get("questions", [])
+                   if decided(decision["answers"].get(question["key"], "")))
+    settled = {SCREEN_QUESTIONS[kind][0] for kind, screen_id in confirmed.items() if screen_id}
+    return [question for question in questions if titles[question_title(question["title"])] < 2
+            and keys[question["key"]] < 2 and question["key"] not in settled]
+
+
+def screen_question(kind, answers, sources, references):
+    key, title, narrowed = SCREEN_QUESTIONS[kind]
+    if any(was_narrowed for was_narrowed, _ in answers):
+        return Readiness(source_blocker=REPEATED_ANSWER).model_dump()
+    if len(answers) < 2:
+        return Readiness(questions=[Question(
+            key=key, title=title,
+            description="화면 이름이 기억나지 않으면 어느 메뉴에서 여는지, 무엇을 하는 화면인지 알려 주세요.",
+            options=reference_options(sources.values(), references),
+        )]).model_dump()
+    words = {word for _, answer in answers for word in map(screen_text, answer.split()) if len(word) >= 2}
+    counts = Counter(screen["title"] for screen in references)
+    options = [screen["title"] for screen in sources.values() if counts[screen["title"]] == 1
+               and any(word in screen_text(screen["title"]) for word in words)][:4]
+    if not options:
+        return Readiness(source_blocker=REPEATED_ANSWER).model_dump()
+    return Readiness(questions=[Question(
+        key=key, title=narrowed, description="답해 주신 내용과 비슷한 화면이에요. 맞는 화면이 없으면 화면에서 하는 일을 적어 주세요.",
+        options=options if len(options) >= 2 else [*options, OTHER_SOURCE_OPTION],
+    )]).model_dump()
+
+
 def check(result, context):
     native_context = context.get("native_ui") or {}
     sources = {screen["id"]: screen for screen in native_context.get("screens", []) if not screen.get("source_only")}
@@ -147,18 +218,28 @@ def check(result, context):
             return Readiness(source_blocker=UNSUPPORTED_CHANGE).model_dump()
         result = Readiness(screens=decisions).model_dump()
     references = native_context.get("reference_screens", list(sources.values()))
+    decisions = context.get("decisions", [])
+    answers = {kind: screen_answers(messages, decisions, kind) for kind in SCREEN_QUESTIONS}
+    pool = list({screen["id"]: screen for screen in [*references, *sources.values()]}.values())
+    confirmed = {kind: next((screen_id for _, answer in reversed(items)
+                             if (screen_id := resolve_screen(answer, pool)) in sources), None)
+                 for kind, items in answers.items()}
+    if result["questions"]:
+        result["questions"] = unrepeated(result["questions"], messages, decisions, confirmed)
+        if not result["questions"]:
+            return Readiness(source_blocker=REPEATED_ANSWER).model_dump()
     for decision in result["screens"]:
+        kind = decision["kind"]
+        derived = kind == "derived"
         source = sources.get(decision["source_screen_id"])
-        derived = decision["kind"] == "derived"
         quote = decision["reference_quote"]
-        if not source or (derived and (
-                resolve_reference(quote, references) != source["id"] or not has_reference_quote(quote, messages))):
-            return Readiness(questions=[Question(
-                key="reference_screen" if derived else "target_screen",
-                title="새 화면은 지금 쓰는 어느 화면을 참고할까요?" if derived else "지금 쓰는 어느 화면을 바꾸면 될까요?",
-                description="화면 이름이 기억나지 않으면 어느 메뉴에서 여는지, 무엇을 하는 화면인지 알려 주세요.",
-                options=reference_options(sources.values(), references),
-            )]).model_dump()
+        if not source or (derived and source["id"] != confirmed[kind] and (
+                resolve_screen(quote, references) != source["id"] or not has_reference_quote(quote, messages))):
+            # The screen the user's answer resolved to replaces an invalid choice when it is the only one of its kind.
+            if not confirmed[kind] or sum(item["kind"] == kind for item in result["screens"]) != 1:
+                return screen_question(kind, answers[kind], sources, references)
+            decision["source_screen_id"] = confirmed[kind]
+            source = sources[confirmed[kind]]
         changes = decision["native_changes"]
         elements = {element["id"]: element for element in source["elements"]}
         selects = {change["element_id"] for change in changes if change["operation"] == "control" and change["control"] == "select"}
