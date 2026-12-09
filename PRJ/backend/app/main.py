@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 import json
+import logging
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -33,6 +34,7 @@ from .source_api import router as source_router, owned_source, ready_basis, read
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
+log = logging.getLogger(__name__)
 CONVERSATION_PROMPTS = {"discuss": READINESS_DISCUSSION_VERSION, "generate": READINESS_DRAFT_VERSION}
 
 
@@ -360,47 +362,167 @@ def bounded_project_transaction(message="업무 연결 정보가 잠시 사용 �
         raise HTTPException(503, message) from None
 
 
-@app.post("/api/projects", status_code=201)
-def create_project(inp: ProjectInput, owner: User):
-    idea, title = (
+def project_text(inp):
+    return (
         inp.idea.strip() or "첨부 PDF의 업무를 기획해 주세요.",
         inp.title.strip() or (inp.idea.strip() or "PDF 업무 기획").split("\n")[0][:55],
     )
+
+
+def check_start(c, inp, owner):
+    """Unlocked checks before the question goes to the embedding server or a model: ownership or assignment,
+    the snapshot link. The locked transaction of insert_project checks everything again."""
+    origin = project(c, inp.forked_from, owner) if inp.forked_from else None
+    if inp.start_mode == "conversation":
+        *_, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
+        if inp.code_snapshot_id != snapshot["id"]:
+            raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
+    else:
+        source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
+        if native_ui.applies(source):
+            raise HTTPException(409, "연결된 업무는 원본 UI 근거 전송 범위를 확인한 게시 업무에서 대화를 시작해 주세요.")
+    if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
+        raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
+
+
+def start_basis(inp, owner, idea):
+    """Embedding, LLM pick and content rerank, with no transaction open; a failure falls back to keyword_graph evidence."""
+    vector = planning_vector(inp.code_snapshot_id, idea)
+    picks = None
+    # A conversation may pick anew; a confirmed preview only reuses its own pick (the fingerprint covers it).
+    if vector is not None:
+        picks = planning_picks(inp.code_snapshot_id, idea, call=inp.start_mode == "conversation")
+    # Likewise the content rerank: a conversation may rank anew here, outside the lock of insert_project.
+    rerank_live = settings().ai_mode == "live" and settings().source_content_rerank
+    if vector is not None and inp.start_mode == "conversation" and rerank_live:
+        def basis(rerank):
+            with connect() as c:
+                source, _, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
+                return planning_context(source, snapshot, idea, c, vector, picks, rerank)
+
+        reranked(basis, idea)
+    return vector, picks
+
+
+def same_project(c, old, inp, owner, idea, title):
+    """A retry of an existing project ID: the stored project, or 404/409 when the owner or request differs."""
+    if old["owner_id"] != owner:
+        raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+    if (old["idea"], old["title"], old["source_id"], old["code_snapshot_id"], old["forked_from"], old["start_mode"], old["planning_intent"], old["source_publication_id"]) != (
+        idea, title, inp.source_id, inp.code_snapshot_id, inp.forked_from, inp.start_mode, inp.planning_intent, inp.source_publication_id
+    ):
+        raise HTTPException(
+            409, "같은 프로젝트 ID가 다른 요청에 사용되었습니다."
+        )
+    first = c.execute("SELECT partial FROM studio_jobs WHERE project_id=%s ORDER BY created_at,id LIMIT 1", (old["id"],)).fetchone()
+    if first["partial"].get("input_attachment_ids", []) != [str(x) for x in inp.attachment_ids]:
+        raise HTTPException(409, "같은 프로젝트 ID가 다른 첨부에 사용되었습니다.")
+    return old
+
+
+def insert_project(c, inp, owner, idea, title, vector, picks):
+    """Project, revision 0 and the first job in the caller's transaction, after its ID lock and retry check."""
+    initial = empty_snapshot(title)
+    consent, scope = None, None
+    if inp.source_id:
+        # Lock order is project, then source. The forked_from foreign key also locks the origin.
+        origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
+        if inp.start_mode == "conversation":
+            context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks, cached_rerank(idea))
+            if str(inp.code_snapshot_id) != context["snapshot_id"]:
+                raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
+            consent, scope = model_consent(), publication["consent_scope"]
+            initial["design_profile"] = publication["design_profile"]
+        else:
+            source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
+            if native_ui.applies(source):
+                raise HTTPException(409, "연결된 업무는 게시 업무에서 새 대화를 시작해 주세요.")
+            context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector, picks, cached_rerank(idea))
+            consent = model_consent()
+            if consent:  # the model is bound by the fingerprint; the scope must also be echoed explicitly
+                check_confirmed_scope(inp.consent_scope)
+            if consent and inp.code_consent != source_fingerprint(context, consent, idea) and context["retrieval"] == "hybrid":
+                # The preview may have used the keyword_graph fallback; accept the same evidence it showed.
+                context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, None)
+            if consent and inp.code_consent != source_fingerprint(context, consent, idea):
+                raise HTTPException(409, "모델에 전달할 코드 범위를 확인해 주세요.")
+            # Live: confirmed through the fingerprint above. Mock: nothing leaves the server; same scope.
+            scope = CONSENT_SCOPE
+        if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
+            raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
+        initial["source_context"] = context
+        source = c.execute("SELECT * FROM studio_sources WHERE id=%s", (inp.source_id,)).fetchone()
+        native = native_ui.require_ready(c, source, inp.code_snapshot_id, publication if inp.start_mode == "conversation" else None)
+        if native:
+            initial["native_ui"] = native_ui.basis(native)
+    p = c.execute(
+        "INSERT INTO studio_projects(id,owner_id,title,idea,planning_type,source_id,code_snapshot_id,forked_from,code_model_consent,start_mode,planning_intent,source_publication_id,code_consent_scope) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+        (inp.id, owner, title, idea, "existing" if inp.source_id else "new", inp.source_id,
+         inp.code_snapshot_id, inp.forked_from, Jsonb(consent) if consent else None, inp.start_mode, inp.planning_intent, inp.source_publication_id, scope),
+    ).fetchone()
+    c.execute(
+        "INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,0,%s,'프로젝트 시작')",
+        (p["id"], Jsonb(initial)),
+    )
+    add_job(c, p, JobInput(base_version=0, kind="discuss" if inp.start_mode == "conversation" else "generate", request=idea, attachment_ids=inp.attachment_ids))
+    return p
+
+
+START_FAILED = "업무 대화를 시작하지 못했습니다. 업무 대화 시작을 다시 눌러 주세요."
+
+
+def start_view(row):
+    return {"id": row["id"], "status": row["status"], "project_id": row["id"] if row["status"] == "completed" else None,
+            "error": row["error"] if row["status"] == "failed" else None}
+
+
+def queue_start(inp, owner, idea, title, response):
+    """A published-work conversation: the worker computes the code basis and creates the project (process_start)."""
+    payload = inp.model_dump(mode="json")
+    with connect() as c:
+        # The worker takes the same ID lock before it creates the project.
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (str(inp.id),))
+        old = c.execute("SELECT * FROM studio_projects WHERE id=%s", (inp.id,)).fetchone()
+        if old:
+            return same_project(c, old, inp, owner, idea, title)
+        start = c.execute("SELECT * FROM studio_project_starts WHERE id=%s", (inp.id,)).fetchone()
+        if start and start["owner_id"] != owner:
+            raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+        if start and start["payload"] != payload:
+            raise HTTPException(409, "같은 프로젝트 ID가 다른 요청에 사용되었습니다.")
+        response.status_code = 202
+        if start and start["status"] != "failed":
+            return start_view(start)
+        check_start(c, inp, owner)
+        for attachment_id in inp.attachment_ids:
+            if attachments.owned(c, attachment_id, owner)["project_id"]:
+                raise HTTPException(404, "첨부 파일을 찾을 수 없습니다.")
+        # A failed start retried with the same request queues again.
+        return start_view(c.execute(
+            "INSERT INTO studio_project_starts(id,owner_id,payload) VALUES (%s,%s,%s) "
+            "ON CONFLICT (id) DO UPDATE SET status='queued',error=NULL,updated_at=now() RETURNING *",
+            (inp.id, owner, Jsonb(payload)),
+        ).fetchone())
+
+
+@app.post("/api/projects", status_code=201)
+def create_project(inp: ProjectInput, owner: User, response: Response):
+    idea, title = project_text(inp)
     if len(idea) < 3 and not inp.attachment_ids:
         raise HTTPException(422, "아이디어를 세 글자 이상 입력해 주세요.")
+    if inp.start_mode == "conversation":
+        return queue_start(inp, owner, idea, title, response)
     vector = picks = None
     if inp.source_id:
-        # Unlocked checks before the question goes to the embedding server: retries, ownership or assignment,
-        # the snapshot link. The locked transaction below checks everything again.
         with connect() as c:
             retry = c.execute("SELECT 1 FROM studio_projects WHERE id=%s", (inp.id,)).fetchone()
+            if not retry and c.execute("SELECT 1 FROM studio_project_starts WHERE id=%s", (inp.id,)).fetchone():
+                raise HTTPException(409, "같은 프로젝트 ID가 다른 요청에 사용되었습니다.")
             if not retry:
-                origin = project(c, inp.forked_from, owner) if inp.forked_from else None
-                if inp.start_mode == "conversation":
-                    *_, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
-                    if inp.code_snapshot_id != snapshot["id"]:
-                        raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
-                else:
-                    source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
-                    if native_ui.applies(source):
-                        raise HTTPException(409, "연결된 업무는 원본 UI 근거 전송 범위를 확인한 게시 업무에서 대화를 시작해 주세요.")
-                if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
-                    raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
-        # Embed with no transaction open; a failure falls back to keyword_graph evidence.
+                check_start(c, inp, owner)
         if not retry:
-            vector = planning_vector(inp.code_snapshot_id, idea)
-            # A conversation may pick anew; a confirmed preview only reuses its own pick (the fingerprint covers it).
-            if vector is not None:
-                picks = planning_picks(inp.code_snapshot_id, idea, call=inp.start_mode == "conversation")
-            # Likewise the content rerank: a conversation may rank anew here, outside the lock below.
-            rerank_live = settings().ai_mode == "live" and settings().source_content_rerank
-            if vector is not None and inp.start_mode == "conversation" and rerank_live:
-                def basis(rerank):
-                    with connect() as c:
-                        source, _, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
-                        return planning_context(source, snapshot, idea, c, vector, picks, rerank)
-
-                reranked(basis, idea)
+            vector, picks = start_basis(inp, owner, idea)
     with bounded_project_transaction() as c:
         # Lock even an absent UUID so identical client retries serialize.
         c.execute(
@@ -410,63 +532,70 @@ def create_project(inp: ProjectInput, owner: User):
             "SELECT * FROM studio_projects WHERE id=%s", (inp.id,)
         ).fetchone()
         if old:
-            if old["owner_id"] != owner:
-                raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
-            if (old["idea"], old["title"], old["source_id"], old["code_snapshot_id"], old["forked_from"], old["start_mode"], old["planning_intent"], old["source_publication_id"]) != (
-                idea, title, inp.source_id, inp.code_snapshot_id, inp.forked_from, inp.start_mode, inp.planning_intent, inp.source_publication_id
-            ):
-                raise HTTPException(
-                    409, "같은 프로젝트 ID가 다른 요청에 사용되었습니다."
-                )
-            first = c.execute("SELECT partial FROM studio_jobs WHERE project_id=%s ORDER BY created_at,id LIMIT 1", (old["id"],)).fetchone()
-            if first["partial"].get("input_attachment_ids", []) != [str(x) for x in inp.attachment_ids]:
-                raise HTTPException(409, "같은 프로젝트 ID가 다른 첨부에 사용되었습니다.")
-            return old
-        initial = empty_snapshot(title)
-        consent, scope = None, None
-        if inp.source_id:
-            # Lock order is project, then source. The forked_from foreign key also locks the origin.
-            origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
-            if inp.start_mode == "conversation":
-                context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks, cached_rerank(idea))
-                if str(inp.code_snapshot_id) != context["snapshot_id"]:
-                    raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
-                consent, scope = model_consent(), publication["consent_scope"]
-                initial["design_profile"] = publication["design_profile"]
-            else:
-                source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
-                if native_ui.applies(source):
-                    raise HTTPException(409, "연결된 업무는 게시 업무에서 새 대화를 시작해 주세요.")
-                context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, vector, picks, cached_rerank(idea))
-                consent = model_consent()
-                if consent:  # the model is bound by the fingerprint; the scope must also be echoed explicitly
-                    check_confirmed_scope(inp.consent_scope)
-                if consent and inp.code_consent != source_fingerprint(context, consent, idea) and context["retrieval"] == "hybrid":
-                    # The preview may have used the keyword_graph fallback; accept the same evidence it showed.
-                    context = ready_basis(c, inp.source_id, inp.code_snapshot_id, owner, idea, None)
-                if consent and inp.code_consent != source_fingerprint(context, consent, idea):
-                    raise HTTPException(409, "모델에 전달할 코드 범위를 확인해 주세요.")
-                # Live: confirmed through the fingerprint above. Mock: nothing leaves the server; same scope.
-                scope = CONSENT_SCOPE
-            if origin and (origin["source_id"] != inp.source_id or origin["code_snapshot_id"] == inp.code_snapshot_id):
-                raise HTTPException(409, "같은 저장소의 새 코드 스냅샷으로만 분기할 수 있습니다.")
-            initial["source_context"] = context
-            source = c.execute("SELECT * FROM studio_sources WHERE id=%s", (inp.source_id,)).fetchone()
-            native = native_ui.require_ready(c, source, inp.code_snapshot_id, publication if inp.start_mode == "conversation" else None)
-            if native:
-                initial["native_ui"] = native_ui.basis(native)
-        p = c.execute(
-            "INSERT INTO studio_projects(id,owner_id,title,idea,planning_type,source_id,code_snapshot_id,forked_from,code_model_consent,start_mode,planning_intent,source_publication_id,code_consent_scope) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
-            (inp.id, owner, title, idea, "existing" if inp.source_id else "new", inp.source_id,
-             inp.code_snapshot_id, inp.forked_from, Jsonb(consent) if consent else None, inp.start_mode, inp.planning_intent, inp.source_publication_id, scope),
+            return same_project(c, old, inp, owner, idea, title)
+        if c.execute("SELECT 1 FROM studio_project_starts WHERE id=%s", (inp.id,)).fetchone():
+            raise HTTPException(409, "같은 프로젝트 ID가 다른 요청에 사용되었습니다.")
+        return insert_project(c, inp, owner, idea, title, vector, picks)
+
+
+@app.get("/api/projects/starts/{start_id}")
+def get_project_start(start_id: UUID, owner: User):
+    with connect() as c:
+        row = c.execute("SELECT * FROM studio_project_starts WHERE id=%s AND owner_id=%s", (start_id, owner)).fetchone()
+    if not row:
+        raise HTTPException(404, "업무 대화 시작 요청을 찾을 수 없습니다.")
+    return start_view(row)
+
+
+def process_start(start_id):
+    """Worker side of queue_start; the session lock keeps one worker per start, a restart resumes a running one."""
+    with connect() as lease:
+        lease.autocommit = True
+        if not lease.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,5)) AS locked", (str(start_id),)).fetchone()["locked"]:
+            return
+        try:
+            _process_start(start_id)
+        finally:
+            lease.execute("SELECT pg_advisory_unlock(hashtextextended(%s,5))", (str(start_id),))
+
+
+def _process_start(start_id):
+    with connect() as c:
+        row = c.execute(
+            "UPDATE studio_project_starts SET status='running',attempts=attempts+1,updated_at=now() "
+            "WHERE id=%s AND status IN ('queued','running') RETURNING *", (start_id,),
         ).fetchone()
-        c.execute(
-            "INSERT INTO studio_revisions(project_id,version,snapshot,summary) VALUES (%s,0,%s,'프로젝트 시작')",
-            (p["id"], Jsonb(initial)),
-        )
-        add_job(c, p, JobInput(base_version=0, kind="discuss" if inp.start_mode == "conversation" else "generate", request=idea, attachment_ids=inp.attachment_ids))
-        return p
+    if not row:
+        return
+
+    def finish(status, error=None):
+        with connect() as c:
+            c.execute("UPDATE studio_project_starts SET status=%s,error=%s,updated_at=now() WHERE id=%s AND status='running'",
+                      (status, error, start_id))
+
+    try:
+        inp, owner = ProjectInput.model_validate(row["payload"]), row["owner_id"]
+        idea, title = project_text(inp)
+        # Model calls are at-least-once: a restart or a lock retry computes the basis again.
+        vector, picks = start_basis(inp, owner, idea)
+        with connect() as c:
+            # Not a user wait: a busy source row sends the start back to the queue instead of failing it.
+            c.execute("SET LOCAL lock_timeout = '3s'")
+            c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,1))", (str(inp.id),))
+            old = c.execute("SELECT * FROM studio_projects WHERE id=%s", (inp.id,)).fetchone()
+            if old:
+                same_project(c, old, inp, owner, idea, title)
+            else:
+                insert_project(c, inp, owner, idea, title, vector, picks)
+            c.execute("UPDATE studio_project_starts SET status='completed',error=NULL,updated_at=now() WHERE id=%s", (start_id,))
+    except LockNotAvailable:
+        finish("queued")
+    except HTTPException as error:
+        finish("failed", str(error.detail)[:500])
+    except Exception as error:
+        # Do not log requests, model responses or provider exceptions.
+        log.warning("project_start_failed start=%s type=%s", start_id, type(error).__name__)
+        finish("failed", START_FAILED)
 
 
 @app.patch("/api/projects/{project_id}")

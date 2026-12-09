@@ -4,7 +4,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from app import source_api, worker
+from app import main, source_api, worker
 from app.config import settings
 from app.db import connect
 from app.generation import ModelError
@@ -39,10 +39,19 @@ def setup_business(client, repos):
     publication, _ = publish(client, source, snapshot["id"])
     body = source_body(source, snapshot, start_mode="conversation", source_publication_id=publication["id"],
                        idea="발주 담당자가 주문을 확인한 뒤 승인하도록 업무를 개선하고 싶어요.")
-    result = client.post("/api/projects", json=body)
-    assert result.status_code == 201, result.text
-    pid = result.json()["id"]
+    pid = start(client, body)
     return pid, source, snapshot, body
+
+
+def start(client, body, headers=None):
+    """A business conversation start: 202 at once, then the worker creates the project. Returns its ID."""
+    queued = client.post("/api/projects", json=body, headers=headers)
+    assert queued.status_code == 202, queued.text
+    assert queued.json() == {"id": body["id"], "status": "queued", "project_id": None, "error": None}
+    main.process_start(body["id"])
+    status = client.get(f"/api/projects/starts/{body['id']}", headers=headers).json()
+    assert status["status"] == "completed", status
+    return status["project_id"]
 
 
 def job(client, pid, kind, request="정리한 업무로 기획해 주세요", proposal=None, **fields):
@@ -245,8 +254,7 @@ def test_publication_model_change_still_starts_conversation_with_current_model(c
     monkeypatch.setattr(settings(), "llm_provider", "openrouter")
     current = {"provider": "openrouter", "model": settings().model}
     new_id = str(uuid4())
-    result = client.post("/api/projects", json={**body, "id": new_id})
-    assert result.status_code == 201, result.text
+    start(client, {**body, "id": new_id})
     with connect() as c:
         row = c.execute("SELECT code_model_consent, code_consent_scope FROM studio_projects WHERE id=%s", (new_id,)).fetchone()
     assert row["code_model_consent"] == current and row["code_consent_scope"] == source_api.CONSENT_SCOPE
@@ -300,9 +308,7 @@ def test_pinned_v1_discussion_keeps_previous_contract():
 def test_clear_request_returns_one_short_draft_without_generating_artifacts(client, repos, monkeypatch):
     pid, _, _, body = setup_business(client, repos)
     request = "생산계획 등록 화면의 비고를 목록에서 선택하고, 항목을 등록·수정·삭제하고 싶어요."
-    response = client.post("/api/projects", json={**body, "id": str(uuid4()), "idea": request})
-    assert response.status_code == 201
-    pid = response.json()["id"]
+    pid = start(client, {**body, "id": str(uuid4()), "idea": request})
     original = worker.generate
     calls = []
     def capture(stage, context, job):
@@ -392,17 +398,128 @@ def test_question_description_compatible(extra):
     assert question.options == payload["options"]
 
 
-def test_start_conversation_can_retry_same_request_after_source_lock(client, repos):
+def test_start_conversation_requeues_after_source_lock(client, repos):
     _, source, _, body = setup_business(client, repos)
     body = {**body, "id": str(uuid4())}
     with connect() as blocker:
         blocker.execute("SELECT id FROM studio_sources WHERE id=%s FOR UPDATE", (source,))
-        response = client.post("/api/projects", json=body)
-        assert response.status_code == 503, response.text
-        assert "다시 눌러" in response.json()["detail"]
-    created = client.post("/api/projects", json=body)
-    assert created.status_code == 201, created.text
+        assert client.post("/api/projects", json=body).status_code == 202  # unlocked checks only
+        main.process_start(body["id"])
+        with connect() as c:
+            row = c.execute("SELECT status,attempts FROM studio_project_starts WHERE id=%s", (body["id"],)).fetchone()
+            assert (row["status"], row["attempts"]) == ("queued", 1)
+            assert not c.execute("SELECT 1 FROM studio_projects WHERE id=%s", (body["id"],)).fetchone()
+    main.process_start(body["id"])
+    assert client.get(f"/api/projects/starts/{body['id']}").json()["status"] == "completed"
     retry = client.post("/api/projects", json=body)
-    assert retry.status_code == 201 and created.json()["id"] == retry.json()["id"]
+    assert retry.status_code == 201 and retry.json()["id"] == body["id"]
     with connect() as c:
         assert c.execute("SELECT count(*) AS n FROM studio_jobs WHERE project_id=%s", (body["id"],)).fetchone()["n"] == 1
+
+
+def test_conversation_start_queues_without_model_calls_and_is_idempotent(client, repos, monkeypatch):
+    _, source, _, body = setup_business(client, repos)
+    body = {**body, "id": str(uuid4())}
+    calls = []
+    for name in ("planning_vector", "planning_picks", "reranked"):
+        monkeypatch.setattr(main, name, lambda *args, name=name, **kwargs: calls.append(name))
+    bob = {"Authorization": "Bearer local:bob"}
+    queued = client.post("/api/projects", json=body)
+    assert queued.status_code == 202 and queued.json()["status"] == "queued", queued.text
+    assert calls == []
+    with connect() as c:
+        assert not c.execute("SELECT 1 FROM studio_projects WHERE id=%s", (body["id"],)).fetchone()
+    # The same request returns the same start; another request or another user with the ID is refused.
+    assert client.post("/api/projects", json=body).json() == queued.json()
+    assert client.post("/api/projects", json={**body, "idea": "다른 업무 요청입니다."}).status_code == 409
+    assert client.post("/api/projects", json=body, headers=bob).status_code == 404
+    assert client.get(f"/api/projects/starts/{body['id']}", headers=bob).status_code == 404
+    assert client.get(f"/api/projects/starts/{uuid4()}").status_code == 404
+    # A direct generation cannot reuse a start's ID.
+    direct = {key: value for key, value in body.items() if key not in {"start_mode", "source_publication_id"}}
+    assert client.post("/api/projects", json=direct).status_code == 409
+    main.process_start(body["id"])
+    assert calls == ["planning_vector"]  # the worker computes the basis (no vector: no pick or rerank)
+    status = client.get(f"/api/projects/starts/{body['id']}").json()
+    assert status == {"id": body["id"], "status": "completed", "project_id": body["id"], "error": None}
+    retry = client.post("/api/projects", json=body)
+    assert retry.status_code == 201 and retry.json()["id"] == body["id"]
+    assert client.post("/api/projects", json=body, headers=bob).status_code == 404
+    assert bundle(client, body["id"])["job"]["kind"] == "discuss"
+    with connect() as c:
+        assert c.execute("SELECT count(*) AS n FROM studio_jobs WHERE project_id=%s", (body["id"],)).fetchone()["n"] == 1
+
+
+def test_worker_start_applies_llm_pick_and_rerank(client, repos, monkeypatch):
+    from app import generation, repositories
+    _, source, snapshot, body = setup_business(client, repos)
+    body = {**body, "id": str(uuid4())}
+    config = settings()
+    for name, value in (("ai_mode", "live"), ("llm_provider", "openrouter"), ("source_hybrid_retrieval", True),
+                        ("source_llm_pick", True), ("source_content_rerank", True)):
+        monkeypatch.setattr(config, name, value)
+    monkeypatch.setattr(main, "planning_vector", lambda snapshot_id, request: "[1,0]")
+    real, seen = repositories.planning_context, []
+
+    def context(source, snapshot, idea, c=None, vector=repositories.EMBED, picks=None, rerank=None):
+        candidates = sorted(snapshot["analysis"]["files"])[:2]
+        seen.append((picks, candidates, rerank(snapshot, candidates) if rerank else None))
+        return real(source, snapshot, idea)
+
+    monkeypatch.setattr(main, "planning_context", context)
+    monkeypatch.setattr(source_api, "planning_context", context)
+    prompts = []
+
+    def completion(system, user, max_tokens, timeout):
+        prompts.append(system)
+        if system == repositories.LLM_PICK_SYSTEM:
+            files = sorted(snapshot_files)
+            return '{"paths": ["%s"]}' % files[0]
+        listed = [line.split(". ", 1)[1] for line in user.split("\n") if line.startswith("### ")]
+        return '{"paths": %s}' % str(listed[::-1]).replace("'", '"')
+
+    with connect() as c:
+        snapshot_files = [entry["path"] for entry in c.execute(
+            "SELECT analysis->'manifest' AS m FROM studio_code_snapshots WHERE id=%s", (snapshot["id"],)).fetchone()["m"]]
+    monkeypatch.setattr(generation, "json_completion", completion)
+    assert client.post("/api/projects", json=body).status_code == 202
+    assert prompts == []  # the request never calls a model
+    main.process_start(body["id"])
+    assert prompts == [repositories.LLM_PICK_SYSTEM, repositories.RERANK_SYSTEM]
+    assert client.get(f"/api/projects/starts/{body['id']}").json()["status"] == "completed"
+    picks, candidates, ranking = seen[-1]  # the locked transaction reuses the worker's pick and rerank
+    assert picks == [sorted(snapshot_files)[0]] and len(candidates) == 2 and ranking == candidates[::-1]
+
+
+def test_failed_start_reports_message_and_can_retry(client, repos, monkeypatch):
+    _, source, _, body = setup_business(client, repos)
+    body = {**body, "id": str(uuid4())}
+    assert client.post("/api/projects", json=body).status_code == 202
+    with connect() as c:
+        publication = c.execute("SELECT publication_id FROM studio_sources WHERE id=%s", (source,)).fetchone()["publication_id"]
+        c.execute("UPDATE studio_sources SET publication_id=NULL WHERE id=%s", (source,))
+    main.process_start(body["id"])
+    status = client.get(f"/api/projects/starts/{body['id']}").json()
+    assert status["status"] == "failed" and status["project_id"] is None
+    assert status["error"] == "업무 기준이 변경되었습니다. 업무를 다시 선택해 주세요."
+    with connect() as c:
+        c.execute("UPDATE studio_sources SET publication_id=%s WHERE id=%s", (publication, source))
+    # The same request after a failure queues again; the worker then creates the project.
+    assert client.post("/api/projects", json=body).json()["status"] == "queued"
+    main.process_start(body["id"])
+    assert client.get(f"/api/projects/starts/{body['id']}").json()["status"] == "completed"
+
+
+def test_unexpected_start_failure_hides_details(client, repos, monkeypatch, caplog):
+    _, _, _, body = setup_business(client, repos)
+    body = {**body, "id": str(uuid4())}
+    assert client.post("/api/projects", json=body).status_code == 202
+
+    def broken(*args):
+        raise RuntimeError("secret provider detail")
+
+    monkeypatch.setattr(main, "start_basis", broken)
+    main.process_start(body["id"])
+    status = client.get(f"/api/projects/starts/{body['id']}").json()
+    assert status["status"] == "failed" and status["error"] == main.START_FAILED
+    assert "secret provider detail" not in caplog.text and "type=RuntimeError" in caplog.text

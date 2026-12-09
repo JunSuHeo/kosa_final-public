@@ -8,7 +8,7 @@ from app import generation, worker
 from app.config import settings
 from app.db import connect
 from app.question_feedback import FILENAME, reference_cases
-from test_business_planning import job, repos, setup_business
+from test_business_planning import job, repos, setup_business, start
 from test_studio import bundle
 
 pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
@@ -85,9 +85,7 @@ def test_feedback_with_no_cards_retries_and_serializes_submissions(client, repos
 
     monkeypatch.setattr(worker, "generate", without_questions)
     first_id, _, _, project_input = setup_business(client, repos)
-    second = client.post("/api/projects", json={**project_input, "id": str(uuid4()), "idea": "두 번째 기획 설명을 입력합니다."})
-    assert second.status_code == 201, second.text
-    second_id = second.json()["id"]
+    second_id = start(client, {**project_input, "id": str(uuid4()), "idea": "두 번째 기획 설명을 입력합니다."})
     first, second = [first_draft(client, project_id) for project_id in (first_id, second_id)]
     assert first["question_feedback"]["question_count"] == second["question_feedback"]["question_count"] == 0
     first_proposal, second_proposal = first["proposal"]["id"], second["proposal"]["id"]
@@ -155,8 +153,7 @@ def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generatio
     proposal_id = current["proposal"]["id"]
     assert client.post(feedback_url(project_id, proposal_id), json={"result": "appropriate"}).status_code == 200
     next_project = str(uuid4())
-    queued = client.post("/api/projects", json={**project_input, "id": next_project, "idea": "새 업무 설명을 시작할게요."})
-    assert queued.status_code == 201, queued.text
+    start(client, {**project_input, "id": next_project, "idea": "새 업무 설명을 시작할게요."})
     queued = bundle(client, next_project)["job"]
     with connect() as c:
         c.execute("UPDATE studio_jobs SET ai_mode='live' WHERE id IN (%s,%s)", (queued["id"], current["job"]["id"]))

@@ -168,6 +168,8 @@ export type Project = {
   conversation_brief?: ConversationBrief | null;
   source_publication_id?: string | null;
 };
+// Business conversation start (POST /api/projects 202); the worker creates the project.
+export type ProjectStart = { id: string; status: "queued" | "running" | "completed" | "failed"; project_id: string | null; error: string | null };
 export type Question = { key: string; title: string; description?: string | null; options: string[] };
 export type Job = {
   id: string;

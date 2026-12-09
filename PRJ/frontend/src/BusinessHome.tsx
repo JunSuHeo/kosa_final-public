@@ -10,14 +10,15 @@ import {
   Search,
   Settings2,
 } from "lucide-react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { accountService, type Identity } from "./accounts";
-import { DRAFT_SAVE_FAILED, tabDraftKey, useTabDraft } from "./drafts";
+import { DRAFT_SAVE_FAILED, readTabDraft, tabDraftKey, useTabDraft } from "./drafts";
 import SharedProjects from "./SharedProjects";
 import type {
   Health,
   PlanningIntent,
   Project,
+  ProjectStart,
   BusinessSource as Source,
 } from "./types";
 
@@ -318,6 +319,7 @@ export function Intake({
   health,
   onHome,
   onCreate,
+  onStarted,
   onError,
   working,
   draftOwner,
@@ -327,7 +329,8 @@ export function Intake({
   onHome: () => void;
   accountMenu: ReactNode;
   navigation: ReactNode;
-  onCreate: (text: string, source: Source, intent: PlanningIntent, attachmentIds: string[]) => Promise<boolean>;
+  onCreate: (text: string, source: Source, intent: PlanningIntent, attachmentIds: string[]) => Promise<"done" | "started" | false>;
+  onStarted: (sourceId: string, projectId: string) => void;
   onError: (e: unknown) => void;
   working: boolean;
 }) {
@@ -340,13 +343,53 @@ export function Intake({
       ? params.get("intent")
       : "improve"
   ) as PlanningIntent;
-  const [draft, setDraft, clearDraft, saveFailed] = useTabDraft(
-    tabDraftKey(draftOwner, "intake", sourceId || "none"),
+  const draftKey = tabDraftKey(draftOwner, "intake", sourceId || "none");
+  const [draft, setDraft, clearDraft, saveFailed] = useTabDraft<{ text: string; intent: PlanningIntent; operation?: { id: string; accepted?: boolean } }>(
+    draftKey,
     { text: "", intent: initialIntent },
   );
   const { text, intent } = draft;
   const [files, setFiles, clearFiles, fileSaveFailed] = useTabDraft<Attachment[]>(tabDraftKey(draftOwner, "intake-files", sourceId || "none"), []);
   const [uploading, setUploading] = useState(false);
+  // An accepted start (202) survives a reload through the tab draft; the worker creates the project.
+  const startId = draft.operation?.accepted ? draft.operation.id : null;
+  const [startError, setStartError] = useState("");
+  const [startRound, setStartRound] = useState(0);
+  const preparing = !!startId && !startError;
+  const busy = working || preparing;
+  useEffect(() => {
+    if (!startId || !sourceId) return;
+    const controller = new AbortController();
+    let timer = 0;
+    async function poll() {
+      try {
+        const start = await api<ProjectStart>(`/api/projects/starts/${startId}`, undefined, undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        if (start.status === "completed" && start.project_id) {
+          clearDraft(); clearFiles();
+          onStarted(sourceId!, start.project_id);
+          return;
+        }
+        if (start.status === "failed") {
+          setStartError(start.error || "업무 대화를 시작하지 못했습니다. 업무 대화 시작을 다시 눌러 주세요.");
+          return;
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setDraft((current) => ({ text: current.text, intent: current.intent }));
+          return;
+        }
+        onError(error);
+      }
+      timer = window.setTimeout(poll, 1300);
+    }
+    void poll();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [startId, startRound, sourceId]);
   useEffect(() => {
     api<Source[]>("/api/sources")
       .then((data) => setSource(data.find((s) => s.id === sourceId) || null))
@@ -395,13 +438,19 @@ export function Intake({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!working && !uploading && source && (text.trim().length >= 3 || files.length) && await onCreate(text.trim(), source, intent, files.map((file) => file.id))) {
+              if (busy || uploading || !source || (text.trim().length < 3 && !files.length)) return;
+              setStartError("");
+              const result = await onCreate(text.trim(), source, intent, files.map((file) => file.id));
+              if (result === "done") {
                 clearDraft(); clearFiles();
+              } else if (result === "started") {
+                setDraft(readTabDraft(draftKey, draft));  // the accepted operation App saved
+                setStartRound((round) => round + 1);
               }
             }}
           >
             <label htmlFor="planning-intent">기획 유형 (선택)</label>
-            <select id="planning-intent" value={intent} disabled={working} onChange={(e) => setDraft({ ...draft, intent: e.target.value as PlanningIntent })}>
+            <select id="planning-intent" value={intent} disabled={busy} onChange={(e) => setDraft({ ...draft, intent: e.target.value as PlanningIntent })}>
               {Object.entries(intentLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
             <label htmlFor="first-message">업무 설명</label>
@@ -411,18 +460,24 @@ export function Intake({
               onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               maxLength={8000}
               placeholder="현재 업무와 바꾸고 싶은 점을 편하게 적어 주세요."
-              disabled={working}
+              disabled={busy}
             />
-            <AttachmentPicker files={files} onChange={setFiles} onBusy={setUploading} disabled={working} />
+            <AttachmentPicker files={files} onChange={setFiles} onBusy={setUploading} disabled={busy} />
+            {preparing && (
+              <p className="intake-preparing" role="status">
+                <LoaderCircle className="spin" size={16} /> 관련 코드를 찾는 중이에요. 준비가 끝나면 대화 화면으로 이동합니다.
+              </p>
+            )}
+            {startError && <p className="job-error" role="alert">{startError}</p>}
             <div className="intake-actions">
               {saveFailed || fileSaveFailed
                 ? <span role="alert">{DRAFT_SAVE_FAILED}</span>
                 : <span>입력한 내용은 이 탭에서 임시 저장됩니다.</span>}
               <button
                 className="primary"
-                disabled={working || uploading || !source || (text.trim().length < 3 && !files.length)}
+                disabled={busy || uploading || !source || (text.trim().length < 3 && !files.length)}
               >
-                {working ? (
+                {busy ? (
                   <LoaderCircle size={16} className="spin" />
                 ) : (
                   <ArrowRight size={16} />

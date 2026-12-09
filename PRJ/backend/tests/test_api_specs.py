@@ -58,6 +58,11 @@ def test_approval_and_fork_do_not_deadlock(client, repos, monkeypatch, mode):
     if mode == "conversation":
         publication, _ = publish(client, source, snapshot["id"])
         fork.update(start_mode="conversation", source_publication_id=publication["id"])
+        # The request only queues; the worker's locked creation meets the approval.
+        assert client.post("/api/projects", json=fork).status_code == 202
+        create = lambda: main.process_start(fork["id"])
+    else:
+        create = lambda: client.post("/api/projects", json=fork)
     project_locked, fork_waiting = Event(), Event()
 
     def enqueue(*args):
@@ -69,7 +74,7 @@ def test_approval_and_fork_do_not_deadlock(client, repos, monkeypatch, mode):
     with ThreadPoolExecutor(2) as pool:
         approval = pool.submit(approve, client, pid, proposal)
         assert project_locked.wait(10)
-        creation = pool.submit(client.post, "/api/projects", json=fork)
+        creation = pool.submit(create)
         # Approval holds the project row; continue only once the fork is really waiting for it.
         deadline = time.monotonic() + 8
         waiting = False
@@ -80,7 +85,11 @@ def test_approval_and_fork_do_not_deadlock(client, repos, monkeypatch, mode):
         fork_waiting.set()
         assert waiting
         assert approval.result(timeout=15).status_code == 200
-        assert creation.result(timeout=15).status_code == 201
+        created = creation.result(timeout=15)
+        if mode == "conversation":
+            assert client.get(f"/api/projects/starts/{fork['id']}").json()["status"] == "completed"
+        else:
+            assert created.status_code == 201
     assert [r["version"] for r in rows(pid)] == [1]
 
 

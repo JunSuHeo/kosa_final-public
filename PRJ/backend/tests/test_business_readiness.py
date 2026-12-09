@@ -6,7 +6,7 @@ import pytest
 from app import business_readiness, worker
 from uuid import uuid4
 from app.db import connect
-from test_business_planning import job, publish, setup_business
+from test_business_planning import job, publish, setup_business, start
 from test_native_ui import mes, ready
 from test_source_planning import repos, source_body
 from test_studio import bundle
@@ -21,11 +21,9 @@ def conversation(client, mes, monkeypatch, idea, **preparation):
     monkeypatch.setattr("app.source_api.planning_context", lambda *args, **kwargs: context)
     monkeypatch.setattr("app.main.planning_vector", lambda *args: None)
     publication, _ = publish(client, source, snapshot)
-    response = client.post("/api/projects", json=source_body(
+    pid = start(client, source_body(
         source, {"id": snapshot}, start_mode="conversation", source_publication_id=publication["id"], idea=idea,
     ))
-    assert response.status_code == 201, response.text
-    pid = response.json()["id"]
     worker.process(bundle(client, pid)["job"]["id"])
     return pid
 
@@ -335,7 +333,7 @@ def test_discussion_format_repair_preserves_draft(client, mes, monkeypatch, bad_
     source, snapshot, _ = mes
     body = source_body(source, {"id": snapshot}, start_mode="conversation", idea=request,
                        source_publication_id=baseline["project"]["source_publication_id"])
-    pid = client.post("/api/projects", json=body).json()["id"]
+    pid = start(client, body)
     queued = bundle(client, pid)
     calls = []
     live = generation.settings().model_copy(update={"ai_mode": "live", "llm_provider": "openrouter"})

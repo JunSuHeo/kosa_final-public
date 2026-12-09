@@ -70,7 +70,7 @@ def transfer(source_url, target_url, transfer_id, *, apply=False):
         if origin == destination:
             raise ValueError('원본과 대상 DB가 같습니다.')
         target.execute('SELECT pg_advisory_xact_lock(247317)')
-        for table in ('studio_jobs', 'studio_reviews', 'studio_code_snapshots', 'studio_api_specs'):
+        for table in ('studio_jobs', 'studio_reviews', 'studio_code_snapshots', 'studio_api_specs', 'studio_project_starts'):
             if source.execute(sql.SQL("SELECT 1 FROM {} WHERE status=ANY(%s) LIMIT 1").format(sql.Identifier(table)),
                               (POLLABLE if table == 'studio_jobs' else ['queued', 'running'],)).fetchone():
                 raise ValueError('진행 중인 작업을 마친 뒤 쓰기와 Worker를 중지해 주세요.')

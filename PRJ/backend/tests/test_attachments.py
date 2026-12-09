@@ -13,7 +13,7 @@ from app.db import connect
 from app.planning import validate_evidence
 from app.schema import validate_snapshot
 from test_source_planning import repos
-from test_business_planning import setup_business, job
+from test_business_planning import setup_business, job, start
 from test_studio import bundle, approve
 from test_accounts import auth_server, create as create_account
 
@@ -48,9 +48,7 @@ def upload(client, data=None, name="requirements.pdf", id=None):
 def project_with_file(client, repos, file_id):
     _, _, _, body = setup_business(client, repos)
     body.update(id=str(uuid4()), idea="", attachment_ids=[file_id])
-    result = client.post("/api/projects", json=body)
-    assert result.status_code == 201, result.text
-    return result.json()["id"], body
+    return start(client, body), body
 
 
 def test_upload_idempotence_private_download_and_delete(client):

@@ -452,7 +452,11 @@ def test_published_work_checks_assignment_and_snapshot_before_embedding(client, 
     assert client.post("/api/projects", json=mismatch).status_code == 409
     assert calls == []
     assert client.put(f"/api/sources/{source}/assignments/user1").status_code == 200
-    assert client.post("/api/projects", json={**body, "id": str(uuid4())}, headers=user).status_code == 201
+    start_id = str(uuid4())
+    assert client.post("/api/projects", json={**body, "id": start_id}, headers=user).status_code == 202
+    assert calls == []  # the request only queues; the worker embeds with no transaction open
+    main.process_start(start_id)
+    assert client.get(f"/api/projects/starts/{start_id}", headers=user).json()["status"] == "completed"
     assert calls == [0]
 
 

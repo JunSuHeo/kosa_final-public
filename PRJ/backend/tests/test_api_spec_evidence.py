@@ -366,14 +366,12 @@ def test_consent_scope_is_recorded_and_part_of_the_fingerprint(client, repos):
 
 
 def test_project_from_an_older_publication_keeps_the_older_scope(client, repos):
-    from test_business_planning import setup_business
+    from test_business_planning import setup_business, start
     pid, source, _, body = setup_business(client, repos)
     with connect() as c:  # a publication confirmed before 011 has no scope
         c.execute("SET session_replication_role=replica")
         c.execute("UPDATE studio_source_publications SET consent_scope=NULL WHERE source_id=%s", (source,))
-    result = client.post("/api/projects", json={**body, "id": str(uuid4())})
-    assert result.status_code == 201, result.text
-    assert project_row(result.json()["id"])["code_consent_scope"] is None
+    assert project_row(start(client, {**body, "id": str(uuid4())}))["code_consent_scope"] is None
 
 
 def test_older_consent_scope_uses_base_evidence_only(client, repos, monkeypatch):

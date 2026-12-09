@@ -60,7 +60,7 @@ cd .. && make up
 
 ## worker 여러 개 실행
 
-worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 3)개의 worker를 띄운다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
+worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 3)개의 worker를 띄운다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
 
 - worker마다 세션 잠금용 연결을 유지하고 처리 중 연결을 더 연다. Supabase Session pooler의 연결 상한을 넘지 않도록 수를 정한다.
 - 모델 공급자의 분당 요청 한도에 worker 수만큼 더 빨리 다가간다.
