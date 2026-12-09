@@ -58,4 +58,5 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [현업 페르소나 사용성 테스트(시뮬레이션)](2026-12-09-persona-usability-test/README.md)
 - [고정 모델 설정 일괄 변경과 스택 재기동](2026-12-09-model-pin-reset/README.md)
 - [기획 worker 여러 개 실행과 역할 검토 동시 실행](2026-12-09-worker-replicas/README.md)
+- [API 명세 탭을 다른 기획 탭과 같은 문서 형태로 정리](2026-12-09-api-spec-layout/README.md)
 - [현업 화면에 IT 질문 답변 카드 추가](2026-12-09-planner-handoff-questions/README.md)

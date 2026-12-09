@@ -2733,17 +2733,111 @@ textarea::placeholder {
   .shared-plan-list button { grid-template-columns: minmax(0, 1fr) auto; }
   .shared-plan-title { grid-column: 1 / -1; }
 }
+/* API spec tab: same document page and numbered cards as the other plan tabs. */
 .api-spec { overflow-wrap: anywhere; }
-.api-spec-endpoint {
-  margin: 14px 0;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+.api-spec-card { padding: 26px 30px; }
+.api-spec-card p,
+.api-spec-card li { color: #334155; font-size: 13px; line-height: 1.7; }
+.api-spec-card .muted { color: #64748b; font-size: 12px; }
+.api-spec-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
 }
-.api-spec-endpoint summary { cursor: pointer; }
-.api-spec-endpoint summary > * { margin-right: 8px; }
-.api-spec-fields { width: 100%; border-collapse: collapse; }
-.api-spec-fields td { padding: 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.api-spec-headline h3 { margin: 0; color: #1e293b; font-size: 18px; font-weight: 600; }
+.api-spec-counts { display: flex; gap: 6px; }
+.api-count {
+  padding: 3px 10px;
+  border: 1px solid #d6e2f4;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+}
+.api-count.create { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.api-count.modify { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.api-spec-endpoint {
+  margin: 14px 0 0;
+  border: 1px solid #d6e2f4;
+  border-radius: 10px;
+  background: #fff;
+}
+.api-spec-endpoint summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.api-spec-endpoint summary::-webkit-details-marker { display: none; }
+.api-spec-endpoint[open] summary { border-bottom: 1px solid #e3eaf5; background: #f8fbff; border-radius: 10px 10px 0 0; }
+.api-spec-endpoint summary strong { color: #1e293b; font-size: 14px; font-weight: 600; }
+.api-method {
+  min-width: 52px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #eef2f7;
+  color: #334155;
+  font: 600 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-align: center;
+}
+.api-method.get { background: #eff6ff; color: #1d4ed8; }
+.api-method.post { background: #ecfdf5; color: #047857; }
+.api-method.put,
+.api-method.patch { background: #fffbeb; color: #92400e; }
+.api-method.delete { background: #fef2f2; color: #b91c1c; }
+.api-path { color: #1e293b; font-size: 13px; }
+.api-spec-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.api-spec-tags .version-tag.confirmed { background: #ecfdf5; color: #047857; }
+.api-spec-tags .version-tag.new { background: #eff6ff; color: #1d4ed8; }
+.api-spec-tags .version-tag.unconfirmed { background: #fffbeb; color: #92400e; }
+.api-spec-body { padding: 4px 16px 16px; }
+.api-spec-body h4 { margin: 18px 0 6px; color: #1e293b; font-size: 13px; font-weight: 600; }
+.api-spec-body .access-notice { margin: 10px 0; padding: 10px 14px; font-size: 12px; line-height: 1.7; }
+.api-spec-change {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 13px;
+}
+.api-spec-change dt { color: #64748b; }
+.api-spec-change dd { margin: 0; color: #334155; }
+.api-spec-fields { width: 100%; border-collapse: collapse; font-size: 12px; }
+.api-spec-fields th {
+  padding: 7px 10px;
+  background: #f3f7fd;
+  color: #64748b;
+  font-weight: 600;
+  text-align: left;
+}
+.api-spec-fields td { padding: 7px 10px; border-top: 1px solid #e3eaf5; color: #334155; vertical-align: top; }
+.api-spec-fields th:first-child { border-radius: 6px 0 0 0; }
+.api-spec-fields th:last-child { border-radius: 0 6px 0 0; }
+.api-spec-response + .api-spec-response { margin-top: 10px; }
+.api-status {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: #eef2f7;
+  color: #334155;
+  font-weight: 600;
+}
+.api-spec-places { margin: 0; padding-left: 18px; }
+.api-spec-places code { font-size: 12px; }
+.api-spec-notes { margin: 0; padding-left: 18px; }
+.api-spec-state p { margin: 0 0 12px; }
+@media (max-width: 700px) {
+  .api-spec-card { padding: 20px 16px; }
+  .api-spec-tags { margin-left: 0; }
+}
 
 /* Repository-inspired business screens. Preview and simulation share this frame. */
 .business-wire.desktop { width: 1000px; }
