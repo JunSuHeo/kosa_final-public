@@ -4,6 +4,9 @@
 OPENROUTER_MODEL=openai/gpt-6-luna)의 API 주소를 받는다. 실제 모델 호출이 생긴다. --confirm-live 가 없으면 health 만 확인한다.
 문서 1건을 시작하기 전에 OpenRouter 누적 usage 가 OR_USAGE_CAP 이상이면 시작하지 않고 budget_exhausted 로 기록한다(종료 코드 3).
 기록에는 시작 전·끝난 뒤 누적 usage 와 그 차이(같은 키의 다른 사용 포함)를 남긴다.
+--provider openai: 격리 스택이 LLM_PROVIDER=openai 이고 health 모델이 EVAL_DOC_MODEL(없으면 OPENAI_MODEL)인지 확인한다.
+OpenRouter 예산 가드·usage 조회는 하지 않는다. 토큰은 job usage(.calls.json 의 job·discuss)로 남는다.
+과제 id 가 be-* 면 MES 백엔드 과제다(golden_v3_reviewed.json, 소스 이름 mes-backend, analysis_paths ["mes_backend"]).
 
   python scripts/downstream_eval/make_studio_doc.py --api http://127.0.0.1:8031 --task-id petstore-06 \
       --repository jpetstore --flow generate --out .research/downstream-eval/pilot/petstore-06/studio.md --confirm-live
@@ -49,7 +52,7 @@ from uuid import uuid4
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import or_budget  # noqa: E402
-from make_llm_doc import GOLDEN, REPO_ID, Refused, load_task  # noqa: E402
+from make_llm_doc import REPO_ID, Refused, load_task  # noqa: E402
 
 TOKEN = "Bearer local:downstream-eval"
 MAX_ROUNDS = 3
@@ -57,6 +60,22 @@ UI_ACTIVE = ("queued", "resolving", "analyzing", "drafting", "building", "valida
 # 문서 생성 모델. 기본은 사전 등록 모델, 정정 7 재실행은 EVAL_DOC_MODEL=openai/gpt-6.2-sol.
 EXPECTED = {"auth_mode": "mock", "ai_mode": "live", "provider": "openrouter",
             "model": os.environ.get("EVAL_DOC_MODEL", "openai/gpt-6-luna")}
+MES_SOURCE = ("mes-backend", ["mes_backend"])  # be-* 과제의 소스 이름·analysis_paths
+
+
+def source_target(task_id):
+    """(소스 이름, analysis_paths). be-* 는 MES 백엔드, 나머지는 jpetstore."""
+    return MES_SOURCE if (task_id or "").startswith("be-") else (REPO_ID, [])
+
+
+def expected_health(provider, env=os.environ):
+    """격리 스택 health 기대값. openai 는 EVAL_DOC_MODEL, 없으면 OPENAI_MODEL."""
+    if provider == "openrouter":
+        return EXPECTED
+    model = env.get("EVAL_DOC_MODEL") or env.get("OPENAI_MODEL")
+    if not model:
+        raise Refused("--provider openai 에는 EVAL_DOC_MODEL 또는 OPENAI_MODEL 이 필요합니다.")
+    return {"auth_mode": "mock", "ai_mode": "live", "provider": "openai", "model": model}
 
 
 def answers_for(job):
@@ -135,7 +154,7 @@ def wait(fn, done, timeout, interval=5):
         time.sleep(interval)
 
 
-def prepare_ui(api, source_id, record):
+def prepare_ui(api, source_id, record, app_path=None):
     """원본 UI 준비를 admin 규칙(모듈 docstring)으로 끝낸다. 이미 ready 면 아무것도 바꾸지 않는다."""
     path = f"/api/sources/{source_id}/ui-activation"
     info = record["ui_activation"] = {"automated_admin_steps": [], "timings": {}}
@@ -143,7 +162,7 @@ def prepare_ui(api, source_id, record):
     detail = wait(lambda: must(request(api, "GET", path)), lambda d: d["status"] not in UI_ACTIVE, 1800)
     info["timings"]["snapshot_to_settled_seconds"] = round(time.monotonic() - started, 1)
     if detail["status"] == "app_selection":
-        app = detail["app_path"] or next((a["path"] for a in detail["apps"]), None)
+        app = app_path or detail["app_path"] or next((a["path"] for a in detail["apps"]), None)
         must(request(api, "POST", path + "/select-app", {
             "setup_id": detail["workflow_id"], "app_path": app, "provider": detail["model"]["provider"],
             "model": detail["model"]["model"], "consent": True}))
@@ -241,9 +260,9 @@ def generate_draft(api, source, snapshot, request_text, record):
     return state
 
 
-def converse(api, source, snapshot, request_text, record):
+def converse(api, source, snapshot, request_text, record, app_path=None):
     """conversation 흐름: 원본 UI 준비 → 게시 → 업무 대화 → 상세 기획 만들기 → 질문 처리. 끝난 프로젝트 상태."""
-    prepare_ui(api, source["id"], record)
+    prepare_ui(api, source["id"], record, app_path)
     publication = publish(api, source["id"], snapshot["id"], record)
     project = must(request(api, "POST", "/api/projects", {
         "idea": request_text, "source_id": source["id"], "code_snapshot_id": publication["snapshot_id"],
@@ -331,15 +350,17 @@ def openrouter_usage():
 
 def run(args, check_budget=or_budget.check, read_usage=openrouter_usage):
     api = args.api.rstrip("/")
+    name, analysis_paths = source_target(args.task_id)
+    provider = getattr(args, "provider", "openrouter")
     if args.register_only:
-        source = register(api, REPO_ID, args.repository)
+        source = register(api, name, args.repository, analysis_paths)
         print(f"registered {source['id']} prepare_ui={source.get('prepare_ui')}")
         return 0
     if not (args.task_id and args.out):
         raise Refused("--task-id 와 --out 이 필요합니다.")
     request_text, commit = load_task(args.task_id, args.golden)
     info = health(api)
-    if any(info.get(k) != v for k, v in EXPECTED.items()):
+    if any(info.get(k) != v for k, v in expected_health(provider).items()):
         raise Refused(f"격리 스택 설정이 다릅니다: {info}")
     if not args.confirm_live:
         print("health ok; --confirm-live 없이는 진행하지 않습니다.")
@@ -349,15 +370,16 @@ def run(args, check_budget=or_budget.check, read_usage=openrouter_usage):
     if out.exists() or record_path.exists():
         raise Refused(f"{out} 또는 호출 기록이 이미 있습니다.")
     conversation = args.flow == "conversation"
-    source = find_source(api, args.repository, conversation)
+    source = find_source(api, args.repository, conversation, analysis_paths)
     if not source and not conversation:
         raise Refused("prepare_ui=false 소스가 없습니다. AI_MODE=mock 스택에서 --register-only 로 먼저 등록하세요.")
-    record = {"task_id": args.task_id, "flow": args.flow, "request": request_text, "commit": commit, "health": info,
+    record = {"task_id": args.task_id, "flow": args.flow, "provider": provider, "request": request_text, "commit": commit, "health": info,
               "started_at": datetime.now(timezone.utc).isoformat(), "status": "failed", "error": None,
               "rounds": [], "timings": {}}
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
-        record["openrouter_usage_before"] = check_budget()
+        if provider == "openrouter":
+            record["openrouter_usage_before"] = check_budget()
     except ValueError as error:
         raise Refused(str(error))
     except or_budget.BudgetExhausted as error:
@@ -368,10 +390,11 @@ def run(args, check_budget=or_budget.check, read_usage=openrouter_usage):
     started = time.monotonic()
     try:
         source = source or must(request(api, "POST", "/api/sources", {
-            "name": REPO_ID, "kind": "local", "repository": args.repository, "ref": "HEAD"}))
+            "name": name, "kind": "local", "repository": args.repository, "ref": "HEAD",
+            "analysis_paths": analysis_paths}))
         snapshot = analyzed_snapshot(api, source, commit, record)
         draft = converse if conversation else generate_draft
-        draft(api, source, snapshot, request_text, record)
+        draft(api, source, snapshot, request_text, record, **({"app_path": getattr(args, "app_path", None)} if conversation else {}))
         state = project_state(api, record["project_id"])
         job = state["job"]
         record["job"] = {"status": job["status"], "stage": job.get("stage"), "error": job.get("error"),
@@ -388,8 +411,9 @@ def run(args, check_budget=or_budget.check, read_usage=openrouter_usage):
         status, bundle = request(api, "GET", f"/api/projects/{record['project_id']}")
         out.with_suffix(".project.json").write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     record["timings"]["total_seconds"] = round(time.monotonic() - started, 1)
-    record["openrouter_usage_after"] = read_usage()
-    if record["openrouter_usage_after"] is not None:
+    if provider == "openrouter":
+        record["openrouter_usage_after"] = read_usage()
+    if record.get("openrouter_usage_after") is not None:
         record["openrouter_usage_delta"] = round(record["openrouter_usage_after"] - record["openrouter_usage_before"], 6)
     record_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"{record['status']} {args.task_id} length={record.get('length')} error={record['error']}")
@@ -403,10 +427,13 @@ def main(argv=None):
     parser.add_argument("--repository", required=True, help="LOCAL_REPOSITORY_ROOT 아래 고정 커밋 체크아웃의 상대 경로")
     parser.add_argument("--out", help="Markdown 출력 경로. 호출 기록은 같은 이름의 .calls.json")
     parser.add_argument("--flow", choices=("conversation", "generate"), default="conversation")
+    parser.add_argument("--app-path", help="원본 UI 준비에서 고를 앱 경로(없으면 후보의 첫 앱)")
     parser.add_argument("--register-only", action="store_true",
                         help="AI_MODE=mock 스택에 generate 흐름용 prepare_ui=false 소스만 등록한다")
     parser.add_argument("--stop-worker", default="", help="승인 직전에 실행할 worker 중지 명령")
-    parser.add_argument("--golden", default=str(GOLDEN))
+    parser.add_argument("--provider", choices=("openrouter", "openai"), default="openrouter",
+                        help="격리 스택의 LLM_PROVIDER. openai 면 OpenRouter 예산 가드·usage 조회를 하지 않는다")
+    parser.add_argument("--golden", help="기본: 과제 id 로 고른 골든셋(be-* 는 golden_v3_reviewed.json)")
     parser.add_argument("--confirm-live", action="store_true")
     args = parser.parse_args(argv)
     try:

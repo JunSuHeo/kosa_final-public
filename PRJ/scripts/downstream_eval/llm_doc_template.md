@@ -6,6 +6,7 @@ make_llm_doc.py가 아래 "시스템" 블록과 "사용자" 블록의 `{{...}}` 
 이 파일의 제목과 설명은 프롬프트에 넣지 않는다. 구분선 `<!-- SYSTEM -->`, `<!-- USER -->` 아래만 쓴다.
 목차는 Studio Markdown 내보내기 전체(`main.py` `markdown` + `source_review.py` `source_markdown`)의 헤딩과 같다.
 고정 헤딩 목록은 `make_llm_doc.py`의 `OUTLINE`이며 A군 문서와 다르면 스크립트가 호출하지 않는다.
+A군 문서에 `# 업무 정책`·`# 확인 필요`·`# 검수 시나리오 (모의 검토용)`이 있으면(업무 대화 흐름, `OUTLINE_PLANNING`) 스크립트가 아래 목차의 `# 코딩 도구 인계` 앞에 세 구간(`PLANNING_TEMPLATE`)을 넣는다.
 
 <!-- SYSTEM -->
 당신은 기존 소프트웨어 저장소를 고치려는 개발자를 위해 변경 기획 문서를 쓰는 분석가입니다.

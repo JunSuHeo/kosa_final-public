@@ -255,3 +255,78 @@ def test_parse_events_tokens_rejection_and_contamination(tmp_path):
                 json.dumps({"type": "turn.failed", "error": {"message": "unexpected status 400"}})]
     got = r.parse_events(rejected, ws)
     assert got["model_rejected"] and got["turn_failed"] == "unexpected status 400"
+
+
+# ---------- MES(Gradle) 프로필 ----------
+
+def test_mes_tasks_use_mes_profile_and_spares_are_runnable():
+    mes = r.profile_of("be-d-13")
+    assert mes["name"] == "mes" and r.profile_of("petstore-01")["name"] == "jpetstore"
+    assert mes["main_tasks"] == ["be-b-37", "be-c-12", "be-b-24", "be-e-24"]
+    assert {"be-d-13", "be-d-07", "be-a-01", "petstore-06"} <= set(r.ALL_TASKS)
+    assert mes["acceptance_root"] == r.HERE / "acceptance_mes" and mes["acceptance_package"] == "com.mes.acceptance"
+
+
+def test_parse_gradle_results_uses_method_names_and_worst_status(tmp_path):
+    path = tmp_path / "harness-results.tsv"
+    path.write_text("com.mes.acceptance.XAcceptanceTest\tnamed()\tpass\n"
+                    "com.mes.acceptance.XAcceptanceTest\tp(int)[1]\tpass\n"
+                    "com.mes.acceptance.XAcceptanceTest\tp(int)[1]\tfail\n"
+                    "com.mes.acceptance.XAcceptanceTest$Inner\tnested()\terror\n")
+    got = r.parse_gradle_results(path)
+    assert got == {"com.mes.acceptance.XAcceptanceTest#named()": "pass", "com.mes.acceptance.XAcceptanceTest#p(int)[1]": "fail",
+                   "com.mes.acceptance.XAcceptanceTest$Inner#nested()": "error"}
+    assert r.parse_gradle_results(tmp_path / "missing.tsv") == {}
+    expected = ["com.mes.acceptance.XAcceptanceTest#named", "com.mes.acceptance.XAcceptanceTest#p",
+                "com.mes.acceptance.XAcceptanceTest#nested"]
+    assert r.acceptance_results(expected, got, "com.mes.acceptance") == {
+        expected[0]: "pass", expected[1]: "fail", expected[2]: "error"}
+
+
+def test_mes_build_outputs_are_not_changed_files():
+    outputs = r.PROFILES["mes"]["build_outputs"]
+    changed = ["mes_backend/mes/build/classes/A.class", "mes_backend/mes/.gradle/x", "mes_backend/mes/src/main/java/com/mes/build/B.java",
+               "mes_backend/mes/target/C.java"]
+    assert [p for p in changed if not r.is_build_output(p, outputs)] == changed[2:]
+    assert r.out_of_scope(changed, ["mes_backend/mes/src/**"], outputs) == ["mes_backend/mes/target/C.java"]
+
+
+def test_mes_summary_counts_no_change_runs_and_judges_by_build_errors(tmp_path):
+    mes = r.PROFILES["mes"]
+    recs = []
+    for t in mes["main_tasks"]:
+        for n in (1, 2):
+            recs.append({**record(t, "studio", n, True), "doc": "s.md", "changed_file_count": 2})
+            recs.append({**record(t, "llm", n, False), "doc": "l.md", "changed_file_count": 0 if n == 1 else 1,
+                         "build_ok": False if t == "be-b-37" else True})
+    old = {**record("be-b-37", "llm", 2, False), "doc": "l.md", "changed_files": []}  # changed_file_count 이전 기록
+    recs = [rec for rec in recs if (rec["task"], rec["arm"], rec["repeat"]) != ("be-b-37", "llm", 2)] + [old]
+    recs.append(record(mes["pilot"], "llm", 1, True))
+    write_records(tmp_path, recs)
+    summary = r.summarize(r.load_records(tmp_path), profile=mes)
+    s, l = summary["arms"]["studio"], summary["arms"]["llm"]
+    assert (s["pass"], l["pass"], s["no_change"], l["no_change"]) == (8, 0, 0, 5)
+    assert l["build_errors"] == 1 and summary["verdict"] == "Studio 우세" and len(summary["pilot_runs"]) == 1
+    assert "| 바뀐 파일 0개 실행 | 0 | 5 |" in r.to_markdown(summary) and "빌드 오류 수로 대신" in r.to_markdown(summary)
+    s["build_errors"] = 9
+    assert r.verdict(s["pass"], l["pass"], s["build_errors"], l["build_errors"]) == "혼재"
+
+
+def test_doc_failure_records_are_not_no_change_runs(tmp_path):
+    calls = tmp_path / "c.json"
+    calls.write_text(json.dumps({"status": "failed", "error": "x"}))
+    args = argparse.Namespace(task="be-b-37", arm="studio", calls=str(calls), out_root=str(tmp_path / "out"))
+    assert r.record_doc_failure(args) == 0
+    summary = r.summarize(r.load_records(tmp_path / "out"), profile=r.PROFILES["mes"])
+    assert summary["arms"]["studio"]["no_change"] == 0
+
+
+def test_mes_run_refuses_without_mes_baseline(tmp_path, monkeypatch):
+    acc = tmp_path / "acc" / "be-d-13" / "files" / "mes_backend/mes/src/test/java/com/mes/acceptance"
+    acc.mkdir(parents=True)
+    (acc / "XAcceptanceTest.java").write_text("class XAcceptanceTest { @Test void ok() {} }\n")
+    (tmp_path / "acc" / "be-d-13" / "allowed_paths.txt").write_text("mes_backend/mes/src/**\n")
+    monkeypatch.setitem(r.PROFILES["mes"], "baseline", tmp_path / "none.json")
+    monkeypatch.setattr(r, "make_workspace", lambda *a: pytest.fail("체크아웃을 만들면 안 된다"))
+    with pytest.raises(r.Refused, match="prepare --target mes"):
+        r.run(run_args(tmp_path, task="be-d-13"))
