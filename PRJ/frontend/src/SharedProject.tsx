@@ -219,7 +219,14 @@ function SharedContent({
         ))}
       </div>
       {showReview && snapshot ? (
-        <div className="it-review-scroll">
+        <div className="document-scroll it-review-scroll">
+          <div className="document-page it-review-page">
+          <div className="document-cover">
+            <div className="eyebrow">IT 상세 검토</div>
+            <h1>{snapshot.prd.title}</h1>
+            <p>확정본 v{reviewVersion} · 다섯 역할 검토와 개발 인계</p>
+          </div>
+          <section className="prd-group it-review-card">
           <RoleReview key={`${projectId}:${reviewVersion}`} shared projectId={projectId} proposalId={null} version={reviewVersion}
             disabled={!isLatest} itemNames={businessNames(snapshot)}
             onLocate={id => {
@@ -229,8 +236,12 @@ function SharedContent({
               go("tab", next);
               setSelected(id);
             }} />
+          </section>
+          <section className="prd-group it-review-card">
           <HandoffReview key={`handoff-${reviewVersion}`} projectId={projectId} version={reviewVersion} shared
             canDecide={isLatest} canStart={isLatest} canExport canAnswer={false} />
+          </section>
+          </div>
         </div>
       ) : showSpec ? (
         <ApiSpecView
