@@ -119,7 +119,7 @@ test("업무 선택과 대화 후 명시적으로 초안을 만들고 확인본�
   expect(errors).toEqual([]);
 });
 
-test("미확정 시안에 AI 수정안을 한 번만 만들고 거절해도 한도를 유지한다", async ({
+test("미확정 시안에 AI 수정안을 만들고 수정 뒤에도 요청 입력이 열려 있으며 거절하면 닫힌다", async ({
   page,
 }) => {
   const id = await begin(page);
@@ -139,7 +139,7 @@ test("미확정 시안에 AI 수정안을 한 번만 만들고 거절해도 한�
   expect(after.project.current_version).toBe(0);
   expect(after.ai_revision).toEqual({ has_draft: true, used: true });
   await expect(page.locator(".question-card")).toHaveCount(0);
-  await expect(page.getByLabel("AI 수정 요청 입력")).toBeDisabled();
+  await expect(page.getByLabel("AI 수정 요청 입력")).toBeEnabled();
   await page.locator(".review-chat-card").click();
   await page
     .getByRole("button", { name: "이 초안 사용 안 함", exact: true })

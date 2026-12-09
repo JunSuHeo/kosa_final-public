@@ -9,7 +9,7 @@
           (앱 mes_fe, 검증 passed 면 승인) → 업무 게시. 결과는 <out>/setup.json. 같은 스택에서 한 번만.
   flow    C. 게시된 업무로 업무 대화 → 상세 기획 만들기 → 질문 처리 → 초안(waiting_review)까지 단계별 벽시계 시간.
   revise  A. flow 와 같은 초안 뒤 그 초안에 AI 수정(kind=revise, target_id 1개) 1회. 승인 불가(blocking)·요청하지 않은 항목의
-          사라짐/비워짐을 잰다. 프로젝트당 AI 수정 1회 제한이라 수정마다 새 프로젝트.
+          사라짐/비워짐을 잰다. 수정마다 새 프로젝트를 써서 측정 간 영향을 없앤다.
   review  B. flow 와 같은 초안에 다섯 역할 검토(POST /reviews {proposal_id}). 역할별 토큰·시간과 초안 생성 대비 비중.
   ledger  기록(ledger.jsonl)의 호출 수·토큰·추정 비용 합.
   summarize --out <루트>: a·b·c 폴더의 실행 기록으로 summary.json(호출 없음).

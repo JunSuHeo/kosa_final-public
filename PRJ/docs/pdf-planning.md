@@ -51,4 +51,4 @@ AI_MODE=live uv run --with reportlab --with pillow python ../scripts/evaluate_pd
 
 ## 초안 이후 수정
 
-최신 업무 흐름의 AI 수정안 1회 제한을 유지한다. PDF가 있는 명시적 수정은 새 revision.v2 지침으로 문서 목록·분석과 기존 문서 정책을 받아 기획 수정 호출 1회만 수행한다. 신규 PDF만 파일당 분석 1회가 추가되고 과거 분석은 재사용한다. 기존 revision.v1 작업은 그대로 유지한다.
+최신 업무 흐름에서 AI 수정 요청은 횟수 제한 없이 반복할 수 있다. PDF가 있는 명시적 수정은 새 revision.v2 지침으로 문서 목록·분석과 기존 문서 정책을 받아 기획 수정 호출 1회만 수행한다. 신규 PDF만 파일당 분석 1회가 추가되고 과거 분석은 재사용한다. 기존 revision.v1 작업은 그대로 유지한다.

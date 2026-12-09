@@ -462,7 +462,7 @@ export default function Chat({
             <Sparkles size={17} />
           </span>
           <h3>{afterDraft ? "기획 내용을 확인해 주세요." : "어떤 일이 달라지면 좋을까요?"}</h3>
-          {afterDraft ? canRequestRevision && <p>바꿀 화면이나 업무 기준을 아래에 적으면 AI에 수정을 한 번 요청할 수 있어요.</p> : <p>
+          {afterDraft ? canRequestRevision && <p>바꿀 화면이나 업무 기준을 아래에 적으면 AI에 수정을 요청할 수 있어요.</p> : <p>
             누가 어느 화면에서 무엇을 하고, 결과가 어떻게 달라져야 하는지 알려 주세요.
             업무 초안을 보고 ‘상세 기획 만들기’를 누르면 기획 문서와 화면 시안을 작성해요.
           </p>}
@@ -598,7 +598,7 @@ export default function Chat({
             disabled={disabled || !canCompose}
             placeholder={
               !canCompose
-                ? bundle.ai_revision?.used ? "AI 수정안 1회를 사용했어요. 직접 편집할 수 있어요." : "수정할 초안이나 현업 확인본이 없어요."
+                ? "수정할 초안이나 현업 확인본이 없어요."
                 : disabled
                 ? "편집을 마치거나 현재 기획으로 돌아온 뒤 대화해 주세요"
                 : busy
