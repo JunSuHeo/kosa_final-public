@@ -3309,3 +3309,104 @@ textarea::placeholder {
   background: #f5f8fd;
   color: #475569;
 }
+
+/* 현업 내용 확인 패널의 IT 질문 카드 */
+.it-questions {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #bcd0f0;
+  border-radius: 12px;
+  background: #f5f8fd;
+}
+.it-questions h4 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 15px;
+}
+.it-questions header p {
+  margin: 6px 0 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.it-questions ol {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.it-questions li {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.it-question-tag {
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eaf2ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+.it-question-field {
+  display: grid;
+  gap: 6px;
+}
+.it-question-field label,
+.it-question-text {
+  margin: 0;
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.it-question-field small {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.it-question-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid #c8d7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+.it-question-field textarea::placeholder {
+  color: #94a3b8;
+}
+.it-question-field textarea:focus {
+  border-color: #2563eb;
+  outline: 2px solid #2563eb33;
+}
+.it-questions li > button {
+  justify-self: start;
+}
+.it-questions footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+.it-questions footer span {
+  color: #64748b;
+  font-size: 12px;
+}
+.it-questions [role="alert"] {
+  margin: 10px 0 0;
+  color: #b42318;
+}

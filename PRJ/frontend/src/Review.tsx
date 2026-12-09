@@ -3,7 +3,7 @@ import { ScreenActions } from "./ScreenActions";
 import type { ScreenAction } from "./types";
 import HandoffReview from "./HandoffReview";
 import PlannerHandoffQuestions from "./PlannerHandoffQuestions";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import DraftChecklist from "./DraftChecklist";
 import { CheckCheck } from "lucide-react";
 import type { Change, Proposal, Snapshot, Tab } from "./types";
@@ -166,7 +166,8 @@ function ChangeReview({
   working,
   canEdit = true,
   canConfirm = true,
-}: BusinessProps) {
+  itQuestions,
+}: BusinessProps & { itQuestions?: ReactNode }) {
   const snapshot = proposal?.candidate || confirmed;
   const items = documentItems(snapshot);
   const names = {...businessNames(confirmed), ...businessNames(snapshot)};
@@ -241,6 +242,7 @@ function ChangeReview({
               ? "요청한 업무가 반영됐는지 살펴보고, 필요한 부분은 기획 파트너와 수정할 수 있어요."
               : "저장된 확인본은 그대로 보관됩니다. 변경이 필요하면 대화로 새 수정안을 만들어 주세요."}
           </p>
+          {itQuestions}
           {!proposal && <ScreenActions actions={confirmedActions} />}
           {proposal && applyError && <p role="alert">{plannerRequestErrorText(applyError)} 저장한 답은 남아 있어요.</p>}
           {proposal && <DraftChecklist projectId={projectId} proposal={proposal} working={working}
@@ -456,11 +458,11 @@ export default function Review(
             key={props.proposal?.id || "confirmed"}
             {...props}
             working={props.working || props.busy || !!props.disabled}
+            itQuestions={confirmed && !props.proposal && props.canEdit !== false && props.version === props.currentVersion && (
+              <PlannerHandoffQuestions key={`${props.projectId}:${props.version}`} projectId={props.projectId} version={props.version}
+                names={businessNames(props.confirmed)} onProposal={props.onHandoffProposal} />
+            )}
           />
-          {confirmed && !props.proposal && props.canEdit !== false && props.version === props.currentVersion && (
-            <PlannerHandoffQuestions key={`${props.projectId}:${props.version}`} projectId={props.projectId} version={props.version}
-              names={businessNames(props.confirmed)} onProposal={props.onHandoffProposal} />
-          )}
         </>
       ) : (
         <div className="it-review-scroll">
