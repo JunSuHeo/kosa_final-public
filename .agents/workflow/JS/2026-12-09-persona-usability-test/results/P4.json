@@ -1,0 +1,248 @@
+{
+  "persona": "P4",
+  "first_request": {
+    "text": "발주 등록할 때 재고가 부족한 품목이 있으면 표시해 줬으면 좋겠어요. 지금은 재고 화면을 따로 열어서 확인해야 해서 불편해요.",
+    "outcome": "준비 불가 안내로 막힘",
+    "service_message": "요청하신 변경은 자재관리의 발주 등록 화면에서 발주 품목 중 재고가 부족한 품목을 표시하는 것입니다. 다만 현재 이 화면에 표시 항목을 추가할 준비가 되어 있지 않아, 업무 관리자에게 발주 등록 화면의 변경 준비를 요청해 주세요. 준비가 끝나면 이어서 진행할 수 있습니다. (추가 시도 2회도 같은 취지: '지금은 그 화면을 불러와 변경할 준비가 되어 있지 않습니다. 업무 관리자에게 ... 요청해 주세요')",
+    "reaction": "발주 화면 보라고 해서 시작했는데 '준비가 안 됐다'며 거절당한 느낌. '업무 관리자'가 누구인지, 어디로 어떻게 요청하는지 몰라 막막함. 연락 방법은 여기서 확인할 수 없다고 함.",
+    "knew_next_step": false
+  },
+  "second_request": {
+    "used": true,
+    "text": "발주 등록 화면에 '비고' 입력 칸을 하나 추가해 주세요. 업체에 전달할 메모를 적어 두고 싶어요."
+  },
+  "tasks": {
+    "T1": {
+      "result": "완료",
+      "seconds": 45,
+      "wait_seconds": 5,
+      "misclicks": 0,
+      "note": "로그인 후 업무 카드 하나(StandardMES)라 쉬움. 홈에 '제목 미정 / 초안 준비 중' 비활성 카드(다른 사람 이름)가 잔뜩 보여 헷갈림"
+    },
+    "T2": {
+      "result": "완료",
+      "seconds": 150,
+      "wait_seconds": 15,
+      "misclicks": 0,
+      "note": "첫 요청은 입력·전송은 되나 AI가 준비 불가로 거절. 같은 요청 3회 후 홈에서 두 번째 요청(비고 입력 칸 추가)으로 재시작, 2번째 요청도 대화는 시작되나 화면 선택 질문 후 '화면을 불러올 수 없다'로 막힘. 두 요청 모두 상세 기획 진행 불가"
+    },
+    "T3": {
+      "result": "실패",
+      "seconds": 150,
+      "wait_seconds": 40,
+      "misclicks": 0,
+      "note": "질문 1개(화면 선택)에 답했으나 직후 막힘. 상세 기획 만들기 버튼은 끝까지 비활성"
+    },
+    "T4": {
+      "result": "미도달",
+      "seconds": 0,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "미도달: 요청이 막혀 상세 기획 단계까지 가지 못함"
+    },
+    "T5": {
+      "result": "미도달",
+      "seconds": 0,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "미도달: 요청이 막혀 상세 기획 단계까지 가지 못함"
+    },
+    "T6": {
+      "result": "미도달",
+      "seconds": 0,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "미도달: 요청이 막혀 상세 기획 단계까지 가지 못함"
+    },
+    "T7": {
+      "result": "미도달",
+      "seconds": 0,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "미도달: 요청이 막혀 상세 기획 단계까지 가지 못함"
+    },
+    "T8": {
+      "result": "미도달",
+      "seconds": 0,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "미도달: 요청이 막혀 상세 기획 단계까지 가지 못함"
+    }
+  },
+  "usability": {
+    "B1_first_screen": {
+      "score": 4,
+      "reason": "업무 하나 고르고 '이야기해 주세요' 안내가 명확해 처음엔 쉬웠음. 비활성 '초안 준비 중' 카드가 많아 약간 혼란"
+    },
+    "B2_next_action": {
+      "score": 2,
+      "reason": "막힌 뒤 '업무 관리자에게 요청하세요'만 있고 요청 방법·버튼이 없어 다음 행동을 모름. 비활성 버튼의 이유도 하단 작은 문구뿐"
+    },
+    "B3_terms": {
+      "score": 3,
+      "reason": "'업무 초안', '변경 준비', '화면을 불러올 수 없다', '상세 기획'은 현업에게 뜻이 불분명. '업무 관리자'가 누군지 모름"
+    },
+    "B4_waiting": {
+      "score": 3,
+      "reason": "답변 대기는 10~20초로 무난하나 진행 표시가 '업무를 정리하고 있어요' 정도. 생성 단계는 미도달"
+    },
+    "B5_recovery": {
+      "score": 1,
+      "reason": "3번 같은 요청을 해도 같은 거절. 새 기획으로 다시 시작해도 막힘. 막혀도 되돌릴 방법·요청 연결이 없음. 막힌 기획이 '내 기획'에 남음"
+    },
+    "B6_readability": {
+      "score": 3,
+      "reason": "AI 답변이 길고 같은 말이 대화창·우측 상태줄·초안 영역에 3번 반복됨"
+    },
+    "unknown_terms": [
+      "업무 초안",
+      "변경 준비",
+      "화면을 불러올 수 없다",
+      "업무 관리자(누구인지)",
+      "상세 기획 만들기",
+      "초안 준비 중"
+    ]
+  },
+  "ai": {
+    "question_count": 1,
+    "rounds": 1,
+    "questions": [
+      {
+        "text": "지금 쓰는 어느 화면을 바꾸면 될까요? (화면 이름이 기억나지 않으면 어느 메뉴에서 여는지, 무엇을 하는 화면인지 알려 주세요.) 보기: 발주등록 / 설비정보 등록 / 직접 입력",
+        "verdict": "바로 답함",
+        "reason": "이미 요청에 '발주 등록 화면'이라고 썼는데 다시 물음. 보기에 발주등록이 있어 쉬움",
+        "my_answer": "발주등록 선택",
+        "used_free_text": false
+      }
+    ],
+    "options_fit": {
+      "score": 3,
+      "reason": "보기 2개(발주등록, 설비정보 등록)+직접 입력. 정답이 있어 쉬웠으나 이미 말한 화면을 다시 물음"
+    },
+    "repeated_questions": [
+      "발주 등록 화면이라고 이미 적었는데 어느 화면인지 다시 물음"
+    ],
+    "answers_reflected": {
+      "score": 3,
+      "reason": "요청 내용은 요약해 정확히 반영하나, 막힌 뒤 답변이 요청 후 진전에 쓰이지 않음"
+    },
+    "tone": {
+      "score": 3,
+      "reason": "정중하지만 '준비해 달라고 요청해 주세요'를 반복하고 거절 사유가 모호함"
+    }
+  },
+  "outputs": {
+    "D1_request_captured": {
+      "score": 0,
+      "reason": "미도달(기획 문서 없음). 좌측 '지금까지 정리한 내용' 요약은 요청을 맞게 정리함"
+    },
+    "D2_flow_understandable": {
+      "score": 0,
+      "reason": "미도달"
+    },
+    "D3_wireframe_fits": {
+      "score": 0,
+      "reason": "미도달"
+    },
+    "D4_unrequested_content": []
+  },
+  "flow": {
+    "E1_seamless": {
+      "score": 1,
+      "reason": "입력-대화까지만 이어지고 이후 진행 불가"
+    },
+    "E2_break_points": [
+      {
+        "step": "T2 첫 요청",
+        "expected": "발주 등록 화면에 재고 부족 표시 기획 진행",
+        "actual": "준비 안 됐으니 업무 관리자에게 요청하라며 막힘(3회 동일)"
+      },
+      {
+        "step": "T3 두 번째 요청",
+        "expected": "비고 입력 칸 추가 기획 진행",
+        "actual": "화면 선택 질문 답 후 '발주 정보 입력 화면을 불러올 수 없다'며 막힘(3회)"
+      }
+    ],
+    "E3_warnings_understood": {
+      "score": 2,
+      "unclear_messages": [
+        "현재 이 화면에 표시 항목을 추가할 준비가 되어 있지 않아",
+        "발주 정보를 입력하는 화면을 불러올 수 없습니다",
+        "준비가 끝나면 이어서 진행할 수 있습니다"
+      ]
+    },
+    "E4_after_save_clear": {
+      "score": 0,
+      "reason": "미도달"
+    },
+    "E5_single_revision": {
+      "noticed": false,
+      "annoyed": false,
+      "note": "미도달"
+    }
+  },
+  "overall": {
+    "sus": [
+      2,
+      3,
+      3,
+      4,
+      3,
+      2,
+      3,
+      3,
+      2,
+      3
+    ],
+    "sus_score": 45,
+    "reuse": 2,
+    "recommend": 2,
+    "likes": [
+      "로그인과 업무 선택이 단순",
+      "AI가 내 요청을 쉬운 말로 요약해 줌",
+      "대화 답이 빠름(10~20초)"
+    ],
+    "dislikes": [
+      "핵심 요청이 '준비 안 됨'으로 거절됨",
+      "누구에게 어떻게 요청하는지 안내 없음",
+      "같은 안내가 여러 곳에 반복, 홈에 남의 '초안 준비 중' 카드"
+    ],
+    "issues": [
+      {
+        "step": "T2",
+        "symptom": "재고 부족 표시 요청이 '업무 관리자에게 준비 요청' 안내로 거절됨. 요청 방법 없음",
+        "expected": "요청이 접수되거나 대안 제시",
+        "severity": "S1",
+        "screenshot": "output/playwright/ux1209/P4/blocked1.png"
+      },
+      {
+        "step": "T3",
+        "symptom": "단순한 입력 칸 추가 요청도 화면 선택 후 '화면을 불러올 수 없다'로 막힘",
+        "expected": "상세 기획으로 진행",
+        "severity": "S1",
+        "screenshot": "output/playwright/ux1209/P4/blocked2nd_final.png"
+      },
+      {
+        "step": "T2",
+        "symptom": "이미 쓴 화면 이름을 AI가 다시 물음",
+        "expected": "질문 생략",
+        "severity": "S3",
+        "screenshot": "output/playwright/ux1209/P4/q1.png"
+      },
+      {
+        "step": "T1",
+        "symptom": "홈에 다른 사람 이름의 비활성 '제목 미정/초안 준비 중' 카드가 다수",
+        "expected": "내 것만 보이거나 설명",
+        "severity": "S3",
+        "screenshot": ""
+      },
+      {
+        "step": "T2",
+        "symptom": "같은 막힘 안내가 대화·상태줄·초안 영역에 3번 반복되고 길다",
+        "expected": "한 번 짧게",
+        "severity": "S3",
+        "screenshot": "output/playwright/ux1209/P4/blocked3.png"
+      }
+    ]
+  }
+}
