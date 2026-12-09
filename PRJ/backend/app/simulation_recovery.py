@@ -5,6 +5,47 @@ import re
 from .planning import digest
 
 
+DATE_CHECKS = {
+    "필수": ("생산완료예정일을 비워 두고 저장을 누릅니다.", "필수 입력 안내가 표시되고 계획은 저장되지 않습니다."),
+    "같은": ("생산계획일과 같은 생산완료예정일을 입력하고 저장을 누릅니다.", "날짜 범위 오류 없이 계획이 저장됩니다."),
+    "이른": ("생산계획일보다 하루 이른 생산완료예정일을 입력하고 저장을 누릅니다.", "입력 오류가 표시되고 계획은 저장되지 않습니다."),
+    "늦은": ("생산계획일보다 하루 늦은 생산완료예정일을 입력하고 저장을 누릅니다.", "날짜 범위 오류 없이 계획이 저장됩니다."),
+}
+
+
+def manual_date_cases(snapshot):
+    planning = snapshot.get("planning") or {}
+    policies = {p["id"] for p in planning.get("policies", []) if p["status"] == "confirmed"
+                and p["origin"] in {"user", "user_document"} and p["evidence"]
+                and re.fullmatch(r"생산완료예정일은 필수 입력이며,?\s*생산계획일과 같거나 이후인 날짜만 허용한다\.\s*"
+                                 r"더 이른 날짜는 입력 오류로 안내한다\.?", p["statement"].strip())}
+    screens = {s["id"] for s in snapshot["screens"] if "생산계획 등록" in s["title"]}
+    if not policies or not screens:
+        return
+    for case in planning.get("scenarios", []):
+        if (case.get("status", "ready") not in {"needs_confirmation", "unsupported"} or case["start_screen_id"] not in screens
+                or not case["policy_ids"] or not set(case["policy_ids"]) <= policies
+                or "생산완료예정일" not in case["title"]):
+            continue
+        checks = [check for word, check in DATE_CHECKS.items() if word in case["title"]]
+        if len(checks) != 1:
+            continue
+        when, then = checks[0]
+        yield case, {**case, "status": "unsupported", "reason": "저장 동작은 실제 업무 화면에서 확인해 주세요.",
+                     "given": ["생산계획 등록 화면에서 다른 필수 입력을 모두 마쳤습니다."],
+                     "when": [when], "then": [then], "initial": [], "tables": [], "steps": [], "expected_tables": [],
+                     "expected": {"mode": "all", "conditions": []}, "expected_screen_id": None, "expected_message": None}
+
+
+def repair_date_cases(snapshot):
+    replacements = {case["id"]: repaired for case, repaired in manual_date_cases(snapshot) if case != repaired}
+    if not replacements:
+        return snapshot, []
+    result = deepcopy(snapshot)
+    result["planning"]["scenarios"] = [replacements.get(case["id"], case) for case in result["planning"]["scenarios"]]
+    return result, ["생산완료예정일의 저장·오류 안내를 실제 화면에서 확인할 절차를 보완했어요."]
+
+
 def edit_fields(snapshot):
     planning = snapshot.get("planning") or {}
     policies = {p["id"]: p for p in planning.get("policies", [])

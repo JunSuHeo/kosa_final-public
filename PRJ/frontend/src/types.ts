@@ -200,6 +200,7 @@ export type ReviewItem = {
   prompt: string;
   choices: string[];
   assumption?: string;
+  validation_question?: boolean;
   parts?: { id: string; prompt: string; options: { label: string; requires_detail?: boolean }[] }[];
   id: string;
   title: string;
@@ -218,7 +219,7 @@ export type Proposal = {
   screen_actions?: ScreenAction[];
   review_needs_preparation?: boolean;
   review_correction_pending?: boolean;
-  validation?: { state: "running" | "blocked" | "ready"; reasons: string[] };
+  validation?: { state: "running" | "blocked" | "ready"; reasons: string[]; repair_exhausted?: boolean };
   review_items: ReviewItem[];
   review_token: string;
   review_changes: Change[];

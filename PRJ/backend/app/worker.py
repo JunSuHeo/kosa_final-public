@@ -335,7 +335,11 @@ def _process(job_id):
         if value.get("native_ui"):
             with connect() as c:
                 catalog = native_ui.catalog_for(c, value["native_ui"])
-        return draft_structure.repair_structure(value,catalog)
+        value, notes = draft_structure.repair_structure(value,catalog)
+        if partial.get("checklist_token"):
+            value, date_notes = simulation_recovery.repair_date_cases(value)
+            notes += date_notes
+        return value, notes
 
     structural_notes = []
     if job["kind"] in {"revise", "repair"}:
@@ -358,8 +362,10 @@ def _process(job_id):
                     ]
                     answers = list(revision_context["review_answers"])
                     seen = {(a["target"], a["question"]) for a in answers}
+                    missing_scenarios = draft_checklist.missing_scenario_targets(proposal)
                     for issue in proposal["issues"]:
-                        if issue["severity"] == "blocking" and (issue["target"], issue["message"]) not in seen:
+                        if (issue["severity"] == "blocking" and (issue["target"], issue["message"]) not in seen
+                                and not draft_checklist.scenario_repair_issue(issue["target"], issue["message"], missing_scenarios)):
                             answers.append({"target": issue["target"], "question": issue["message"],
                                 "answer": "기존에 정한 업무 기준에 맞춰 검증한다. 결정이 필요한 사항은 질문으로 남긴다."})
                     revision_context["review_answers"] = answers
@@ -504,6 +510,8 @@ def _process(job_id):
         edits = screen_review.optional_field_edits(value, catalog)
         return business_review.apply_text_edits(value, edits) if edits else value
 
+    if explicit_revision and proposal and partial.get("checklist_token") and candidate.get("planning"):
+        candidate = pipeline.repair_missing_scenarios(candidate, job, persist, generate)
     candidate, notes = structural_repair(candidate)
     candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
     simulation_notes = structural_notes + notes + simulation_notes
@@ -569,7 +577,12 @@ def _process(job_id):
                                   "previous_findings": previous, "review_answers": answers,
                                   "saved_review_answers": revision_context.get("saved_review_answers", [])}
             remaining = [i for i in previous if not checklist_evidence.provenance_issue(i, repaired_policy_evidence)]
-            if partial.get("revalidate") and repaired_policy_evidence and not has_saved_answers and not any(
+            date_repaired, date_notes = simulation_recovery.repair_date_cases(revision)
+            date_remaining = pipeline.semantic_issues(candidate, remaining)
+            if (partial.get("revalidate") and date_notes and candidate == date_repaired
+                    and date_remaining != remaining and not any(i["severity"] == "blocking" for i in date_remaining)):
+                semantic["issues"] = date_remaining
+            elif partial.get("revalidate") and repaired_policy_evidence and not has_saved_answers and not any(
                     i["severity"] == "blocking" for i in remaining):
                 semantic["issues"] = remaining
             else:

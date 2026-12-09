@@ -49,7 +49,7 @@ function ReviewQuestion({ item, disabled, save, screenChoices }: {
     <h5>{prompt}</h5>
     {item.assumption && <p><strong>현재 초안 기준</strong> · {item.assumption}</p>}
     {detail !== prompt && <p>{detail}</p>}
-    {parts.length ? !editing && <form onSubmit={async event => {
+    {parts.length ? !editing && <form id={fieldId} onSubmit={async event => {
       event.preventDefault();
       if (selections.length === parts.length && await save({action: "select", answer: "", selections})) {
         setDraftSelections(new Map());
@@ -71,7 +71,6 @@ function ReviewQuestion({ item, disabled, save, screenChoices }: {
           </div>)}
         </fieldset>;
       })}
-      <button className="primary small" disabled={disabled || selections.length !== parts.length}>답 저장</button>
     </form> : item.choices.map(choice => <button key={choice} className="secondary small" disabled={disabled}
       onClick={() => void save({action: "change", answer: choice})}>{item.choices[0] === "이동 연결 해제" ? screenChoices.get(choice) ?? choice : choice}</button>)}
     {item.answer && <p>선택한 답 · {item.answer}</p>}
@@ -84,6 +83,8 @@ function ReviewQuestion({ item, disabled, save, screenChoices }: {
       <button className="primary small" disabled={disabled || !text.trim()}>답 저장</button>
       <button type="button" className="text-button" disabled={disabled} onClick={() => setEditing(false)}>취소</button>
     </form> : <div className="review-item-actions">
+      {!!parts.length && <button type="submit" form={fieldId} className="primary small"
+        disabled={disabled || selections.length !== parts.length}>답 저장</button>}
       {!parts.length && !item.blocking && item.status !== "confirmed" && <button className="secondary small" disabled={disabled}
         onClick={() => void save({action: "confirm", answer: ""})}>네, 맞아요</button>}
       <button className="secondary small" disabled={disabled} onClick={() => { setText(parts.length ? "" : item.answer); setEditing(true); }}>
@@ -105,6 +106,9 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   }));
   const names = businessNames(proposal.candidate);
   const reasons = [...new Set((proposal.validation?.reasons ?? []).map(reason => validationText(reason, names)))];
+  const removedActionNote = "미지원 검수의 가상 조작 제거";
+  const repairNotes = proposal.simulation_repairs ?? [];
+  const removedActions = repairNotes.filter(note => note === removedActionNote).length;
   const rows = proposal.review_items ?? [];
   const confirmed = rows.filter(item => item.status === "confirmed").length;
   const queued = rows.filter(item => item.status === "queued").length;
@@ -112,8 +116,9 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   const [startingValidation, setStartingValidation] = useState(false);
   const validating = startingValidation || proposal.validation?.state === "running";
   const blocked = confirmed === rows.length && proposal.validation?.state === "blocked";
-  const repairStructure = blocked && proposal.issues.some(issue => issue.severity === "blocking" &&
-    (issue.target === "flow" || issue.target === "screens" || issue.message.includes("가상 조작을 정의하지")));
+  const followUp = rows.filter(item => item.validation_question && item.status !== "confirmed");
+  const needsAnswers = followUp.some(item => item.status !== "queued");
+  const repairExhausted = !!proposal.validation?.repair_exhausted;
   const complete = !validating && !blocked && confirmed === rows.length && !proposal.review_correction_pending && (proposal.validation ? proposal.validation.state === "ready" : !proposal.issues.some(issue => issue.severity === "blocking")) &&
     (!!proposal.review_items || !proposal.issues.length);
   const actionCount = proposal.screen_actions?.length ?? 0;
@@ -160,12 +165,12 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   }
   return <section className="draft-checklist" aria-label="초안 검토 목록">
     <div className="checklist-progress" role="status">
-      <h4>{validating ? "초안을 다시 검증하고 있어요" : working ? "초안 처리 중" : complete ? readyHeading : repairStructure ? "초안에 보완할 부분이 있어요" : confirmed === rows.length ? "초안 검증을 마치지 못했어요" : `검토할 항목 · ${confirmed}/${rows.length} 완료`}</h4>
-      <p>{validating ? "저장한 답에 맞춰 시스템이 초안을 점검하고 있어요. 끝나면 결과를 여기에서 볼 수 있어요." : working ? "작업이 끝나면 여기에 결과가 표시돼요." : complete ? readyMessage : repairStructure ? "업무 답은 모두 확인했어요. 초안을 다시 검증하면 시스템이 화면 이동과 화면을 확인하는 절차를 보완한 뒤 점검해요." : confirmed === rows.length ? "업무 답은 모두 확인했어요. 초안을 다시 검증하면 시스템이 아래 항목을 점검해요." : canEdit ? "원하는 항목부터 답을 저장해 주세요. 답을 바꾸면 목록 아래에서 변경 내용을 한꺼번에 반영할 수 있어요." : "편집 담당자가 답을 저장하면 이 목록에서 확인할 수 있어요."}</p>
+      <h4>{validating ? "초안을 다시 검증하고 있어요" : working ? "초안 처리 중" : complete ? readyHeading : followUp.length ? "초안 보완에 필요한 질문이에요" : blocked ? "초안에 보완할 부분이 있어요" : `검토할 항목 · ${confirmed}/${rows.length} 완료`}</h4>
+      <p>{validating ? "초안을 보완한 뒤 다시 확인하고 있어요." : working ? "작업이 끝나면 여기에 결과가 표시돼요." : complete ? readyMessage : followUp.length ? "필요한 답을 모두 저장한 뒤 답변을 반영해 주세요." : blocked ? repairExhausted ? "시스템이 확인 절차를 보완하지 못했어요. 업무 관리자에게 알려 주세요." : "이미 정한 업무 기준을 사용해 시스템이 초안을 보완하고 다시 검증해요." : canEdit ? "원하는 항목부터 답을 저장해 주세요. 답을 바꾸면 목록 아래에서 변경 내용을 한꺼번에 반영할 수 있어요." : "편집 담당자가 답을 저장하면 이 목록에서 확인할 수 있어요."}</p>
       {validating && <progress aria-label="초안 검증 진행 중" style={{width: "100%"}} />}
       {blocked && !working && !validating && <>
         <ul>{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
-        {canEdit && <button className="primary small" disabled={disabled} onClick={() => {
+        {canEdit && !repairExhausted && <button className="primary small" disabled={disabled} onClick={() => {
           if (validationRetry.current?.token !== proposal.review_token)
             validationRetry.current = {token: proposal.review_token, id: crypto.randomUUID()};
           const request = validationRetry.current;
@@ -173,7 +178,7 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
           void run(() => api(path + "/revalidate", request))
             .then(ok => { if (ok) validationRetry.current = null; })
             .finally(() => setStartingValidation(false));
-        }}>{repairStructure ? "초안 보완하고 다시 검증하기" : "다시 검증하기"}</button>}
+        }}>초안 보완하고 다시 검증</button>}
       </>}
       {!!proposal.review_changes?.length && <button className="text-button" onClick={() => {
         const result = document.getElementById("review-results");
@@ -183,7 +188,11 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     </div>
     {!!proposal.simulation_repairs?.length && <section aria-label="자동으로 보완한 내용">
       <h4>자동으로 보완했어요</h4>
-      <ul>{proposal.simulation_repairs.map(note => <li key={note}>{plannerDiagnosticText(note)}</li>)}</ul>
+      <ul>
+        {removedActions > 0 && <li>시안에서 확인할 수 없는 동작을 {removedActions}개 뺐어요.</li>}
+        {repairNotes.filter(note => note !== removedActionNote).map((note, index) =>
+          <li key={`${index}:${note}`}>{plannerDiagnosticText(note)}</li>)}
+      </ul>
     </section>}
     {!!proposal.screen_checks?.length && <section>
       <h4>화면 시안 확인</h4>
@@ -201,11 +210,11 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     <ScreenActions actions={proposal.screen_actions} />
     {rows.map(item => <ReviewQuestion key={`${proposal.id}:${JSON.stringify(item)}`} item={item} screenChoices={screenChoices} disabled={disabled || !canEdit}
       save={answer => run(() => api(`${path}/items/${item.id}`, {token: proposal.review_token, ...answer}, "PUT"))} />)}
-    {!!queued && <button className="primary" disabled={disabled || !canEdit} onClick={() => {
+    {(queued > 0 || followUp.length > 0) && <button className="primary" disabled={disabled || !canEdit || needsAnswers || !queued} onClick={() => {
       if (retry.current?.token !== proposal.review_token) retry.current = {token: proposal.review_token, id: crypto.randomUUID()};
       const request = retry.current;
       void run(() => api(`${path}/apply`, request)).then(ok => { if (ok) retry.current = null; });
-    }}>변경 {queued}건 반영하기</button>}
+    }}>{followUp.length ? "답변 반영하고 다시 검증" : `변경 ${queued}건 반영하기`}</button>}
     {error && <p role="alert">{plannerRequestErrorText(error)}</p>}
     <div className="review-item-actions">
       <button className="secondary small" disabled={disabled || !canEdit} onClick={() => onDecide("reject", false)}>이 초안 사용 안 함</button>
