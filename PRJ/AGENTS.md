@@ -93,7 +93,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - 실행과 backend/격리 E2E 검증 명령은 README.md에 유지한다. PostgreSQL 테스트를 SQLite로 대체하지 않는다.
 - 완료 보고에서 실제 모델 호출, mock 테스트, 미확인 외부 인증을 구분한다.
 
-- 역할 검토는 `role_reviews.py`와 별도 review/agent 테이블을 사용한다. 다섯 역할은 동일 snapshot의 독립 호출이며 최대 3개 동시 실행한다. 대상 ID/버전/해시와 prompt_version을 고정하고 공급자/모델/모드는 생성 당시 값으로만 기록한다(실행은 현재 설정). 결과를 다른 proposal에 재사용하지 않는다. 근거 ID/원문 일치를 서버에서 검증하고 실패 역할만 재시도한다. 검토는 proposal/revision/current_version을 변경하거나 승인 조건을 완화하지 않는다.
+- 역할 검토는 `role_reviews.py`와 별도 review/agent 테이블을 사용한다. 다섯 역할은 동일 snapshot의 독립 호출이며 모두 동시에 실행한다. 대상 ID/버전/해시와 prompt_version을 고정하고 공급자/모델/모드는 생성 당시 값으로만 기록한다(실행은 현재 설정). 결과를 다른 proposal에 재사용하지 않는다. 근거 ID/원문 일치를 서버에서 검증하고 실패 역할만 재시도한다. 검토는 proposal/revision/current_version을 변경하거나 승인 조건을 완화하지 않는다.
 
 ## Development harness
 

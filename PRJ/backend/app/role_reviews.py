@@ -535,7 +535,7 @@ def process_review(report_id):
                         (str(exc), report_id),
                     )
                 roles = []
-            with ThreadPoolExecutor(max_workers=3) as pool:
+            with ThreadPoolExecutor(max_workers=len(ROLES)) as pool:
                 list(pool.map(lambda role: process_role(report, role), roles))
             with connect() as c:
                 agents = c.execute(

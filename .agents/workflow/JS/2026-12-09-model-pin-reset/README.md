@@ -38,3 +38,8 @@
 - 원인: PR #112가 MES 어댑터 파일을 바꿔 `ADAPTER_VERSION`이 바뀌었고 새 준비 작업이 최신 행이 됐다. 업무 홈(`sourceAvailable`)과 대화 시작(`native_ui.require_ready`)이 "최신 준비 = 게시본 준비 + 번들 존재 + 현재 버전"을 요구해, 새 번들이 이 볼륨에 없으면 모두 막혔다. DB(Supabase)는 팀 공유인데 번들 볼륨은 PC마다 달라, 한 사람이 다시 빌드·게시해도 다른 사람은 막힌다.
 - 변경: 게시 업무 시작은 게시본 번들 → 같은 snapshot의 다른 ready 번들 → 원본 UI 없이 순서로 진행(`native_ui.published_ready`). 업무 홈 선택 가능 여부는 게시 여부만 본다.
 - 같은 브랜치에 모델 고정 검사 제거 포함(테스트 11건 실패 상태에서 JS 지시로 중단). JS 지시로 테스트 생략, `make up`으로 반영. 미커밋.
+
+## 추가: 개발 인계 500 (2026-12-09)
+
+- 원인: 공유 Supabase DB에 `023_spec_executions.sql` 미적용(`studio_spec_executions` 없음). Supabase 스택은 `AUTO_MIGRATE=false`.
+- JS 승인 후 `manage`로 적용. 기존 `manage` 이미지가 023 이전 빌드라 첫 실행은 "applied"만 출력하고 적용하지 않았고, `run --build`로 다시 실행해 적용. 직후 handoff API 200 확인.
