@@ -21,6 +21,7 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling. 결과 `evidence_removed`가 있는 지적에는 서버가 제외한 근거 수 한 줄, 근거가 모두 빠지면 "근거 없음" 한 줄(ApiSpecView 제외 안내와 같은 방식, E2E `role-review-polling.spec.ts`) |
 | `frontend/src/SharedProjects.tsx` | 홈의 배정 프로젝트별 기획 목록 |
 | `frontend/src/SharedProject.tsx` | 공유 기획 읽기 전용 화면, 보기(버전)·탭 주소 |
+| `frontend/src/ApiSpecView.tsx` | DEVELOPER용 **API 명세** 탭. 다른 기획 탭과 같은 문서 페이지(표지·번호 카드)에 변경 요약(신규·변경·기존 수), API 목록(메서드 배지·경로·확인 상태 태그, 요청·응답 필드 표), 가정, 미결정 사항을 표시한다. 회귀는 `shared-api-spec.spec.ts` |
 | `frontend/src/useSharedResource.ts` | 공유 API 조회, 재확인, 취소와 접근 거부 처리 |
 | `frontend/src/Sources.tsx` | `SourcePicker`, `CodePreview`, `Evidence`, `ImplementationDocument`(고정 코드 근거 아래에 `implementation_evidence`가 있으면 "구현 계획 추가 근거") |
 | `frontend/src/CodeGraph.tsx` | 관리자 **코드 그래프** 화면(`/?view=graph`, `sources.manage`). 지식 인덱스가 준비된 업무의 파일 그래프를 d3-force로 고정 400회 계산해 React Flow로 표시한다. 색은 Graphify 모듈 그룹 또는 폴더(상위 8개 그룹 외 회색), 원 크기는 연결 수, 간선 색은 관계 종류다. 파일을 누르면 이웃만 강조한다. 회귀는 mock API의 `code-graph.spec.ts` |
