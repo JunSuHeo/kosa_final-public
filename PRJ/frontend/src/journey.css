@@ -48,10 +48,18 @@
 .question-feedback-body > p { margin: 0; }
 .question-feedback fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .question-feedback legend { margin-bottom: 7px; font-weight: 650; }
-.question-feedback-rating, .question-feedback-reasons { display: flex; flex-direction: column; gap: 10px; }
-.question-feedback :is(input[type="radio"], input[type="checkbox"]) { vertical-align: middle; }
+.question-feedback-rating, .question-feedback-reasons { display: flex; flex-direction: column; gap: 8px; }
+/* Same option look as the chat question cards (.question-options button). */
+.question-feedback :is(.question-feedback-rating, .question-feedback-reasons) > label:not(.question-feedback-other) {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid #c8d7eb; border-radius: 8px; background: #fff; color: #334155; font-size: 14px; cursor: pointer;
+}
+.question-feedback :is(.question-feedback-rating, .question-feedback-reasons) > label:not(.question-feedback-other):hover { background: #eff6ff; border-color: #93b4f5; }
+.question-feedback :is(.question-feedback-rating, .question-feedback-reasons) > label:has(input:checked) { background: #eaf2ff; border-color: #2563eb; color: #1d4ed8; }
+.question-feedback :is(input[type="radio"], input[type="checkbox"]) { width: 16px; height: 16px; margin: 0; flex: none; accent-color: #2563eb; }
+.question-feedback fieldset:disabled label { cursor: default; opacity: .6; }
 .question-feedback .question-feedback-other { display: grid; gap: 4px; }
-.question-feedback textarea { display: block; width: 100%; min-height: 56px; resize: vertical; }
+.question-feedback textarea { display: block; width: 100%; min-height: 56px; resize: vertical; box-sizing: border-box; padding: 10px 12px; border: 1px solid #c8d7eb; border-radius: 8px; background: #fff; color: #172033; font: inherit; }
 .question-feedback [role="alert"] { margin: 0; color: #991b1b; }
 .question-feedback-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: end; gap: 8px; padding: 16px 20px; border-top: 1px solid #dbe4ef; }
 @media (max-width: 760px) {

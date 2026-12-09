@@ -1184,6 +1184,24 @@ textarea::placeholder {
   color: #475569;
   font-size: 12px;
 }
+.segmented {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.segmented button {
+  color: #475569;
+  font-size: 12px;
+}
+.segmented button:hover:not(.active) {
+  background: #eff3f9;
+  color: #1d4ed8;
+}
+.segmented button.active {
+  background: #fff;
+  color: #1d4ed8;
+  font-weight: 600;
+  box-shadow: 0 1px 2px #0f172a1f;
+}
 .wire-pagination {
   background: #fff;
   border-color: var(--line);
