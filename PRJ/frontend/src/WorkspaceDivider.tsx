@@ -5,10 +5,11 @@ const storageKeys = {
   documents: "hplan-workspace-ratio.documents.v1",
 };
 const defaultRatios = { conversation: 0.42, documents: 0.30 };
+const minRatio = 0.25;
 function initialRatio(stage: Stage) {
   try {
     const stored = Number(localStorage.getItem(storageKeys[stage]));
-    return stored >= 0.25 && stored <= 0.65 ? stored : defaultRatios[stage];
+    return stored >= minRatio && stored <= 0.65 ? stored : defaultRatios[stage];
   } catch {
     return defaultRatios[stage];
   }
@@ -40,7 +41,7 @@ export function useWorkspaceWidth(stage: Stage) {
     return {
       left: rail.right,
       available,
-      min: Math.max(0.25, 320 / available),
+      min: Math.max(minRatio, 320 / available),
       max: Math.min(0.65, 1 - 420 / available),
     };
   };
@@ -70,7 +71,9 @@ export function useWorkspaceWidth(stage: Stage) {
         role="separator"
         aria-label="대화와 산출물 너비 조절"
         aria-orientation="vertical"
-        title="드래그하여 너비 조절 · 두 번 클릭하면 기본 비율"
+        title={stage === "documents"
+          ? "드래그하여 너비 조절 · 두 번 클릭하면 대화창 좁히기"
+          : "드래그하여 너비 조절 · 두 번 클릭하면 기본 비율"}
         onPointerDown={(event) => {
           if (event.button !== 0 || !event.isPrimary) return;
           event.preventDefault();
@@ -89,7 +92,7 @@ export function useWorkspaceWidth(stage: Stage) {
         }}
         onLostPointerCapture={finish}
         onPointerCancel={finish}
-        onDoubleClick={() => change(defaultRatios[stage], true)}
+        onDoubleClick={() => change(stage === "documents" ? minRatio : defaultRatios[stage], true)}
       />
     ),
   };

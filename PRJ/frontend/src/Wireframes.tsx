@@ -355,6 +355,8 @@ function ScreenPreviewCard({
   );
 }
 
+const defaultZoom = 65;
+
 function WireSheet({ zoom, mobileScale, sheetRef, children }: {
   zoom: number;
   mobileScale: number;
@@ -422,8 +424,8 @@ export default function Wireframes({
   const [showSource, setShowSource] = useState(false);
   const [showWire, setShowWire] = useState<boolean | null>(null);
   const [blockId, setBlockId] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(85);
-  const [fit, setFit] = useState(85);
+  const [zoom, setZoom] = useState(defaultZoom);
+  const [fit, setFit] = useState(defaultZoom);
   const canvasRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState(false);
@@ -465,7 +467,7 @@ export default function Wireframes({
     if (!canvas || !page) return;
     const measure = () => {
       if (canvas.clientWidth && page.offsetWidth) {
-        setFit(Math.min(85, (canvas.clientWidth - 24) / page.offsetWidth * 100));
+        setFit(Math.min(defaultZoom, (canvas.clientWidth - 24) / page.offsetWidth * 100));
       }
     };
     measure();
@@ -720,7 +722,7 @@ export default function Wireframes({
                 <div className="wire-single">
                   <WireSheet
                     zoom={zoom}
-                    mobileScale={Math.max(0.25, (fit + zoom - 85) / 100)}
+                    mobileScale={Math.max(0.25, (fit + zoom - defaultZoom) / 100)}
                     sheetRef={sheetRef}
                   >
                     {renderedRuntime ? (

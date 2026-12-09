@@ -267,7 +267,8 @@ export type SharedSummary = {
   updated_at: string;
 };
 export type SharedDetail = SharedSummary & {
-  source_id: string;
+  source_id: string | null;
+  assigned: boolean;
   revisions: { version: number; created_at: string }[];
   draft: PublicSnapshot | null;
   confirmed: PublicSnapshot | null;

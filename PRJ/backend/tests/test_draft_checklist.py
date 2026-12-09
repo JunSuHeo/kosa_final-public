@@ -159,6 +159,14 @@ def test_retry_validation_runs_once_and_unlocks_approval(client):
     for _ in range(2):
         assert client.post(url + "/review/revalidate", json=request).json()["id"] == request["id"]
     assert bundle(client, pid)["proposal"]["validation"]["state"] == "running"
+    from app.worker import ready_jobs
+    with connect() as c:
+        row = c.execute("SELECT prompt_version FROM studio_jobs WHERE id=%s", (request["id"],)).fetchone()
+        assert row["prompt_version"] == "checklist.revalidate.v1"
+        assert request["id"] in {str(j["id"]) for j in ready_jobs(c)}
+        c.execute("UPDATE studio_jobs SET model='different' WHERE id=%s", (request["id"],))
+        assert request["id"] not in {str(j["id"]) for j in ready_jobs(c)}
+        c.rollback()
     process(request["id"])
     final = bundle(client, pid)["proposal"]
     assert final["candidate"]["prd"]["sections"][0]["content"] == "비고는 선택 입력"

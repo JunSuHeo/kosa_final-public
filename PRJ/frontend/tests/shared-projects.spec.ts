@@ -17,14 +17,15 @@ async function shared(page: Page, browser: Browser) {
   return { id, source, assignment, reader };
 }
 
-test("개발자는 확인본을 읽고 배정 해제 후 내용을 볼 수 없다", async ({ page, browser }) => {
+test("개발자는 배정 해제 후에도 전체 현업 확정본에서 기획을 열 수 있다", async ({ page, browser }) => {
   const { id, assignment, reader } = await shared(page, browser);
   const authorCalls: string[] = [];
   reader.on("request", (r) => { if (r.url().includes(`/api/projects/${id}`)) authorCalls.push(r.url()); });
   await expect(reader.getByRole("region", { name: "업무 선택" })).toHaveCount(0);
   await reader.getByRole("region", { name: "프로젝트 기획" }).getByRole("button", { name: /확인본 v1/ }).click();
   await expect(reader).toHaveURL(new RegExp(`shared=${id}`));
-  await expect(reader.getByText("읽기 전용", { exact: true })).toBeVisible();
+  await expect(reader.getByRole("tab", { name: "IT 상세 검토" })).toHaveAttribute("aria-selected", "true");
+  await expect(reader.getByRole("group", { name: "검토 역할" }).getByRole("button")).toHaveCount(5);
   for (const tab of ["기획 내용", "기능 상세", "업무 흐름", "화면 시안"]) {
     await reader.getByRole("tab", { name: tab }).click();
     await expect(reader.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
@@ -37,8 +38,16 @@ test("개발자는 확인본을 읽고 배정 해제 후 내용을 볼 수 없�
   expect(authorCalls).toEqual([]);
   expect((await page.request.delete(assignment, { headers })).ok()).toBe(true);
   await reader.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(reader.getByText("이 기획을 더 이상 볼 수 없습니다.")).toBeVisible();
-  await expect(reader.getByRole("tab")).toHaveCount(0);
+  await expect(reader.getByRole("tab", { name: "API 명세" })).toHaveCount(0);
+  await reader.goto("/");
+  const plans = reader.getByRole("region", { name: "프로젝트 기획" });
+  await expect(plans.getByLabel("프로젝트 선택")).toHaveValue("");
+  await plans.getByRole("button", { name: /확인본 v1/ }).click();
+  await expect(reader).toHaveURL(new RegExp(`shared=${id}`));
+  await expect(reader.getByRole("tab", { name: "IT 상세 검토" })).toHaveAttribute("aria-selected", "true");
+  await reader.getByRole("button", { name: "선택한 역할 분석" }).click();
+  await expect(reader.locator(".role-progress")).toContainText("1/5 역할 완료", { timeout: 20000 });
+  await expect(reader.getByRole("button", { name: "전체 역할 분석" })).toBeEnabled();
 });
 
 test("기획을 바꾼 뒤 늦게 온 응답은 표시하지 않는다", async ({ page, browser }) => {
@@ -80,6 +89,7 @@ test("USER는 본인 기획은 작성 화면에서, 동료의 초안은 읽기 �
   await expect(list.getByRole("button", { name: /제목 미정.*초안 준비 중/ })).toBeDisabled();
   await list.getByRole("button", { name: /동료 기획.*작성 중/ }).click();
   await expect(userPage).toHaveURL(new RegExp(`shared=${id}`));
+  await expect(userPage.getByRole("tab", { name: "IT 상세 검토" })).toHaveCount(0);
   await userPage.goBack();
   await list.getByRole("button", { name: /내 기획.*확인본 v1/ }).click();
   await expect(userPage).toHaveURL(/project=00000000-0000-4000-8000-000000000002/);
@@ -204,7 +214,7 @@ test("관리자와 배정되지 않은 사용자의 홈, 작성 권한을 받은
   await expect(list(page)).toHaveCount(0);
   const reader = await (await browser.newContext()).newPage();
   await login(reader, "/", "developer1");
-  await expect(list(reader)).toContainText("배정된 프로젝트가 없어요.");
+  await expect(list(reader)).toContainText("아직 현업 확정본이 없어요.");
   await expect(picker(reader)).toHaveCount(0);
   await expect(reader.getByRole("heading", { name: /내 기획/ })).toBeVisible();
   expect((await page.request.put("/api/roles/DEVELOPER/plans.create", { headers, data: { enabled: true } })).ok()).toBe(true);

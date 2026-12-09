@@ -117,6 +117,7 @@ export type RoleReviewProps = {
   disabled: boolean;
   onLocate: (id: string) => void;
   itemNames?: Record<string, string>;
+  shared?: boolean;
 };
 
 export default function RoleReview({
@@ -126,6 +127,7 @@ export default function RoleReview({
   disabled,
   onLocate,
   itemNames = {},
+  shared = false,
 }: RoleReviewProps) {
   const [report, setReport] = useState<RoleReport | null>(null);
   const [role, setRole] = useState<ReviewRole>("developer");
@@ -135,10 +137,11 @@ export default function RoleReview({
   const alive = useRef(true);
   const path = `/api/projects/${projectId}/reviews`;
   const target = { version };
-  const query = `version=${version}`;
+  const sharedBase = `/api/shared/projects/${projectId}/revisions/${version}`;
+  const reportUrl = shared ? `${sharedBase}/role-review` : `${path}?version=${version}`;
   const available = !proposalId && version > 0;
-  const currentKey = useRef(`${path}?${query}`);
-  currentKey.current = `${path}?${query}`;
+  const currentKey = useRef(reportUrl);
+  currentKey.current = reportUrl;
   useEffect(() => {
     alive.current = true;
     const controller = new AbortController();
@@ -151,7 +154,7 @@ export default function RoleReview({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     const load = () => {
-      getReport(`${path}?${query}`, controller.signal)
+      getReport(reportUrl, controller.signal)
         .then((r) => {
           if (controller.signal.aborted) return;
           setError("");
@@ -177,7 +180,7 @@ export default function RoleReview({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [path, query, available]);
+  }, [reportUrl, available]);
   const active = report?.status === "queued" || report?.status === "running";
   useEffect(() => {
     if (!active) return;
@@ -185,7 +188,7 @@ export default function RoleReview({
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
     const poll = () => {
-      getReport(`${path}?${query}`, controller.signal)
+      getReport(reportUrl, controller.signal)
         .then((r) => {
           if (controller.signal.aborted) return;
           failures = 0;
@@ -210,13 +213,19 @@ export default function RoleReview({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [active, path, query]);
+  }, [active, reportUrl]);
   const submit = async (selectedRole?: ReviewRole, retry = false) => {
     if (working || active) return;
     const key = currentKey.current;
     setWorking(true);
     setError("");
     try {
+      if (shared) {
+        await api(`${sharedBase}/handoff${selectedRole ? "?role=" + selectedRole : ""}`, {});
+        const latest = await api<RoleReport | null>(reportUrl);
+        if (alive.current && currentKey.current === key) setReport(latest);
+        return;
+      }
       const r = await api<RoleReport>(
         retry ? `${path}/${report!.id}/retry` : path,
         retry ? { role: selectedRole } : { ...target, ...(selectedRole ? { role: selectedRole } : {}) },
@@ -309,7 +318,7 @@ export default function RoleReview({
         <p className="subtle">현업이 기획서를 확정하면 검토할 수 있어요.</p>
       )}
       {disabled && (
-        <p className="subtle">직접 편집 중에는 수정안을 먼저 저장해 주세요.</p>
+        <p className="subtle">{shared ? "이 확정본의 역할 분석 결과를 조회할 수 있습니다." : "직접 편집 중에는 수정안을 먼저 저장해 주세요."}</p>
       )}
       {loading && <p className="subtle">검토 결과를 불러오고 있어요.</p>}
       {error && (

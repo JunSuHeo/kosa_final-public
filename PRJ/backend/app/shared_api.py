@@ -1,11 +1,12 @@
-"""Read-only project sharing for assigned accounts. Responses are built from allowed fields only."""
+"""Shared plans for assigned accounts and confirmed-plan access for developers. Responses are built from allowed fields only."""
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Annotated
 from .accounts import is_administrator, require
 from .api_specs import NOT_FOUND, read_api_spec, request_api_spec
 from .auth import current_user
-from . import handoff, spec_workflow
+from . import handoff, spec_workflow, stage_evidence
+from .role_reviews import Role, read_report
 from .config import settings
 from .db import connect
 from .schema import DesignProfile, DraftSnapshot, NativeChange
@@ -50,6 +51,26 @@ def shared_project(c, project_id: UUID, viewer: str, *, lock: bool = False) -> d
         raise HTTPException(404, NOT_FOUND)
     shared_source(c, project["source_id"], viewer, lock=lock)
     return project
+
+
+def is_developer_reader(c, viewer: str) -> bool:
+    # Mock bearer IDs do not authenticate an account role.
+    return settings().auth_mode == "supabase" and require(c, viewer, "plans.read")["role"] == "DEVELOPER"
+
+
+def readable_plan(c, project_id: UUID, viewer: str, *, lock=False):
+    deny_administrator(c, viewer)
+    project = c.execute(
+        "SELECT p.*, EXISTS (SELECT 1 FROM studio_source_assignments a "
+        "JOIN studio_sources s ON s.id=a.source_id WHERE a.source_id=p.source_id "
+        "AND a.account_id=%s AND s.publication_id IS NOT NULL) AS assigned "
+        "FROM studio_projects p WHERE p.id=%s" + (" FOR UPDATE OF p" if lock else ""), (viewer, project_id),
+    ).fetchone()
+    if project and project["assigned"]:
+        return project
+    if project and project["current_version"] > 0 and is_developer_reader(c, viewer):
+        return project
+    raise HTTPException(404, NOT_FOUND)
 
 
 def masked_title(project: dict, title: str | None) -> str:
@@ -151,13 +172,28 @@ def list_projects(source_id: UUID, viewer: User):
         return result
 
 
+@router.get("/projects")
+def list_confirmed_projects(viewer: User):
+    with connect() as c:
+        if not is_developer_reader(c, viewer):
+            raise HTTPException(403, "개발자만 전체 현업 확정본을 조회할 수 있습니다.")
+        rows = c.execute(
+            "SELECT p.id,p.title,p.idea,p.owner_id,p.current_version,p.updated_at,a.name AS account_name, "
+            "r.snapshot->'prd'->>'title' AS revision_title FROM studio_projects p "
+            "JOIN studio_revisions r ON r.project_id=p.id AND r.version=p.current_version "
+            "LEFT JOIN studio_accounts a ON a.id=p.owner_id WHERE p.current_version>0 "
+            "ORDER BY p.updated_at DESC, p.id"
+        ).fetchall()
+        return [summary(row, viewer, {"prd": {"title": row["revision_title"]}}, False) for row in rows]
+
+
 @router.get("/projects/{project_id}")
 def get_project(project_id: UUID, viewer: User):
     with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        project = shared_project(c, project_id, viewer)
+        project = readable_plan(c, project_id, viewer)
         row = c.execute(PROJECT_COLUMNS + "WHERE p.id=%s", (project_id,)).fetchone()
-        candidate = draft_candidate(c, project_id)
+        candidate = draft_candidate(c, project_id) if project["assigned"] else None
         revision = confirmed_revision(c, row)
         revisions = c.execute(
             "SELECT version,created_at FROM studio_revisions WHERE project_id=%s AND version>=1 ORDER BY version DESC",
@@ -165,6 +201,7 @@ def get_project(project_id: UUID, viewer: User):
         return {
             **summary(row, viewer, candidate or (revision and revision["snapshot"]), candidate is not None),
             "source_id": row["source_id"],
+            "assigned": project["assigned"],
             "revisions": [{"version": r["version"], "created_at": r["created_at"]} for r in revisions],
             "draft": public_snapshot(candidate, row) if candidate else None,
             "confirmed": public_snapshot(revision["snapshot"], row) if revision else None,
@@ -176,7 +213,7 @@ def get_project(project_id: UUID, viewer: User):
 def get_revision(project_id: UUID, version: int, viewer: User):
     with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        project = shared_project(c, project_id, viewer)
+        project = readable_plan(c, project_id, viewer)
         revision = c.execute(
             "SELECT version,created_at,snapshot FROM studio_revisions WHERE project_id=%s AND version=%s AND version>=1",
             (project_id, version)).fetchone()
@@ -204,29 +241,64 @@ def generate_api_spec(project_id: UUID, version: int, viewer: User):
 def download_handoff(project_id: UUID, version: int, viewer: User):
     with connect() as c:
         require_spec_access(c, viewer)
-        project = shared_project(c, project_id, viewer)
+        project = readable_plan(c, project_id, viewer)
         snapshot = handoff.revision(c, project_id, version)
         snapshot["prd"]["title"] = masked_title(project, snapshot["prd"]["title"])
         return handoff.document(c, project_id, version, "handoff", snapshot)
+
+
+@router.get("/projects/{project_id}/revisions/{version}/role-review")
+def shared_role_review(project_id: UUID, version: int, viewer: User):
+    with connect() as c:
+        c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        require_spec_access(c, viewer)
+        readable_plan(c, project_id, viewer)
+        snapshot = handoff.revision(c, project_id, version)
+        row = spec_workflow.report_for(c, project_id, version)
+        if not row:
+            return None
+        report = read_report(c, row["id"])
+        plan_items = handoff.item_names(snapshot)
+        code = [item for field in ("source_context", "implementation_evidence")
+                for item in (snapshot.get(field) or {}).get("evidence", [])]
+        agents = []
+        for agent in report["agents"]:
+            result = agent["result"]
+            if result:
+                for finding in result["findings"]:
+                    finding["evidence"] = [e for e in finding["evidence"] if e.get("quote") and e["target_id"] in plan_items]
+                stage_evidence.mask(result, stage_evidence.excerpt_texts(code), (*stage_evidence.REVIEW_TEXT, "quote"))
+            agents.append({"role": agent["role"], "status": agent["status"], "result": result,
+                           "error": "역할 분석에 실패했습니다." if agent["error"] else None})
+        return {"id": report["id"], "status": report["status"], "ai_mode": report["ai_mode"], "agents": agents}
 
 
 @router.get("/projects/{project_id}/revisions/{version}/handoff")
 def shared_handoff_status(project_id: UUID, version: int, viewer: User):
     with connect() as c:
         require_spec_access(c, viewer)
-        shared_project(c, project_id, viewer)
+        readable_plan(c, project_id, viewer)
         return handoff.status(c, project_id, version)
 
 
+def reviewable_current_plan(c, project_id, version, viewer):
+    project = readable_plan(c, project_id, viewer, lock=True)
+    if version < 1 or version > project["current_version"]:
+        raise HTTPException(404, NOT_FOUND)
+    if version != project["current_version"]:
+        raise HTTPException(409, "새로 확정된 기획서에서 검토해 주세요.")
+    return project
+
+
 @router.post("/projects/{project_id}/revisions/{version}/handoff")
-def analyze_handoff(project_id: UUID, version: int, viewer: User):
+def analyze_handoff(project_id: UUID, version: int, viewer: User, role: Role | None = None):
     from .main import ReviewInput, queue_analysis, queue_retry
     with connect() as c:
         require_spec_access(c, viewer)
-        project = shared_project(c, project_id, viewer, lock=True)
-        report = queue_analysis(c, project, ReviewInput(version=version))
+        project = reviewable_current_plan(c, project_id, version, viewer)
+        report = queue_analysis(c, project, ReviewInput(version=version, role=role))
         if report["status"] in ("partial", "failed"):
-            failed = next((a for a in report["agents"] if a["status"] == "failed"), None)
+            failed = next((a for a in report["agents"] if a["status"] == "failed" and (role is None or a["role"] == role)), None)
             if failed:
                 queue_retry(c, project, report["id"], failed["role"])
         return handoff.status(c, project_id, version, start=True)
@@ -236,7 +308,7 @@ def analyze_handoff(project_id: UUID, version: int, viewer: User):
 def decide_handoff(project_id: UUID, version: int, inp: spec_workflow.Decision, viewer: User):
     with connect() as c:
         require_spec_access(c, viewer)
-        shared_project(c, project_id, viewer, lock=True)
+        reviewable_current_plan(c, project_id, version, viewer)
         if inp.operation == "keep_policy":
             raise HTTPException(403, "업무 기준은 현업 기획자가 결정합니다.")
         return spec_workflow.decide(c, project_id, version, viewer, inp)

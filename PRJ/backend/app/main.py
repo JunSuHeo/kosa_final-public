@@ -162,7 +162,7 @@ def check_version(p, version):
         )
 
 
-def add_job(c, p, inp, *, checklist_token=None):
+def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
     if not inp.request.strip():
         inp = inp.model_copy(update={"request": "첨부 PDF의 업무를 기획해 주세요."})
     input_ids = [str(x) for x in inp.attachment_ids]
@@ -257,7 +257,8 @@ def add_job(c, p, inp, *, checklist_token=None):
     else:
         prompt_version = "business.v2" if inp.kind == "repair" else "studio.v1"
     if checklist_token:
-        prompt_version = "checklist.v2" if has_documents else "checklist.v1"
+        prefix = "checklist.revalidate" if revalidate else "checklist"
+        prompt_version = prefix + (".v2" if has_documents else ".v1")
     if prompt_version in READINESS_DRAFT_VERSIONS:
         stage = "readiness"
     if inp.target_id:
@@ -1075,7 +1076,7 @@ def current_checklist(c, project_id, proposal_id, token):
 def start_validation(c, project_row, proposal, job_id, *, revalidate=False):
     request = JobInput.model_construct(id=job_id, kind="revise", base_version=proposal["base_version"],
                 request=checklist_evidence.REVALIDATE_REQUEST, base_proposal_id=proposal["id"])
-    started = add_job(c, project_row, request, checklist_token=draft_checklist.digest(proposal["review_answers"]))
+    started = add_job(c, project_row, request, checklist_token=draft_checklist.digest(proposal["review_answers"]), revalidate=revalidate)
     c.execute("UPDATE studio_jobs SET partial=partial || %s WHERE id=%s",
               (Jsonb({"business_correction": True, "revalidate": revalidate}), started["id"]))
     return started
