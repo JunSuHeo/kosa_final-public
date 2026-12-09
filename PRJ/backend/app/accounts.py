@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from psycopg.types.json import Jsonb
 from .config import settings
-from .db import connect
+from .db import connect, pooled
 
 ROLES = ('USER1', 'USER2', 'DEVELOPER', 'ADMINISTRATOR')
 PERMISSIONS = ('plans.read', 'plans.create', 'plans.edit', 'plans.confirm', 'plans.export',
@@ -293,7 +293,7 @@ def refresh(inp: Refresh):
 
 @router.get('/api/auth/me')
 def me(owner: User):
-    with connect() as c:
+    with pooled() as c:
         return identity(c, c.execute('SELECT * FROM studio_accounts WHERE id=%s', (owner,)).fetchone())
 
 

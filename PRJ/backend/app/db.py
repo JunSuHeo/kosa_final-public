@@ -1,12 +1,39 @@
 from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 from .config import settings
+
+_pool: ConnectionPool | None = None
+
+
+def database_url():
+    return settings().database_url.replace("postgresql+psycopg://", "postgresql://")
 
 
 def connect():
-    url = settings().database_url.replace("postgresql+psycopg://", "postgresql://")
-    return psycopg.connect(url, row_factory=dict_row)
+    return psycopg.connect(database_url(), row_factory=dict_row)
+
+
+def open_pool():
+    """API process only. A new connection to the remote pooler costs several round trips (TLS, login)."""
+    global _pool
+    if _pool is None:
+        _pool = ConnectionPool(database_url(), min_size=2, max_size=8, kwargs={"row_factory": dict_row},
+                               check=ConnectionPool.check_connection, open=True)
+
+
+def close_pool():
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+
+
+def pooled():
+    """A borrowed connection for one short request transaction (commit on success, rollback on error).
+    Not for autocommit, session settings or session advisory locks: those would leak to the next borrower."""
+    return _pool.connection() if _pool is not None else connect()
 
 
 def initialize(database_url=None):

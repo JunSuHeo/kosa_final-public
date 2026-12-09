@@ -55,7 +55,7 @@ def summary(c,source,snapshot_id=None):
             except json.JSONDecodeError:pass
         elif row.get('adapter'):report={'total':len(row['adapter']['screens']),'verified':0}
     if row and status=='ready':
-        p=c.execute('SELECT * FROM studio_ui_preparations WHERE id=%s',(row['preparation_id'],)).fetchone()
+        p=c.execute('SELECT id FROM studio_ui_preparations WHERE id=%s',(row['preparation_id'],)).fetchone()
         from .native_ui import artifact_exists
         if not p or not artifact_exists(p):
             status='failed';error='고정된 원본 UI 번들이 없습니다. 볼륨을 복원하거나 준비를 다시 시도해 주세요.'
