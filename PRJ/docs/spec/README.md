@@ -240,6 +240,8 @@ Screen의 source_screen_id/presentation, Block의 source_element_id/presentation
 
 화면 확인 결과는 review/screens/{check_id}에서 해당 초안 검토 토큰으로 기록한다. 화면 확인 항목이 있는 승인 요청은 review_token을 전달해야 한다. 확정본의 screen_actions에는 해당 버전에 인계된 화면별 IT 조치가 보관된다.
 
+재검증 뒤 추가로 답해야 할 항목에는 `validation_question`이 표시된다. 필수 추가 질문에 저장한 답이 없거나 보류 중이면 `/review/apply`는 422를 반환한다. 답을 저장한 뒤 사용자가 반영을 요청하면 새 초안을 보완·검증한다. 업무 결정을 요구하지 않는 검수 절차 누락은 `/review/revalidate`에서 기존 업무 기준으로 보완한다. 보완 결과에 같은 절차 누락이 남으면 `validation.repair_exhausted`로 알리고 같은 초안의 재검증 요청은 409를 반환한다.
+
 모의 검수 전용 표와 저장 버튼은 planning.simulation.fixture_controls에 보관하며 원본 화면과 분리한다. [모의 실행과 저장·재조회 검증](../planning-simulation.md)을 참조한다.
 
 ### 신규 IT 검토의 개발명세 자동 보완

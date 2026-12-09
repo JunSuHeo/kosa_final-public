@@ -123,7 +123,17 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
     all_rows = rows
     rows = [row for row in rows if row["target"] not in technical]
     structured = date_groups(rows, snapshot)
-    structured_members = {index for group in structured for index in group["members"]}
+    conflicts = {conflict["title"] + " · " + conflict["reason"]: conflict
+                 for conflict in proposal.get("review_conflicts", [])}
+    answered_conflicts = {index for index, row in enumerate(rows) if row["target"] == "planning-semantic"
+                          and any(option.strip() in rules for option in conflicts.get(row["question"], {}).get("options", []))}
+    if job["ai_mode"] == "mock" or fallback:
+        for index, row in enumerate(rows):
+            conflict = conflicts.get(row["question"]) if row["target"] == "planning-semantic" else None
+            if conflict and index not in answered_conflicts and not TECHNICAL_QUESTION.search(conflict["title"]):
+                structured.append({"members": [index], "question": conflict["title"],
+                                   "options": conflict["options"][:4], "requires_answer": True})
+    structured_members = answered_conflicts | {index for group in structured for index in group["members"]}
     fields = business_fields(snapshot)
     pairs = screen_review.candidates(snapshot)
     if job["ai_mode"] == "mock" or fallback:
@@ -165,7 +175,7 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
     else:
         context = {"screen_policy_pairs": list(pairs.values()), "rules": list(enumerate(rules)), "review": [
             {"index": i, "subject": r["title"], "target": r["target"], "text": r["question"],
-             "choices": r["choices"]} for i, r in enumerate(rows)],
+             "choices": conflicts.get(r["question"], {}).get("options", r["choices"])} for i, r in enumerate(rows)],
             "draft_fields": [{"index": i, "path": path, "text": text} for i, (path, text) in enumerate(fields)],
             "handled_review_indices": sorted(structured_members),
             "handled_questions": [{"question": group["question"],
@@ -187,6 +197,7 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
             "같은 뜻의 선택지를 반복하지 않는다. 합리적인 선택지를 만들 수 없으면 빈 배열을 반환한다. 기술 자료형, 코드 근거, "
             "검수 시나리오의 작성 오류, 이미 결정한 업무 기준은 질문하지 않는다. 명시된 기준으로 "
             "결정할 수 없는 업무 예외만 묻는다. 이미 답이 정해진 항목을 다른 표현으로 묻지 않는다. "
+            "시안에 표시한 변경의 실제 저장·연동 구현 여부는 검증 범위 안내이다. 현업의 업무 결정으로 묻지 않는다. "
             "draft_fields의 문장이 rules와 명확하게 충돌할 때에만 corrections에 field와 rule 번호, 기존 문장의 다른 내용을 유지한 replacement를 넣는다. "
             "보충 설명이나 누락 추측을 충돌로 보지 않는다. 같은 위치를 중복 수정하지 않는다. "
             "screen_checks는 화면에서 시험할 필요가 있는 확정된 업무 동작만 다룬다. screen_policy_pairs의 id를 그대로 사용한다. "

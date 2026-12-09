@@ -95,6 +95,13 @@ with connect() as c:
   await expect(page.getByRole("region", { name: "초안 검토 목록" })
     .getByText(/허용 날짜 범위와 기존 계획의 날짜값 처리/)).toHaveCount(0);
   await expect(entry.getByRole("button", { name: "답 저장" })).toBeDisabled();
+  const actionBoxes = await Promise.all(["답 저장", "직접 입력", "나중에 결정"].map(name =>
+    entry.getByRole("button", {name, exact: true}).boundingBox()));
+  expect(actionBoxes.every(box => box !== null)).toBe(true);
+  expect(new Set(actionBoxes.map(box => box!.y)).size).toBe(1);
+  await entry.getByRole("button", {name: "직접 입력", exact: true}).click();
+  await expect(entry.getByLabel("반영할 업무 기준")).toBeFocused();
+  await entry.getByRole("button", {name: "취소", exact: true}).click();
   await display.getByRole("button", { name: "나중에 결정" }).click();
   await expect(display.getByText("결정 보류", { exact: true })).toBeVisible();
   await page.reload();

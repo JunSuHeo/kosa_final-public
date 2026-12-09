@@ -165,6 +165,121 @@ def test_retry_validation_runs_once_and_unlocks_approval(client):
     assert final["validation"]["state"] == "ready" and not final["review_items"]
     assert client.post(path + "/proposals/" + final["id"] + "/approve", json=approve).json()["version"] == 1
 
+@pytest.mark.parametrize("repair_fails", [False, True])
+def test_revalidation_adds_missing_verification_without_asking_for_a_rule(client, monkeypatch, repair_fails):
+    from app import worker
+    from app.db import connect
+    from app.review import review
+    from psycopg.types.json import Jsonb
+
+    pid, state = generated(client)
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    snapshot["planning"]["scenarios"] = []
+    issues, diff = review(state["revision"]["snapshot"], snapshot)
+    proposal_id = state["proposal"]["id"]
+    with connect() as c:
+        c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,diff=%s,review_answers=%s,job_id=NULL WHERE id=%s",
+                  (Jsonb(snapshot), Jsonb(issues), Jsonb(diff), Jsonb({draft_checklist.PLAN_KEY: {
+                      "groups": [], "screen_checks": [], "simulation_reviewed": True}}), proposal_id))
+    before = bundle(client, pid)["proposal"]
+    assert before["validation"]["state"] == "blocked" and not before["review_items"]
+    execution = {"id": str(uuid4()), "token": before["review_token"]}
+    if repair_fails:
+        generate = worker.generate
+
+        def no_cases(stage, context, job):
+            result, usage = generate(stage, context, job)
+            if stage == "experience":
+                result["scenarios"] = []
+            return result, usage
+
+        monkeypatch.setattr(worker, "generate", no_cases)
+    client.post(f"/api/projects/{pid}/proposals/{proposal_id}/review/revalidate", json=execution).raise_for_status()
+    process(execution["id"])
+    state = bundle(client, pid)
+    final = state["proposal"]
+    assert final["id"] != proposal_id, state["job"]
+    cases = final["candidate"]["planning"]["scenarios"]
+    if repair_fails:
+        assert not cases and final["validation"]["repair_exhausted"]
+        retry = {"id": str(uuid4()), "token": final["review_token"]}
+        assert client.post(f"/api/projects/{pid}/proposals/{final['id']}/review/revalidate", json=retry).status_code == 409
+        return
+    assert {key for case in cases for key in case["feature_ids"]} == {f["id"] for f in snapshot["features"]}
+    assert all(case["status"] == "unsupported" and case["then"] and not case["steps"] for case in cases)
+    assert final["candidate"]["planning"]["policies"] == snapshot["planning"]["policies"]
+    assert final["validation"]["state"] == "ready" and state["project"]["current_version"] == 0
+
+
+def test_follow_up_questions_require_answers_before_repair(client, monkeypatch):
+    from app import worker
+    from app.db import connect
+    from app.planning import digest
+    from app.planning_pipeline import checklist_findings
+    from psycopg.types.json import Jsonb
+
+    pid, state = generated(client)
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    policy_row = snapshot["planning"]["policies"][0]
+    source = next(message for message in state["messages"] if message["role"] == "user")
+    policy_row["evidence"] = [{"kind": "message", "id": str(source["id"]), "quote": source["content"]}]
+    policy = policy_row["id"]
+    conflict = {"key": "same-date", "title": "계획일과 같은 날짜에도 저장할 수 있나요?",
+                "reason": "같은 날 등록할 때의 기준이 필요해요.",
+                "options": ["계획일과 같은 날짜를 허용해요.", "계획일 다음 날부터 허용해요."], "policy_ids": [policy]}
+    other = {**conflict, "key": "old-date", "title": "기존 날짜를 지워도 되나요?",
+             "reason": "기존 계획을 수정할 때 적용할 기준이에요.", "options": ["날짜를 지울 수 있어요.", "날짜를 유지해요."]}
+    assessment = {"issues": [], "conflicts": [conflict, other]}
+    issues = checklist_findings(assessment)
+    checkpoint = {"checklist_token": "earlier", "checklist_semantic": assessment,
+                  "semantic_validation": {"candidate_hash": digest(snapshot), "issues": issues}}
+    proposal_id = state["proposal"]["id"]
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET partial=partial || %s WHERE id=%s", (Jsonb(checkpoint), state["job"]["id"]))
+        c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,review_answers='{}' WHERE id=%s",
+                  (Jsonb(snapshot), Jsonb(issues), proposal_id))
+    path = f"/api/projects/{pid}/proposals/{proposal_id}/review"
+    assert bundle(client, pid)["proposal"]["review_needs_preparation"]
+    client.post(path + "/prepare").raise_for_status()
+    before = bundle(client, pid)["proposal"]
+    first, second = before["review_items"]
+    assert all(item["validation_question"] for item in (first, second))
+    assert first["prompt"] == conflict["title"]
+
+    def save(item, token, action):
+        body = {"token": token, "action": action}
+        if action == "select":
+            body["selections"] = [{"part_id": "criterion", "option_index": 0}]
+        result = client.put(f"{path}/items/{item['id']}", json=body)
+        result.raise_for_status()
+        return result.json()["token"]
+
+    token = save(first, before["review_token"], "select")
+    token = save(second, token, "defer")
+    execution = {"id": str(uuid4()), "token": token}
+    assert client.post(path + "/apply", json=execution).status_code == 422
+    execution["token"] = save(second, token, "select")
+    assert bundle(client, pid)["proposal"]["id"] == proposal_id
+    client.post(path + "/apply", json=execution).raise_for_status()
+    with monkeypatch.context() as patches:
+        def unavailable(*_args):
+            raise RuntimeError("모델 응답을 받지 못했어요.")
+
+        patches.setattr(worker, "generate", unavailable)
+        process(execution["id"])
+    failed = bundle(client, pid)
+    assert failed["job"]["status"] == "failed"
+    assert failed["proposal"]["id"] == proposal_id
+    assert all(item["status"] == "queued" and item["answer"] for item in failed["proposal"]["review_items"])
+    execution["id"] = str(uuid4())
+    client.post(path + "/apply", json=execution).raise_for_status()
+    process(execution["id"])
+    final = bundle(client, pid)
+    assert final["proposal"]["id"] != proposal_id, final["job"]
+    assert final["proposal"]["validation"]["state"] == "ready", final["proposal"]["issues"]
+    assert final["project"]["current_version"] == 0
+
+
 def test_existing_checklist_uses_latest_candidate_review_for_display_and_approval(client):
     from psycopg.types.json import Jsonb
     from app.db import connect
@@ -279,6 +394,115 @@ def test_failed_question_projection_shows_saved_open_business_policy(client, mon
     assert question["target"] == policy["id"] and question["blocking"]
     assert tech_issue in result["issues"]
     assert not result["review_correction_pending"]
+
+
+def test_saved_preview_scope_note_is_not_a_required_decision(client):
+    from app.db import connect
+    from app.planning import digest
+    from psycopg.types.json import Jsonb
+
+    pid, state = generated(client)
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    note = "신규 입력란은 시안에 반영하되, 실제 저장이나 연동이 이미 구현됐다고 단정하지 않는다."
+    policy = {"id": "policy-preview-scope", "statement": note, "status": "unresolved", "origin": "inference",
+              "evidence": [], "replaces": []}
+    snapshot["planning"]["policies"].append(policy)
+    warning = {"target": policy["id"], "message": note + " (확인 필요)", "severity": "warning"}
+    row_id = digest([policy["id"], warning["message"], False])
+    answers = {draft_checklist.PLAN_KEY: {"groups": [{"members": [row_id], "question": note,
+                 "options": [], "requires_answer": True}], "screen_checks": [], "simulation_reviewed": True},
+               row_id: {"status": "deferred", "fingerprint": digest([row_id, policy])}}
+    prop_id = state["proposal"]["id"]
+    with connect() as c:
+        c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,review_answers=%s,job_id=NULL WHERE id=%s",
+                  (Jsonb(snapshot), Jsonb([warning]), Jsonb(answers), prop_id))
+    current = bundle(client, pid)["proposal"]
+    assert not current["review_items"] and warning in current["issues"]
+    response = client.post(f"/api/projects/{pid}/proposals/{prop_id}/approve",
+                           json={"expected_version": 0, "acknowledge_warnings": True})
+    assert response.status_code == 200, response.text
+
+    business_rule = {"target": "planning", "severity": "warning",
+                     "message": "실제 저장 시 생산완료예정일이 비어 있어도 저장을 허용할지 정해지지 않았다."}
+    actual_failure = {**warning, "severity": "blocking"}
+    rows = draft_checklist.source_items({"candidate": snapshot, "issues": [warning, business_rule, actual_failure], "diff": []})
+    assert [row["question"] for row in rows] == [business_rule["message"], actual_failure["message"]]
+
+
+def test_validation_summary_separates_preview_checks_and_implementation_evidence():
+    candidate = {**example_snapshot(), "implementation": {"tasks": [{"id": "task-003"}]}}
+    issues = [
+        {"target": "scenario-005", "severity": "blocking", "message": "숫자 비교에는 숫자 필드와 값이 필요합니다."},
+        {"target": "candidate.planning.scenarios / scenario-003", "severity": "blocking",
+         "message": "필수 입력 검수 시나리오의 steps가 비어 있고 expected 조건이 비어 있습니다."},
+        {"target": "task-003", "severity": "blocking", "message": "이 코드 스냅샷에 없는 근거 ID입니다."},
+    ]
+    status = draft_checklist.validation_status({"candidate": candidate, "issues": issues, "review_answers": {}}, None)
+    assert status == {"state": "blocked", "reasons": [
+        "어떤 입력을 하고 어떤 결과를 확인할지 절차를 보완해야 해요. 시안에서 확인하기 어려운 동작은 실제 업무 화면의 확인 항목으로 남겨요.",
+        "개발 담당자에게 전달할 변경 내용에서 기존 시스템의 근거를 다시 확인해야 해요.",
+    ]}
+
+
+def test_revalidate_confirmed_date_checks_as_actual_screen_procedures(client, monkeypatch):
+    from app import worker
+    from app.db import connect
+    from app.planning import digest
+    from psycopg.types.json import Jsonb
+
+    pid, state = generated(client)
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    snapshot["screens"][0]["title"] = "생산계획 등록"
+    rule = "생산완료예정일은 필수 입력이며, 생산계획일과 같거나 이후인 날짜만 허용한다. 더 이른 날짜는 입력 오류로 안내한다."
+    snapshot["planning"]["policies"][0]["statement"] = rule
+    scenario = deepcopy(snapshot["planning"]["scenarios"][0])
+    scenario.update(id="scenario-003", title="생산완료예정일 필수 입력 검수", status="needs_confirmation",
+                    reason="시안에서는 실제 저장을 확인하지 못함", steps=[], initial=[], tables=[], expected_tables=[],
+                    expected={"mode": "all", "conditions": []}, expected_message=None, expected_screen_id=None)
+    snapshot["planning"]["scenarios"] = [scenario, *(
+        {**scenario, "id": f"scenario-00{index}", "title": f"생산계획일보다 {word} 생산완료예정일"}
+        for index, word in enumerate(("같은", "이른", "늦은"), 4)
+    )]
+    finding = {"target": "candidate.planning.scenarios / scenario-003", "severity": "blocking",
+               "message": "필수 입력 시나리오가 여전히 검수 가능한 형태가 아닙니다. steps와 expected.conditions가 비어 있어 모의 검수에서 어떤 입력 상태를 확인하는지 판정할 수 없습니다. "
+                          "모의 동작만으로 실제 오류 안내나 저장 차단을 확인했다고 주장하지 않으면서도 확정 기준을 판정할 수 있도록 입력 단계와 기대 조건을 연결해야 합니다."}
+    range_finding = {**finding, "target": "candidate.planning.scenarios / scenario-004, scenario-005, scenario-006",
+                     "message": "같음·이전·이후 날짜 시나리오의 steps와 expected.conditions가 비어 있습니다. 설명만으로는 날짜 문자열이 설정됐는지조차 모의 검수에서 판정할 수 없습니다. "
+                                "날짜 필드를 text로 유지하면서 입력값 표시 여부를 검수하고, 실제 날짜 순서 검증은 별도 확인 대상으로 구분해야 합니다."}
+    findings = [finding, range_finding]
+    prop = state["proposal"]
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET partial=partial || %s WHERE id=%s", (Jsonb({
+            "semantic_validation": {"candidate_hash": digest(snapshot), "issues": findings}}), state["job"]["id"]))
+        c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,diff='[]',review_answers=%s WHERE id=%s",
+                  (Jsonb(snapshot), Jsonb(findings), Jsonb({draft_checklist.PLAN_KEY: {
+                    "groups": [], "screen_checks": [], "simulation_reviewed": True}}), prop["id"]))
+    before = bundle(client, pid)["proposal"]
+    assert before["validation"]["state"] == "blocked"
+    execution = {"id": str(uuid4()), "token": before["review_token"]}
+    base = f"/api/projects/{pid}/proposals/"
+    client.post(base + prop["id"] + "/review/revalidate", json=execution).raise_for_status()
+
+    def unexpected_model_call(*args):
+        pytest.fail(f"unexpected generation stage: {args[0]}")
+
+    monkeypatch.setattr(worker, "generate", unexpected_model_call)
+    process(execution["id"])
+    current = bundle(client, pid)["proposal"]
+    assert current["id"] != prop["id"] and current["validation"]["state"] == "ready"
+    repaired = current["candidate"]["planning"]["scenarios"][0]
+    assert repaired["status"] == "unsupported" and not repaired["steps"]
+    assert "저장을 누릅니다" in repaired["when"][0] and "저장되지 않습니다" in repaired["then"][0]
+    assert all(case["status"] == "unsupported" for case in current["candidate"]["planning"]["scenarios"])
+    from app.planning_pipeline import semantic_issues
+    actual_blocker = {**finding, "message": "실제 화면에서 확인할 필수 입력 오류 안내의 기대 결과가 빠져 있습니다."}
+    assert semantic_issues(current["candidate"], [actual_blocker]) == [actual_blocker]
+    assert current["candidate"]["planning"]["policies"] == snapshot["planning"]["policies"]
+    client.post(base + current["id"] + "/review/prepare").raise_for_status()
+    prepared = bundle(client, pid)["proposal"]
+    approval = client.post(base + current["id"] + "/approve", json={
+        "expected_version": 0, "acknowledge_warnings": True, "review_token": prepared["review_token"]})
+    assert approval.status_code == 200, approval.text
 
 
 def test_failed_question_projection_keeps_code_uncertainty_out_of_business_questions():

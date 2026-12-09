@@ -6,6 +6,8 @@ from .db import connect
 from .planning_schema import Planning, PlanningV2
 from .document_schema import evidence_pages, page_text
 
+MISSING_SCENARIO = "기능에 연결된 검수 시나리오가 없습니다."
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -245,7 +247,7 @@ def planning_issues(snapshot):
             if step.kind == "set" and step.target_id in field_map and not value_ok(field_map[step.target_id], step.value):
                 issue(case.id, "시나리오 입력값 형식이 맞지 않습니다.")
     for missing in feats - covered:
-        issue(missing, "기능에 연결된 검수 시나리오가 없습니다.")
+        issue(missing, MISSING_SCENARIO)
     return issues
 
 

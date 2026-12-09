@@ -121,3 +121,5 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [날짜 입력 시안의 잘못된 검증 차단](2026-12-09-date-preview-validation/README.md)
 
 - [생산완료예정일을 원본 등록 양식 안에 배치](2026-12-09-inline-completion-date/README.md)
+
+- [결정 카드 배치와 초안 보완](2026-12-09-checklist-follow-up/README.md)

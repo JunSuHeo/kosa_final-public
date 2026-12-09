@@ -924,8 +924,10 @@ from . import planning_pipeline, simulation_recovery
 
 def needs_business_review(row):
     plan = row["review_answers"].get(business_review.PLAN_KEY, {})
+    has_conflict = row.get("job_id") and any(issue["target"] == "planning-semantic" and issue["severity"] == "blocking"
+                                             for issue in row["issues"])
     return ((not plan.get("simulation_reviewed") and next(simulation_recovery.edit_fields(row["candidate"]), None) is not None) or
-            (settings().ai_mode == "live" and "groups" not in plan) or
+            ("groups" not in plan and (settings().ai_mode == "live" or has_conflict)) or
             business_review.card_upgrade(row) is not None or
             ("screen_checks" not in plan and bool(screen_review.candidates(row["candidate"]))))
 
@@ -968,6 +970,9 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
             if previous and previous["partial"].get("checklist_token"):
                 rules.extend(a["answer"] for a in (previous["review_answers"] or {}).values()
                              if a.get("status") == "queued" and a.get("answer"))
+                partial = previous["partial"]
+                if partial.get("semantic_validation", {}).get("candidate_hash") == draft_checklist.digest(row["candidate"]):
+                    row["review_conflicts"] = partial.get("checklist_semantic", {}).get("conflicts", [])
         row["semantic_findings"] = planning_pipeline.saved_semantic_issues(c, row) if row.get("job_id") else []
 
     import logging
@@ -1070,8 +1075,9 @@ def revalidate_review(project_id: UUID, proposal_id: UUID, inp: ReviewApplyInput
         row = current_checklist(c, project_id, proposal_id, inp.token)
         latest = c.execute("SELECT base_proposal_id,partial,status,error FROM studio_jobs WHERE project_id=%s "
                            "ORDER BY created_at DESC,id DESC LIMIT 1", (project_id,)).fetchone()
+        validation = draft_checklist.validation_status(row, latest)
         if (any(item["status"] != "confirmed" for item in draft_checklist.items(row))
-                or draft_checklist.validation_status(row, latest)["state"] != "blocked"):
+                or validation["state"] != "blocked" or validation.get("repair_exhausted")):
             raise HTTPException(409, "현재 검토 상태를 다시 확인해 주세요.")
         return start_validation(c, p, row, inp.id, revalidate=True)
 
@@ -1147,7 +1153,10 @@ def apply_review_answers(project_id: UUID, proposal_id: UUID, inp: ReviewApplyIn
                 raise HTTPException(409, "같은 실행 ID가 다른 요청에 사용되었습니다.")
             return job_queue.public_job(previous)
         row = current_checklist(c, project_id, proposal_id, inp.token)
-        answers = draft_checklist.batch(draft_checklist.items(row))
+        items = draft_checklist.items(row)
+        if any(item.get("validation_question") and item["status"] not in {"queued", "confirmed"} for item in items):
+            raise HTTPException(422, "초안 보완에 필요한 답을 모두 저장해 주세요.")
+        answers = draft_checklist.batch(items)
         if not answers:
             raise HTTPException(422, "반영할 변경 사항이 없습니다.")
         request = checklist_evidence.APPLY_PREFIX + "\n\n".join(
