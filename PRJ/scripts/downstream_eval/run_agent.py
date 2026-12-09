@@ -98,7 +98,7 @@ PROFILES = {
         "cache": RESEARCH / "cache" / "standard-single-process-mes.git", "research": RESEARCH_MES,
         "baseline": RESEARCH_MES / "baseline-tests.json", "acceptance_root": HERE / "acceptance_mes",
         "pilot": "be-d-13", "main_tasks": ["be-b-37", "be-c-12", "be-b-24", "be-e-24"], "spare_tasks": ["be-d-07", "be-a-01"],
-        "build": "gradle", "image": "eclipse-temurin:21-jdk", "volume": "dse-gradle-mes", "subdir": "mes_backend/mes",
+        "build": "gradle", "image": "eclipse-temurin:21-jdk", "volume": os.environ.get("DSE_GRADLE_VOLUME", "dse-gradle-mes"), "subdir": "mes_backend/mes",
         "acceptance_package": "com.mes.acceptance",
         "build_outputs": ("mes_backend/mes/build/", "mes_backend/mes/.gradle/", ".gradle/"),
         # 사전 등록 §6: 원본에 테스트가 없어 회귀 대신 빌드 오류 수로 판정한다.
