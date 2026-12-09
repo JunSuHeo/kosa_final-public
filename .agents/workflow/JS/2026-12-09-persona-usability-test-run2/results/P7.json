@@ -1,0 +1,283 @@
+{
+  "persona": "P7",
+  "first_request": {
+    "text": "부적합 건마다 원인이랑 재발방지 대책을 적어두고, 그 대책이 실제로 끝났는지 확인까지 관리하고 싶어요. 지금은 엑셀로 따로 관리하는데 자꾸 빠뜨려요.",
+    "outcome": "진행됨",
+    "service_message": "",
+    "reaction": "요청을 이해했다는 문장이 나와 안심함",
+    "knew_next_step": true
+  },
+  "second_request": {
+    "used": false,
+    "text": ""
+  },
+  "tasks": {
+    "T1": {
+      "result": "완료",
+      "seconds": 20,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "홈에서 StandardMES 카드 선택"
+    },
+    "T2": {
+      "result": "완료",
+      "seconds": 25,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "요청 바로 접수"
+    },
+    "T3": {
+      "result": "완료",
+      "seconds": 35,
+      "wait_seconds": 15,
+      "misclicks": 0,
+      "note": "질문 2개 모두 보기 선택"
+    },
+    "T4": {
+      "result": "완료",
+      "seconds": 203,
+      "wait_seconds": 195,
+      "misclicks": 0,
+      "note": "단계 목록 표시, 평가 팝업은 건너뜀"
+    },
+    "T5": {
+      "result": "완료",
+      "seconds": 44,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "개발자 표현(코드 근거상…)과 화면 이름 불일치 발견"
+    },
+    "T6": {
+      "result": "완료",
+      "seconds": 72,
+      "wait_seconds": 60,
+      "misclicks": 0,
+      "note": "AI 수정 1회 요청, 반영됨. 이후 잠김"
+    },
+    "T7": {
+      "result": "실패",
+      "seconds": 975,
+      "wait_seconds": 700,
+      "misclicks": 2,
+      "note": "확정 버튼이 끝내 비활성. 보완 요청을 5번 반복해도 새 보완사항 발생"
+    },
+    "T8": {
+      "result": "미도달",
+      "seconds": 0,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "확정본이 없어 PDF 받기를 찾지 못함"
+    }
+  },
+  "usability": {
+    "B1_first_screen": {
+      "score": 4,
+      "reason": "로그인부터 업무 선택, 업무 설명 입력까지 한 길이라 쉬움"
+    },
+    "B2_next_action": {
+      "score": 2,
+      "reason": "확정 단계에서 무엇을 해야 확정 버튼이 켜지는지 알 수 없었음"
+    },
+    "B3_terms": {
+      "score": 2,
+      "reason": "IT 조치, 현업 확인본, 시안, 근거 ID, candidate 등 낯선 말이 많음"
+    },
+    "B4_waiting": {
+      "score": 4,
+      "reason": "진행 단계 목록이 보여 기다리기 괜찮았음"
+    },
+    "B5_recovery": {
+      "score": 2,
+      "reason": "틀린 곳은 고칠 수 있으나 보완 반복이 끝나지 않고 되돌아갈 길이 불분명"
+    },
+    "B6_readability": {
+      "score": 2,
+      "reason": "기능 상세와 확인 목록이 길고, 개발자 문구가 섞임"
+    },
+    "unknown_terms": [
+      "IT 조치",
+      "현업 확인본",
+      "시안",
+      "candidate",
+      "근거 ID",
+      "existing_targets",
+      "menu-structure.ts",
+      "코드 근거상",
+      "구현 대기",
+      "초안 가정",
+      "반영 대기"
+    ]
+  },
+  "ai": {
+    "question_count": 2,
+    "rounds": 2,
+    "questions": [
+      {
+        "text": "어느 화면에서 관리할까요? (원인·재발방지 대책을 적고 완료 여부를 확인할 화면을 골라 주세요. 화면 이름이 다르거나 잘 모르시면, 어느 메뉴에서 부적합 건을 등록하거나 확인하는지 설명해 주셔도 됩니다.) 보기: 부적합관리에서 부적합 건을 확인하며 관리 / 부적합 등록 화면에서 등록할 때 함께 기록 / 별도의 화면을 만들어 부적합 건을 모아 관리 / 직접 입력",
+        "verdict": "바로 답함",
+        "reason": "품질 업무 용어라 이해했고 보기 중 내 업무 방식에 맞는 것이 있었다",
+        "my_answer": "부적합관리에서 부적합 건을 확인하며 관리",
+        "used_free_text": false
+      },
+      {
+        "text": "재발방지 대책의 완료는 어떻게 확인할까요? (부적합관리에서 대책을 기록하고 완료 여부를 관리할 때, 완료로 표시하는 기준을 골라 주세요.) 보기: 대책을 맡은 사람이 실제 조치를 끝낸 뒤 완료로 표시 / 조치를 끝낸 뒤 담당자가 확인하고 완료로 표시 / 조치 담당자가 완료로 표시하고, 별도 확인자는 두지 않음 / 직접 입력",
+        "verdict": "바로 답함",
+        "reason": "품질 업무 용어라 이해했고 보기 중 내 업무 방식에 맞는 것이 있었다",
+        "my_answer": "조치를 끝낸 뒤 담당자가 확인하고 완료로 표시",
+        "used_free_text": false
+      }
+    ],
+    "options_fit": {
+      "score": 4,
+      "reason": "보기에 내 업무 방식이 있어 고르기 쉬웠음"
+    },
+    "repeated_questions": [],
+    "answers_reflected": {
+      "score": 3,
+      "reason": "기획 내용엔 반영됐으나 시안 화면 이름은 부적합등록으로 남아 있다가 확정 단계에서 다시 물음"
+    },
+    "tone": {
+      "score": 4,
+      "reason": "공손하고 쉬운 편. 다만 확정 단계 안내는 딱딱함"
+    }
+  },
+  "outputs": {
+    "D1_request_captured": {
+      "score": 4,
+      "reason": "원인, 대책, 완료 확인이 모두 담김"
+    },
+    "D2_flow_understandable": {
+      "score": 4,
+      "reason": "흐름도의 예/아니요 분기가 이해됨"
+    },
+    "D3_wireframe_fits": {
+      "score": 3,
+      "reason": "실제 MES 부적합 화면과 비슷해 좋으나 이름이 부적합등록이고 원인/완료 칸이 화면 아래쪽에 잘려 보임"
+    },
+    "D4_unrequested_content": [
+      "코드 근거상 기존 목록은 조회 조건을 받아… 같은 개발 설명",
+      "담당자 지정, 완료 취소 같은 요청하지 않은 정책 질문"
+    ]
+  },
+  "flow": {
+    "E1_seamless": {
+      "score": 2,
+      "reason": "생성까지는 매끄러우나 확정에서 막힘"
+    },
+    "E2_break_points": [
+      {
+        "step": "T7",
+        "expected": "내용을 확인하고 확정 버튼을 누르면 확인본 저장",
+        "actual": "보완 질문과 IT 조치가 계속 늘고 확정 버튼 비활성"
+      },
+      {
+        "step": "T8",
+        "expected": "확정 후 PDF 받기",
+        "actual": "초안에는 PDF 메뉴 없음"
+      }
+    ],
+    "E3_warnings_understood": {
+      "score": 1,
+      "unclear_messages": [
+        "재발방지 대책·담당자 완료 확인 관리의 적용 범위에 근거 ID 156…가 candidate에서 누락",
+        "화면 제목 변경 작업의 existing_targets가 menu-structure.ts로 되어 있지만…",
+        "초안의 자동 점검을 마치지 못했어요.",
+        "IT 조치 4건을 남기고 현업 확인본 확정"
+      ]
+    },
+    "E4_after_save_clear": {
+      "score": 0,
+      "reason": "미도달"
+    },
+    "E5_single_revision": {
+      "noticed": true,
+      "annoyed": true,
+      "note": "AI 수정을 한 번 쓰면 잠긴다고 나중에 알림. 두 번째 수정이 필요해 아쉬움"
+    }
+  },
+  "overall": {
+    "sus": [
+      3,
+      4,
+      3,
+      3,
+      2,
+      3,
+      3,
+      4,
+      2,
+      3
+    ],
+    "sus_score": 40,
+    "reuse": 2,
+    "recommend": 2,
+    "likes": [
+      "질문이 적고 보기로 고를 수 있음",
+      "진행 단계가 보여 기다리기 괜찮음",
+      "흐름도와 실제 MES 닮은 화면 시안"
+    ],
+    "dislikes": [
+      "확정 버튼이 끝내 안 켜짐",
+      "개발자 용어가 안내에 노출",
+      "내가 고른 화면 이름이 시안에 안 맞음"
+    ],
+    "issues": [
+      {
+        "step": "T7",
+        "symptom": "보완 후에도 새 보완사항, 새 질문이 계속 나와 현업 확인본 확정 버튼이 비활성으로 남음",
+        "expected": "내 답을 반영하면 확정 가능",
+        "severity": "S1",
+        "screenshot": "output/playwright/ux1209-run2/P7/S_stuck.png"
+      },
+      {
+        "step": "T7",
+        "symptom": "보완 안내에 id, candidate, existing_targets, menu-structure.ts 같은 개발자 문구 노출",
+        "expected": "현업이 할 일을 쉬운 말로",
+        "severity": "S2",
+        "screenshot": "output/playwright/ux1209-run2/P7/S_blocked.png"
+      },
+      {
+        "step": "T5",
+        "symptom": "기획 내용에 '코드 근거상…' 개발 설명이 들어감",
+        "expected": "현업 문서에 맞는 표현",
+        "severity": "S2",
+        "screenshot": "output/playwright/ux1209-run2/P7/T4_plan.png"
+      },
+      {
+        "step": "T5",
+        "symptom": "시안 화면 이름이 선택한 부적합관리가 아닌 부적합등록",
+        "expected": "내가 고른 화면 이름",
+        "severity": "S2",
+        "screenshot": "output/playwright/ux1209-run2/P7/T5_wire_detail.png"
+      },
+      {
+        "step": "T8",
+        "symptom": "확정 전에는 PDF 받기 메뉴를 찾을 수 없음",
+        "expected": "초안에서도 PDF 받기 또는 안내",
+        "severity": "S3",
+        "screenshot": "output/playwright/ux1209-run2/P7/T8_menu.png"
+      },
+      {
+        "step": "T3",
+        "symptom": "AI 말풍선에 같은 질문 문장이 두 번 반복 표시",
+        "expected": "한 번만",
+        "severity": "S3",
+        "screenshot": ""
+      },
+      {
+        "step": "T7",
+        "symptom": "'적용할 업무 기준을 입력해 주세요' 질문 문장이 초안 문장과 섞여 뜻을 알 수 없음",
+        "expected": "한 문장 질문",
+        "severity": "S2",
+        "screenshot": "output/playwright/ux1209-run2/P7/T7_state7.png"
+      },
+      {
+        "step": "T6",
+        "symptom": "AI 수정이 1회만 가능한 것을 사용 후에야 알게 됨",
+        "expected": "요청 전 안내",
+        "severity": "S3",
+        "screenshot": ""
+      }
+    ]
+  }
+}
