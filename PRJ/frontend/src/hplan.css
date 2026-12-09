@@ -2931,3 +2931,183 @@ textarea::placeholder {
 .spec-handoff q {
   display: block;
 }
+
+/* IT review tab: same document page and cards as the other plan tabs. */
+.it-review-page .it-review-card {
+  padding: 26px 30px;
+}
+.it-review-page .role-review-content,
+.it-review-page .review-technical {
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.it-review-page .role-review-content > .eyebrow {
+  display: none;
+}
+.it-review-page .role-review-content > h3,
+.it-review-page .spec-handoff > h3 {
+  margin: 0 0 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #d6e2f4;
+  color: #1e293b;
+  font-size: 18px;
+  font-weight: 600;
+}
+.it-review-page .role-review-content p,
+.it-review-page .review-technical p,
+.it-review-page .role-review-content li,
+.it-review-page .review-technical li {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.it-review-page .role-selector button {
+  background: #fff;
+  border-color: #d6e2f4;
+  border-radius: 9px;
+}
+.it-review-page .role-selector button.active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.it-review-page .role-checklist {
+  background: #f8fafc;
+  border: 1px solid #e3eaf5;
+  border-radius: 9px;
+}
+.it-review-page .spec-handoff h4 {
+  margin: 12px 0 0;
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 600;
+}
+.it-review-page .spec-handoff > div[role="status"] {
+  padding: 12px 14px;
+  border: 1px solid #bfdbfe;
+  border-radius: 9px;
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+.it-review-page .spec-handoff > div[role="status"] p {
+  margin: 4px 0 0;
+}
+.it-review-page .spec-handoff > button.secondary {
+  justify-self: stretch;
+  justify-content: flex-start;
+  padding: 11px 14px;
+  border: 1px solid #d6e2f4;
+  border-radius: 9px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 13px;
+}
+.it-review-page .spec-handoff > button.secondary[aria-expanded="true"] {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+.it-review-page .spec-handoff details {
+  border-top: 1px solid #e3eaf5;
+  padding-top: 12px;
+}
+.it-review-page .spec-handoff summary {
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.it-review-page .spec-handoff pre {
+  margin: 10px 0 0;
+  padding: 16px;
+  border: 1px solid #e3eaf5;
+  border-radius: 9px;
+  background: #f8fafc;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.it-review-page .spec-handoff section {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #e3eaf5;
+}
+.it-review-page .spec-handoff > button:not(.secondary) {
+  justify-self: stretch;
+  justify-content: center;
+  text-align: center;
+  margin-top: 8px;
+  padding: 11px 16px;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+}
+.it-review-page .spec-handoff > button:not(.secondary):disabled {
+  background: #cbd5e1;
+  color: #64748b;
+}
+.it-review-page .spec-handoff label {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+.it-review-page .spec-handoff input,
+.it-review-page .spec-handoff textarea,
+.it-review-page .spec-handoff select {
+  padding: 10px 12px;
+  border: 1px solid #d6e2f4;
+  border-radius: 9px;
+  background: #fff;
+  color: #1e293b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.it-review-page .spec-handoff textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+.it-review-page .spec-handoff input:focus,
+.it-review-page .spec-handoff textarea:focus,
+.it-review-page .spec-handoff select:focus {
+  border-color: #93c5fd;
+  outline: 3px solid #dbeafe;
+}
+.it-review-page .spec-handoff input:disabled,
+.it-review-page .spec-handoff textarea:disabled {
+  background: #f8fafc;
+  color: #64748b;
+}
+.it-review-page .spec-handoff article {
+  border-color: #d6e2f4;
+  border-radius: 9px;
+  padding: 18px 20px;
+}
+.it-review-page .spec-handoff form > button,
+.it-review-page .spec-handoff details button,
+.it-review-page .spec-handoff section button {
+  justify-self: stretch;
+  justify-content: center;
+  padding: 10px 16px;
+  border: 1px solid #d6e2f4;
+  border-radius: 9px;
+  background: #fff;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.it-review-page .spec-handoff form > button:first-of-type {
+  margin-top: 4px;
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+.it-review-page .spec-handoff form > button:disabled,
+.it-review-page .spec-handoff details button:disabled,
+.it-review-page .spec-handoff section button:disabled {
+  background: #e2e8f0;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
