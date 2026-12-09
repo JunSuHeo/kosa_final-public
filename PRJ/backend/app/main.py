@@ -30,7 +30,7 @@ from .role_reviews import (
 
 from .api_specs import enqueue_on_approval
 from .repositories import cached_rerank, planning_context, planning_picks, planning_vector, reranked
-from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, source_fingerprint, CONSENT_SCOPE, check_confirmed_scope, published_basis, published_snapshot, require_project_source, project_source_access
+from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, source_fingerprint, CONSENT_SCOPE, check_confirmed_scope, published_snapshot, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
@@ -392,16 +392,20 @@ def start_basis(inp, owner, idea):
     # A conversation may pick anew; a confirmed preview only reuses its own pick (the fingerprint covers it).
     if vector is not None:
         picks = planning_picks(inp.code_snapshot_id, idea, call=inp.start_mode == "conversation")
-    # Likewise the content rerank: a conversation may rank anew here, outside the lock of insert_project.
+    if inp.start_mode != "conversation":
+        return vector, picks, None
+    # A conversation computes its whole basis here, with no lock held: the publication it pins is immutable,
+    # so insert_project only checks access and the pinned snapshot again. Likewise the content rerank.
     rerank_live = settings().ai_mode == "live" and settings().source_content_rerank
-    if vector is not None and inp.start_mode == "conversation" and rerank_live:
-        def basis(rerank):
-            with connect() as c:
-                source, _, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
-                return planning_context(source, snapshot, idea, c, vector, picks, rerank)
 
-        reranked(basis, idea)
-    return vector, picks
+    def basis(rerank):
+        with connect() as c:
+            source, _, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
+            return planning_context(source, snapshot, idea, c, vector, picks, rerank)
+
+    if vector is not None and rerank_live:
+        return vector, picks, reranked(basis, idea)
+    return vector, picks, basis(cached_rerank(idea))
 
 
 def same_project(c, old, inp, owner, idea, title):
@@ -420,7 +424,7 @@ def same_project(c, old, inp, owner, idea, title):
     return old
 
 
-def insert_project(c, inp, owner, idea, title, vector, picks):
+def insert_project(c, inp, owner, idea, title, vector, picks, context=None):
     """Project, revision 0 and the first job in the caller's transaction, after its ID lock and retry check."""
     initial = empty_snapshot(title)
     consent, scope = None, None
@@ -428,7 +432,10 @@ def insert_project(c, inp, owner, idea, title, vector, picks):
         # Lock order is project, then source. The forked_from foreign key also locks the origin.
         origin = project(c, inp.forked_from, owner, True) if inp.forked_from else None
         if inp.start_mode == "conversation":
-            context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks, cached_rerank(idea))
+            # No source row lock: the pinned publication cannot change, and the basis was computed outside.
+            source, publication, snapshot = published_snapshot(c, inp.source_id, inp.source_publication_id, owner)
+            if context is None:
+                context = planning_context(source, snapshot, idea, c, vector, picks, cached_rerank(idea))
             if str(inp.code_snapshot_id) != context["snapshot_id"]:
                 raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
             consent, scope = model_consent(), publication["consent_scope"]
@@ -522,7 +529,7 @@ def create_project(inp: ProjectInput, owner: User, response: Response):
             if not retry:
                 check_start(c, inp, owner)
         if not retry:
-            vector, picks = start_basis(inp, owner, idea)
+            vector, picks, _ = start_basis(inp, owner, idea)
     with bounded_project_transaction() as c:
         # Lock even an absent UUID so identical client retries serialize.
         c.execute(
@@ -577,7 +584,7 @@ def _process_start(start_id):
         inp, owner = ProjectInput.model_validate(row["payload"]), row["owner_id"]
         idea, title = project_text(inp)
         # Model calls are at-least-once: a restart or a lock retry computes the basis again.
-        vector, picks = start_basis(inp, owner, idea)
+        vector, picks, context = start_basis(inp, owner, idea)
         with connect() as c:
             # Not a user wait: a busy source row sends the start back to the queue instead of failing it.
             c.execute("SET LOCAL lock_timeout = '3s'")
@@ -586,7 +593,7 @@ def _process_start(start_id):
             if old:
                 same_project(c, old, inp, owner, idea, title)
             else:
-                insert_project(c, inp, owner, idea, title, vector, picks)
+                insert_project(c, inp, owner, idea, title, vector, picks, context)
             c.execute("UPDATE studio_project_starts SET status='completed',error=NULL,updated_at=now() WHERE id=%s", (start_id,))
     except LockNotAvailable:
         finish("queued")

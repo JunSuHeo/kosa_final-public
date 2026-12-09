@@ -85,12 +85,15 @@ def published_ready(c, source, snapshot_id, publication):
 
     Use the published bundle if this machine has it, else any other ready bundle of the same
     snapshot here, else plan without the original UI (as for an ordinary repository)."""
-    rows = c.execute(
-        "SELECT * FROM studio_ui_preparations WHERE source_id=%s AND snapshot_id=%s AND status='ready' "
+    # Ids first: a snapshot can have hundreds of ready rows, and reading every catalog inside the caller's
+    # source lock took minutes over the pooler. Only the chosen row is read whole.
+    ids = c.execute(
+        "SELECT id FROM studio_ui_preparations WHERE source_id=%s AND snapshot_id=%s AND status='ready' "
         "AND catalog IS NOT NULL ORDER BY COALESCE(id=%s, false) DESC, created_at DESC, id DESC",
         (source["id"], snapshot_id, publication.get("ui_preparation_id")),
     ).fetchall()
-    return next((row for row in rows if artifact_exists(row)), None)
+    chosen = next((row["id"] for row in ids if artifact_exists(row)), None)
+    return chosen and c.execute("SELECT * FROM studio_ui_preparations WHERE id=%s", (chosen,)).fetchone()
 
 
 def require_ready(c, source, snapshot_id, publication=None):

@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [업무 대화 시작 지연: 원본 UI 카탈로그 21MB 조회와 업무 행 잠금 제거](2026-12-09-published-ready-ids/README.md)
 - [make up에서 migration 자동 적용](2026-12-09-make-up-migrate/README.md)
 - [업무 대화 시작의 근거 계산을 worker로 이동](2026-12-09-conversation-start-worker/README.md)
 - [MES 하위 코딩 평가](2026-12-09-mes-downstream-eval/README.md)
