@@ -71,3 +71,5 @@
 ### 경로 분석 테스트 시간 제한 조정
 
 요청한 functions와 lookups 두 검사에 적용되는 subprocess 제한을 10초에서 30초로 늘렸다. 격리 PostgreSQL·mock 환경에서 두 검사 모두 통과했다. functions는 9.49초, lookups는 13.17초가 걸렸다.
+
+후속 요청에 따라 경로 분석 검사 전체의 개별 실행 제한을 공통 상수 30초로 통일했다. 격리 환경에서 test_route_limits.py 전체 7건이 통과했다.

@@ -3,6 +3,8 @@ import sys
 
 import pytest
 
+ROUTE_ANALYSIS_TIMEOUT_SECONDS = 30
+
 PYTHON_CONSTANTS = 'from fastapi import FastAPI\napp = FastAPI()\nA0 = ""\n' + "".join(
     f"A{i} = A{i - 1} + A{i - 1}\n" for i in range(1, 40)) + '@app.get(A39 + "/x")\ndef x(): pass\n'
 ROUTERS = "from fastapi import FastAPI, APIRouter\nr0 = APIRouter()\n" + "".join(
@@ -32,7 +34,7 @@ def test_untrusted_code_has_bounded_work(files):
 endpoint = dict(id="api-1", action="reuse", method="GET", path="/missing", evidence=[])
 assert verify_routes(dict(endpoints=[endpoint]), dict(evidence=[]), {files!r})["api-1"]["status"] == "unconfirmed"
 """
-    subprocess.run([sys.executable, "-"], input=code, text=True, check=True, timeout=10)
+    subprocess.run([sys.executable, "-"], input=code, text=True, check=True, timeout=ROUTE_ANALYSIS_TIMEOUT_SECONDS)
 
 
 @pytest.mark.parametrize("files", [NESTED, LOOKUPS], ids=["functions", "lookups"])
@@ -41,4 +43,4 @@ def test_nested_code_does_not_repeat_work(files):
     code = f"""from app.route_verification.fastapi import extract_fastapi
 assert [r.path for r in extract_fastapi({files!r})] == ["/ok"]
 """
-    subprocess.run([sys.executable, "-"], input=code, text=True, check=True, timeout=30)
+    subprocess.run([sys.executable, "-"], input=code, text=True, check=True, timeout=ROUTE_ANALYSIS_TIMEOUT_SECONDS)
