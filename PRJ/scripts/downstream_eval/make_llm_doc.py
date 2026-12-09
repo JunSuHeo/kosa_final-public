@@ -1,7 +1,8 @@
 """B군(단독 LLM) 변경 기획 문서를 한 번의 모델 호출로 만든다.
 
-실행 위치: PRJ/ (또는 아무 곳). OpenAI 를 직접 호출한다(서비스와 같은 LLM_PROVIDER=openai).
-실제 호출은 비용이 든다. --confirm-live 와 OPENAI_API_KEY 가 없으면 호출하지 않는다.
+실행 위치: PRJ/ (또는 아무 곳). OpenRouter(compare_baseline.post_openrouter, openai/gpt-6-luna)를 호출한다.
+실제 호출은 비용이 든다. --confirm-live, OPENROUTER_API_KEY, OR_USAGE_CAP 이 없으면 호출하지 않는다.
+호출 전 OpenRouter 누적 usage 가 OR_USAGE_CAP 이상이면 호출하지 않고 budget_exhausted 로 기록한다(종료 코드 3).
 
   backend/.venv/bin/python scripts/downstream_eval/make_llm_doc.py --task-id petstore-06 \
       --repo /path/to/jpetstore --studio-doc .research/downstream-eval/pilot/petstore-06/studio.md \
@@ -23,9 +24,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import or_budget  # noqa: E402
+
 GOLDEN = HERE.parent / "knowledge_retrieval" / "golden.json"
 TEMPLATE = HERE / "llm_doc_template.md"
-DEFAULT_MODEL = "gpt-6-luna"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 MAX_TOKENS = 16_000
 REASONING_EFFORT = "low"  # A군(Studio)의 단계별 추론 강도와 같다. JS 결정 2026-12-06
 REPO_ID = "jpetstore"
@@ -113,13 +117,14 @@ def build_prompt(request, commit, files, max_chars, template=TEMPLATE):
 
 def default_post(body, api_key, timeout):
     sys.path.insert(0, str(HERE.parent))
-    from compare_baseline import post_openai  # PRJ/backend 의 venv 가 필요하다
+    from compare_baseline import post_openrouter  # PRJ/backend 의 venv 가 필요하다
 
-    return post_openai(body, api_key, timeout)
+    return post_openrouter(body, api_key, timeout)
 
 
-def run(args, post=None, env=None):
+def run(args, post=None, env=None, budget_read=None):
     env = os.environ if env is None else env
+    budget_read = budget_read or or_budget.usage
     request, commit = load_task(args.task_id, args.golden)
     files = list_files(args.repo, commit)
     if args.studio_doc:
@@ -135,13 +140,21 @@ def run(args, post=None, env=None):
         return 0
     if not args.confirm_live:
         raise Refused("--confirm-live 없이는 모델을 호출하지 않습니다. --dry-run 으로 프롬프트만 확인하세요.")
-    api_key = env.get("OPENAI_API_KEY")
-    if not api_key:
-        raise Refused("OPENAI_API_KEY 가 없습니다.")
     out = Path(args.out)
     record_path = out.with_suffix(".call.json")
     if out.exists() or record_path.exists():
         raise Refused(f"{out} 또는 호출 기록이 이미 있습니다. 재호출하지 않습니다.")
+    try:
+        usage_before = or_budget.check(env, budget_read)
+    except ValueError as error:
+        raise Refused(str(error))
+    except or_budget.BudgetExhausted as error:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        record_path.write_text(json.dumps({"task_id": args.task_id, "status": "budget_exhausted", "error": str(error)},
+                                          ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"budget_exhausted {args.task_id} {error}")
+        return 3
+    api_key = env["OPENROUTER_API_KEY"]
     out.parent.mkdir(parents=True, exist_ok=True)
 
     body = {
@@ -149,14 +162,15 @@ def run(args, post=None, env=None):
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": MAX_TOKENS,
         "reasoning": {"effort": REASONING_EFFORT},
+        "usage": {"include": True},
     }
     record = {
         "task_id": args.task_id, "model": args.model, "commit": commit, "file_count": len(files),
-        "provider": "openai", "reasoning_effort": REASONING_EFFORT, "prompt_chars": len(system) + len(user), "max_chars": max_chars,
+        "provider": "openrouter", "reasoning_effort": REASONING_EFFORT, "prompt_chars": len(system) + len(user), "max_chars": max_chars,
         "cap_source": cap_source, "studio_doc_chars": len(studio) if studio else None,
         "started_at": datetime.now(timezone.utc).isoformat(), "status": "failed", "error": None,
-        "length": None, "measured_length": None, "outline_match": None, "usage": {}, "response_id": None,
-        "seconds": None,
+        "length": None, "measured_length": None, "outline_match": None, "usage": {}, "cost_usd": None,
+        "response_id": None, "seconds": None, "openrouter_usage_before": usage_before,
     }
     text = None
     started = time.monotonic()
@@ -166,6 +180,7 @@ def run(args, post=None, env=None):
             record["error"] = f"HTTP {status}"
         else:
             record["usage"] = data.get("usage", {})
+            record["cost_usd"] = record["usage"].get("cost")
             record["response_id"] = data.get("id")
             choice = data["choices"][0]
             text = choice["message"].get("content") or ""
