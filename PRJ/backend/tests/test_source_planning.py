@@ -265,13 +265,6 @@ def test_live_code_consent_binds_preview_snapshot_and_model(client, repos, monke
     assert client.post("/api/projects", json={**body, "code_consent": preview["fingerprint"],
                                               "consent_scope": "plan.v0"}).status_code == 409
     pid = start(client, {**body, "code_consent": preview["fingerprint"], "consent_scope": preview["consent_scope"]})
-    monkeypatch.setattr(settings(), "llm_model", "different-provider-model")
-    job = bundle(client, pid)["job"]
-    process(job["id"])
-    assert bundle(client, pid)["job"]["status"] == "failed"
-    assert client.post(f"/api/projects/{pid}/jobs", json={
-        "base_version": 0, "kind": "generate", "request": body["idea"],
-    }).status_code == 409
 
 
 def test_generation_repair_keeps_parts_it_left_empty(client, repos, monkeypatch):

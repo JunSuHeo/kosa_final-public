@@ -60,7 +60,6 @@ import sys
 from urllib.parse import urlsplit
 from app.config import settings
 from app.db import connect
-from app.role_reviews import MODEL_MISMATCH
 
 url = urlsplit(settings().database_url)
 assert settings().ai_mode == "mock" and (url.hostname, url.path) == ("db", "/studio_e2e")
@@ -69,7 +68,7 @@ with connect() as c:
     for role in ("planner", "security", "ux", "qa"):
         failed = role in {"ux", "qa"}
         c.execute("INSERT INTO studio_review_agents(review_id,role,status,error) VALUES (%s,%s,%s,%s)",
-                  (row["id"], role, "failed" if failed else "queued", MODEL_MISMATCH if failed else None))
+                  (row["id"], role, "failed" if failed else "queued", "모델 호출에 실패했습니다." if failed else None))
 `], { input: id });
 }
 
@@ -97,7 +96,7 @@ test("다른 개발자 세션의 검토를 열린 목록과 IT 상세 검토에�
     await expect(row).toContainText("3/5 완료 · 2개 재시도 필요", { timeout: 35000 });
     for (const [role, next] of [["UI/UX", "4/5 완료 · 1개 재시도 필요"], ["QA", "최종 확정 대기"]]) {
       await reader.getByRole("button", { name: role + " 실패" }).click();
-      await expect(reader.locator(".role-failure")).toContainText("검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다.");
+      await expect(reader.locator(".role-failure")).toContainText("역할 분석에 실패했습니다.");
       await reader.getByRole("button", { name: "이 역할만 재시도" }).click();
       await expect(status).toHaveText(next, { timeout: 15000 });
     }

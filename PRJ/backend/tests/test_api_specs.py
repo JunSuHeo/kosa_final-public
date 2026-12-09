@@ -98,17 +98,12 @@ def test_rows_pin_settings_in_mock_mode(client, repos, blocked):
     assert (row["provider"], row["model"], row["ai_mode"], row["prompt_version"]) == (s.llm_provider, s.model, s.ai_mode, "api_spec.v1")
 
 
-@pytest.mark.parametrize("blocked", ["assignment", "consent"])
-def test_blocked_generation_never_rolls_back_approval(client, repos, monkeypatch, blocked):
+def test_blocked_generation_never_rolls_back_approval(client, repos):
     pid, source, proposal = ready(client, repos)
     confirm_items(client, pid, proposal)
-    if blocked == "assignment":
-        with connect() as c:
-            c.execute("UPDATE studio_sources SET owner_id='someone-else' WHERE id=%s", (source,))
-        message = "작성자의 업무 사용 권한을 확인할 수 없어 명세를 만들지 않았습니다."
-    else:
-        monkeypatch.setattr("app.source_api.model_consent", lambda: {"provider": "x", "model": "new"})
-        message = "현재 AI 모델에 대한 코드 전송 동의가 없어 명세를 만들 수 없습니다."
+    with connect() as c:
+        c.execute("UPDATE studio_sources SET owner_id='someone-else' WHERE id=%s", (source,))
+    message = "작성자의 업무 사용 권한을 확인할 수 없어 명세를 만들지 않았습니다."
     assert approve(client, pid, proposal).status_code == 200
     assert bundle(client, pid)["project"]["current_version"] == 1
     row = rows(pid)[0]
@@ -261,7 +256,7 @@ def test_worker_completes_once_without_changing_plan(client, repos, monkeypatch)
     assert bundle(client, pid) == before
 
 
-@pytest.mark.parametrize("failure", ["model", "format", "unexpected", "evidence", "provider", "settings", "mode", "prompt", "code"])
+@pytest.mark.parametrize("failure", ["model", "format", "unexpected", "evidence", "prompt", "code"])
 def test_failure_is_safe_and_author_can_continue(client, repos, monkeypatch, failure):
     pid, _ = approved(client, repos)
     usage = {"tokens": {"total_tokens": 7}}
@@ -286,7 +281,7 @@ def test_failure_is_safe_and_author_can_continue(client, repos, monkeypatch, fai
                 c.execute("SET session_replication_role=replica")
                 c.execute("UPDATE studio_revisions SET snapshot=jsonb_set(snapshot,'{source_context,snapshot_id}','\"other\"') WHERE project_id=%s AND version=1", (pid,))
         else:
-            column = {"provider": "provider", "settings": "model", "mode": "ai_mode", "prompt": "prompt_version"}[failure]
+            column = {"prompt": "prompt_version"}[failure]
             with connect() as c:
                 c.execute(f"UPDATE studio_api_specs SET {column}='old' WHERE project_id=%s", (pid,))
         monkeypatch.setattr(api_specs, "generate_api_spec", lambda *args: pytest.fail("must not call AI"))
@@ -683,7 +678,7 @@ def test_generation_is_explicit_concurrent_and_keeps_attempts(client, repos, ini
     assert len(row["attempts"]) == (initial == "failed")
 
 
-def test_consent_blocks_retry_but_not_completed_result(client, repos, monkeypatch):
+def test_changed_model_consent_does_not_block_retry(client, repos, monkeypatch):
     pid, source = approved(client, repos)
     client.put(f"/api/sources/{source}/assignments/dev")
     path = f"/api/shared/projects/{pid}/revisions/1/api-spec"
@@ -691,11 +686,7 @@ def test_consent_blocks_retry_but_not_completed_result(client, repos, monkeypatc
     with connect() as c:
         c.execute("UPDATE studio_api_specs SET status='failed',error='실패' WHERE project_id=%s", (pid,))
     value = client.get(path, headers=auth("dev")).json()
-    assert not value["can_generate"] and "동의" in value["blocked_reason"]
-    assert client.post(path + "/generate", headers=auth("dev")).status_code == 409
-    assert rows(pid)[0]["status"] == "failed"
-    with connect() as c:
-        c.execute("UPDATE studio_api_specs SET status='queued',error=NULL WHERE project_id=%s", (pid,))
+    assert value["can_generate"] and value["blocked_reason"] is None
     queued = client.post(path + "/generate", headers=auth("dev"))
     assert queued.status_code == 200 and queued.json()["status"] == "queued"
     assert queued.json()["blocked_reason"] is None and not queued.json()["can_generate"]

@@ -110,10 +110,8 @@ def reference_cases(c, path, project, job):
     allowed = {
         str(row["id"]) for row in c.execute(
             "SELECT p.id FROM studio_proposals p JOIN studio_projects project ON project.id=p.project_id "
-            "JOIN studio_jobs j ON j.id=p.job_id AND j.project_id=project.id "
-            "WHERE p.id=ANY(%s) AND project.owner_id=%s AND project.source_id IS NOT DISTINCT FROM %s "
-            "AND j.provider=%s AND j.model=%s AND j.ai_mode=%s",
-            (ids, project["owner_id"], project["source_id"], job["provider"], job["model"], job["ai_mode"]),
+            "WHERE p.id=ANY(%s) AND project.owner_id=%s AND project.source_id IS NOT DISTINCT FROM %s",
+            (ids, project["owner_id"], project["source_id"]),
         ).fetchall()
     }
     examples = {}

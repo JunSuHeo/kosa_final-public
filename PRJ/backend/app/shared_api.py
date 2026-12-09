@@ -6,7 +6,7 @@ from .accounts import is_administrator, require
 from .api_specs import NOT_FOUND, read_api_spec, request_api_spec
 from .auth import current_user
 from . import handoff, spec_workflow, stage_evidence
-from .role_reviews import MODEL_MISMATCH, ROLES, Role, read_report
+from .role_reviews import ROLES, Role, read_report
 from .config import settings
 from .db import connect
 from .schema import DesignProfile, DraftSnapshot, NativeChange
@@ -318,8 +318,6 @@ def shared_role_review(project_id: UUID, version: int, viewer: User):
                     finding["evidence"] = [e for e in finding["evidence"] if e.get("quote") and e["target_id"] in plan_items]
                 stage_evidence.mask(result, stage_evidence.excerpt_texts(code), (*stage_evidence.REVIEW_TEXT, "quote"))
             error = "역할 분석에 실패했습니다." if agent["error"] else None
-            if agent["error"] == MODEL_MISMATCH:
-                error = "검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다."
             agents.append({"role": agent["role"], "status": agent["status"], "result": result,
                            "error": error})
         return {"id": report["id"], "status": report["status"], "ai_mode": report["ai_mode"],

@@ -6,7 +6,7 @@ import time
 import uuid
 from psycopg.types.json import Jsonb
 from . import attachments
-from .generation import ModelError, structured_completion
+from .generation import ModelError, structured_completion, use_current_model
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
@@ -123,6 +123,7 @@ def _process(job_id):
         job = c.execute("SELECT * FROM studio_jobs WHERE id=%s", (job_id,)).fetchone()
         if not job or job["status"] not in job_queue.POLLABLE or job["prompt_version"] not in SUPPORTED_PROMPT_VERSIONS:
             return
+        use_current_model(job)
         project = c.execute(
             "SELECT * FROM studio_projects WHERE id=%s", (job["project_id"],)
         ).fetchone()
@@ -142,12 +143,6 @@ def _process(job_id):
             pipeline.refresh_proposal_issues(c, proposal)
             revision = proposal["candidate"]
     s = settings()
-    if (job["provider"], job["model"], job["ai_mode"]) != (
-        s.llm_provider,
-        s.model,
-        s.ai_mode,
-    ):
-        raise RuntimeError("실행 후 모델 설정이 바뀌었습니다. 새 실행을 시작해 주세요.")
     if job["code_snapshot_id"] != project["code_snapshot_id"] or (
         job["code_snapshot_id"] and str(job["code_snapshot_id"]) != revision.get("source_context", {}).get("snapshot_id")
     ):
@@ -739,12 +734,9 @@ def _process_api_specs():
 
 
 def ready_jobs(c):
-    s = settings()
     return c.execute(
-        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) "
-        "AND (prompt_version <> ALL(%s) OR (provider=%s AND model=%s AND ai_mode=%s)) ORDER BY created_at LIMIT 20",
-        (job_queue.POLLABLE, sorted(SUPPORTED_PROMPT_VERSIONS), list(draft_revision.REVALIDATION_VERSIONS),
-         s.llm_provider, s.model, s.ai_mode),
+        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) ORDER BY created_at LIMIT 20",
+        (job_queue.POLLABLE, sorted(SUPPORTED_PROMPT_VERSIONS)),
     ).fetchall()
 
 

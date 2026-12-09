@@ -114,9 +114,6 @@ def test_feedback_with_no_cards_retries_and_serializes_submissions(client, repos
         assert project_input["idea"] in cases["appropriate"][0]
         assert "두 번째 기획 설명을 입력합니다." in cases["inappropriate"][0]
         assert first_proposal not in cases["appropriate"][0]
-        c.execute("UPDATE studio_jobs SET model='different-model' WHERE id=%s", (second["job"]["id"],))
-        assert "inappropriate" not in reference_cases(c, tmp_path / FILENAME, project, first["job"])
-        c.execute("UPDATE studio_jobs SET model=%s WHERE id=%s", (first["job"]["model"], second["job"]["id"]))
         c.execute("UPDATE studio_projects SET owner_id='another-owner' WHERE id=%s", (second_id,))
         assert "inappropriate" not in reference_cases(c, tmp_path / FILENAME, project, first["job"])
 
@@ -166,6 +163,7 @@ def test_live_discuss_loads_guide_and_scoped_examples_without_changing_generatio
 
     live_settings = settings().model_copy(update={"ai_mode": "live"})
     monkeypatch.setattr(worker, "settings", lambda: live_settings)
+    monkeypatch.setattr(generation, "settings", lambda: live_settings)
     calls = {}
 
     def capture(stage, context, job, system, result_model, version):

@@ -309,14 +309,14 @@ def test_shared_review_progress_and_retry_preserve_completed_roles(client, repos
 
     def fail_two(role, report):
         if role in {"ux", "qa"}:
-            raise ModelError(role_reviews.MODEL_MISMATCH)
+            raise ModelError("모델 호출에 실패했습니다.")
         return original(role, report)
 
     with monkeypatch.context() as patch:
         patch.setattr(role_reviews, "run_agent", fail_two)
         role_reviews.process_review(report_id)
     partial = progress("retry_needed", 3, 2)
-    assert all(a["error"] == "검토를 맡은 워커의 AI 설정이 달라 시작하지 못했습니다."
+    assert all(a["error"] == "역할 분석에 실패했습니다."
                for a in partial["agents"] if a["role"] in {"ux", "qa"})
     with connect() as c:
         saved = role_reviews.read_report(c, report_id)["agents"]

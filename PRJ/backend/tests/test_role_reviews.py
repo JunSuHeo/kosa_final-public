@@ -252,23 +252,29 @@ def test_role_schema_is_strict_and_only_unbacked_evidence_is_removed(client):
 
 
 @pytest.mark.parametrize(("setting", "other"), [
-    ("llm_provider", "openai"), ("llm_model", "another-model"), ("ai_mode", "live"),
+    ("llm_provider", "openai"), ("llm_model", "another-model"),
 ])
-def test_only_matching_worker_claims_review(client, monkeypatch, setting, other):
+def test_review_runs_with_current_settings_when_pinned_values_differ(client, monkeypatch, setting, other):
+    from app import role_reviews
     from app.config import settings
 
     pid, result = generated(client)
     report = start(client, pid, result["proposal"])
-    with monkeypatch.context() as mismatch:
-        mismatch.setattr(settings(), setting, other)
-        with connect() as c:
-            assert not ready_reviews(c)
-        process_review(report["id"])
-        assert get_review(client, pid, result["proposal"]) == report
+    seen = []
+    original = role_reviews.run_agent
 
-    with connect() as c:
-        assert [str(row["id"]) for row in ready_reviews(c)] == [report["id"]]
-    process_review(report["id"])
+    def record(role, report):
+        seen.append((report["provider"], report["model"]))
+        return original(role, report)
+
+    with monkeypatch.context() as changed:
+        changed.setattr(settings(), setting, other)
+        changed.setattr(role_reviews, "run_agent", record)
+        with connect() as c:
+            assert [str(row["id"]) for row in ready_reviews(c)] == [report["id"]]
+        process_review(report["id"])
+        current = (settings().llm_provider, settings().model)
+    assert seen and set(seen) == {current}
     final = get_review(client, pid, result["proposal"])
     assert final["status"] == "completed"
     assert all(len(a["attempts"]) == 1 for a in final["agents"])
@@ -277,7 +283,6 @@ def test_only_matching_worker_claims_review(client, monkeypatch, setting, other)
 def test_live_roles_use_distinct_calls_and_prompts_with_same_snapshot(
     client, monkeypatch
 ):
-    from types import SimpleNamespace
     from app import role_reviews as module
     from app.config import settings
 
@@ -291,13 +296,6 @@ def test_live_roles_use_distinct_calls_and_prompts_with_same_snapshot(
     }
     valid, _ = module.run_agent("developer", report)
     report["ai_mode"] = "live"
-    monkeypatch.setattr(
-        module,
-        "settings",
-        lambda: SimpleNamespace(
-            llm_provider=s.llm_provider, model=s.model, ai_mode="live"
-        ),
-    )
     calls = []
 
     def capture(stage, context, pinned, system, schema, prompt_version, **kwargs):
@@ -332,7 +330,8 @@ def test_live_review_uses_pinned_common_and_role_versions(client, monkeypatch, s
     snapshot = copy.deepcopy(result["proposal"]["candidate"])
     if source:
         snapshot["source_context"] = {"snapshot_id": str(uuid4()), "evidence": []}
-    s = module.settings()
+    from app.config import settings
+    s = settings()
     version = module.review_prompt_version(snapshot, legacy=legacy)
     report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "mock",
               "prompt_version": version, "snapshot": snapshot}
@@ -384,7 +383,8 @@ def test_missing_role_prompt_fails_before_model_call(client, monkeypatch):
     from app import role_reviews as module
 
     _, result = generated(client)
-    s = module.settings()
+    from app.config import settings
+    s = settings()
     snapshot = result["proposal"]["candidate"]
     report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "live",
               "prompt_version": module.review_prompt_version(snapshot), "snapshot": snapshot}

@@ -80,7 +80,22 @@ def runtime_available(preparation_id):
     return bool(settings().native_ui_url and artifact_exists({"id": preparation_id}))
 
 
+def published_ready(c, source, snapshot_id, publication):
+    """Starting from a publication never waits on a newer build, version or republish.
+
+    Use the published bundle if this machine has it, else any other ready bundle of the same
+    snapshot here, else plan without the original UI (as for an ordinary repository)."""
+    rows = c.execute(
+        "SELECT * FROM studio_ui_preparations WHERE source_id=%s AND snapshot_id=%s AND status='ready' "
+        "AND catalog IS NOT NULL ORDER BY COALESCE(id=%s, false) DESC, created_at DESC, id DESC",
+        (source["id"], snapshot_id, publication.get("ui_preparation_id")),
+    ).fetchall()
+    return next((row for row in rows if artifact_exists(row)), None)
+
+
 def require_ready(c, source, snapshot_id, publication=None):
+    if publication and applies(source):
+        return published_ready(c, source, snapshot_id, publication)
     if source.get("prepare_ui"):
         from .ui_activation import require_ready as setup_ready
         return setup_ready(c, source, snapshot_id, publication)

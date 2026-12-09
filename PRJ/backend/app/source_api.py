@@ -121,12 +121,6 @@ def model_consent():
     return {"provider": s.llm_provider, "model": s.model} if s.ai_mode == "live" else None
 
 
-def require_code_consent(project):
-    consent = model_consent()
-    if consent and project["code_snapshot_id"] and project["code_model_consent"] != consent:
-        raise HTTPException(409, "현재 AI 설정에서 코드 전송을 확인한 새 기획 작업을 시작해 주세요.")
-
-
 def accessible_source(c, source_id, owner, *, lock=False):
     # Lock the same source row for grants, revocations and new AI requests.
     source = c.execute("SELECT * FROM studio_sources WHERE id=%s" + (" FOR UPDATE" if lock else ""), (source_id,)).fetchone()

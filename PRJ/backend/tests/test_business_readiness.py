@@ -217,7 +217,7 @@ def test_mapped_mes_headers_keep_original_order_and_unit():
     assert table["rows"] == [["", "예시", "", "", "2026-12-20"]]
 
 
-def test_model_change_requires_exact_consent_for_the_new_draft(client, mes, monkeypatch):
+def test_model_change_does_not_block_the_new_draft(client, mes, monkeypatch):
     request = "생산계획 등록 화면의 비고 라벨을 특이사항으로 바꿉니다."
     pid = conversation(client, mes, monkeypatch, request)
     model = {"provider": "openrouter", "model": "openai/test-model"}
@@ -225,16 +225,9 @@ def test_model_change_requires_exact_consent_for_the_new_draft(client, mes, monk
     initial = bundle(client, pid)["project"]["code_model_consent"]
     url = f"/api/projects/{pid}/jobs"
     body = {"id": str(uuid4()), "base_version": 0, "kind": "generate", "request": request}
-    for confirmation in ({}, {"confirm_generation_model": {**model, "model": "wrong"}}):
-        response = client.post(url, json={**body, **confirmation})
-        assert response.status_code == 409
-        assert response.json()["detail"]["code"] == "generation_model_consent_required"
-    response = client.post(url, json={**body, "confirm_generation_model": model})
+    response = client.post(url, json=body)
     assert response.status_code == 201, response.text
     assert bundle(client, pid)["project"]["code_model_consent"] == initial
-    with connect() as c:
-        assert c.execute("SELECT 1 FROM studio_audit WHERE action='generation_model_consent' AND target=%s",
-                         (body["id"],)).fetchone()
 
 
 def test_existing_screen_can_show_new_input_in_preview_without_native_add(client, mes, monkeypatch):

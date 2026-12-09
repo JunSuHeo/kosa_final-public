@@ -165,7 +165,7 @@ def test_retry_validation_runs_once_and_unlocks_approval(client):
         assert row["prompt_version"] == "checklist.revalidate.v1"
         assert request["id"] in {str(j["id"]) for j in ready_jobs(c)}
         c.execute("UPDATE studio_jobs SET model='different' WHERE id=%s", (request["id"],))
-        assert request["id"] not in {str(j["id"]) for j in ready_jobs(c)}
+        assert request["id"] in {str(j["id"]) for j in ready_jobs(c)}
         c.rollback()
     process(request["id"])
     final = bundle(client, pid)["proposal"]
