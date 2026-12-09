@@ -45,6 +45,8 @@ AI_MODE=live uv run --with reportlab --with pillow python ../scripts/evaluate_pd
   --confirm-live --font /경로/한글-TrueType.ttf --output ../.research/pdf-evaluation.json
 ```
 
+`--pdf /절대경로.pdf`(1~30쪽)는 합성 문서 대신 지정한 PDF를 모델에 보낸다. 담당자가 전송을 승인한 문서에만 쓰며, 보고서에는 시간·쪽 수·근거 개수·제거 사유·토큰·파일 해시만 남기고 분석·정책·답변 본문은 남기지 않는다(2026-12-09 [유료 지표 측정](../../.agents/workflow/JS/2026-12-09-paid-metrics/README.md)). 이 모드는 `--font`가 필요 없고 저장소 지식 설정(`SOURCE_EMBEDDING_URL` 등)이 켜진 `.env`에서는 세 값을 비워 실행한다.
+
 평가 도구의 추가 패키지는 임시 실행 환경에 설치하며 서비스 잠금 의존성을 바꾸지 않는다. 서버 키를 명령 인자나 결과 파일에 넣지 않는다.
 
 ## 초안 이후 수정

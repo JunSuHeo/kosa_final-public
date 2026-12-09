@@ -8,7 +8,9 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [유료 지표 4묶음 측정(수정 보존·역할 검토 토큰·끝까지 시간·PDF 분석)](2026-12-09-paid-metrics/README.md)
 - [게시 업무 대화 시작의 게시 모델 일치 검사 제거](2026-12-09-drop-publication-model-check/README.md)
+- [동결본 야간 검증(회귀·검색 재현·하위 코딩 평가·인용 recall)](2026-12-09-overnight-eval/README.md)
 - [사람 평가 블라인드 시트 수정](2026-12-08-human-eval-blind-sheet/README.md)
 - [골든셋 v4: 웹 저장소 27개로 코드 검색 비교 확장](2026-12-08-retrieval-golden-v4/README.md)
 - [같은 커밋 새로고침이 원본 UI 준비를 새로 만들지 않게 수정](2026-12-07-native-refresh-noop/README.md)
