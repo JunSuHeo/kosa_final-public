@@ -37,14 +37,10 @@ export function Brand() {
     </div>
   );
 }
-export function sourceAvailable(source: Source, health: Health) {
+export function sourceAvailable(source: Source) {
   return (
     !!source.publication_id &&
-    (!source.ui_preparation || (source.ui_preparation.status === "ready" && !source.ui_republish_required)) &&
-    (health.ai_mode === "mock"
-      ? !source.published_model
-      : source.published_model?.provider === health.provider &&
-        source.published_model?.model === health.model)
+    (!source.ui_preparation || (source.ui_preparation.status === "ready" && !source.ui_republish_required))
   );
 }
 export default function BusinessHome({
@@ -171,7 +167,7 @@ export default function BusinessHome({
           ) : sources.length ? (
             <div className="business-grid">
               {sources.map((source) => {
-                const available = sourceAvailable(source, health);
+                const available = sourceAvailable(source);
                 return (
                   <button
                     key={source.id}
@@ -297,7 +293,7 @@ export default function BusinessHome({
               <p>
                 {query
                   ? "검색한 기획이 없어요."
-                  : sources.some((source) => canCreate && sourceAvailable(source, health))
+                  : sources.some((source) => canCreate && sourceAvailable(source))
                     ? "아직 작성한 기획이 없어요. 업무를 선택해 시작해 보세요."
                     : "아직 작성한 기획이 없어요."}
               </p>
@@ -390,7 +386,7 @@ export function Intake({
             </p>
           </div>
         </div>
-        {loaded && (!source || !sourceAvailable(source, health)) ? (
+        {loaded && (!source || !sourceAvailable(source)) ? (
           <div className="job-error">
             <p>업무 연결 준비가 필요합니다. IT 담당자에게 요청해 주세요.</p>
             <button className="secondary" onClick={onHome}>

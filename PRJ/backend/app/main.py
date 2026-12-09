@@ -425,7 +425,7 @@ def create_project(inp: ProjectInput, owner: User):
                 context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks, cached_rerank(idea))
                 if str(inp.code_snapshot_id) != context["snapshot_id"]:
                     raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
-                consent, scope = publication["consent"], publication["consent_scope"]
+                consent, scope = model_consent(), publication["consent_scope"]
                 initial["design_profile"] = publication["design_profile"]
             else:
                 source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)

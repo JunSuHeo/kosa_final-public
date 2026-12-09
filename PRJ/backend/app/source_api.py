@@ -197,8 +197,6 @@ def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
         raise HTTPException(404, "게시된 업무를 찾을 수 없습니다.")
     if source["publication_id"] != publication["id"]:
         raise HTTPException(409, "업무 기준이 변경되었습니다. 업무를 다시 선택해 주세요.")
-    if publication["consent"] != model_consent():
-        raise HTTPException(409, "AI 연결 설정이 변경되었습니다. 업무 연결 설정에서 다시 게시해 주세요.")
     native_ui.require_ready(c, source, publication["snapshot_id"], publication)
     return source, publication, code_snapshot(c, source_id, publication["snapshot_id"])
 
