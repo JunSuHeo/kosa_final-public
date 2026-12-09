@@ -8,7 +8,7 @@ from psycopg.types.json import Jsonb
 from app import native_ui, ui_build_worker
 from app.config import settings
 from app.db import connect
-from test_business_planning import publish
+from test_business_planning import publish, start
 from test_source_planning import source_body
 from app.schema import empty_snapshot
 
@@ -153,9 +153,7 @@ def test_new_conversation_pins_native_basis_and_uses_single_revision(client,mes,
     monkeypatch.setattr('app.main.planning_vector',lambda *a:None)
     publication,_=publish(client,source,snapshot)
     body=source_body(source,{'id':snapshot},start_mode='conversation',source_publication_id=publication['id'],idea='생산계획 등록의 비고 라벨을 특이사항으로 바꾸고 싶어요.')
-    created=client.post('/api/projects',json=body)
-    assert created.status_code==201,created.text
-    pid=created.json()['id']
+    pid=start(client,body)
     detail=bundle(client,pid)
     assert detail['revision']['snapshot']['native_ui']==native_ui.basis(fixed)
     assert detail['job']['partial']['native_ui_protocol']=='native.source.v2'

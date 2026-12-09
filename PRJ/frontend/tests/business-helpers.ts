@@ -91,7 +91,8 @@ export async function begin(page: Page, idea = "발주 담당자가 주문을 �
       idea + " " + Date.now(),
     );
   await page.getByRole("button", { name: "업무 대화 시작" }).click();
-  await expect(page).toHaveURL(/project=/);
+  // 202: the worker creates the project, then the intake page moves to it.
+  await expect(page).toHaveURL(/project=/, { timeout: 20000 });
   await expect(page.locator(".draft-action")).toBeEnabled();
   return new URL(page.url()).searchParams.get("project")!;
 }

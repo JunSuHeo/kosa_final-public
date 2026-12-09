@@ -172,7 +172,7 @@ def test_failed_provisioning_is_retryable_and_cannot_login(auth_server, monkeypa
 
 
 def test_assignment_scope_and_other_owners_are_enforced_on_server(auth_server, repos):
-    from test_business_planning import setup_business
+    from test_business_planning import setup_business, start
     client, login, _, _ = auth_server
     login()
     pid, source, snapshot, body = setup_business(client, repos)
@@ -186,9 +186,7 @@ def test_assignment_scope_and_other_owners_are_enforced_on_server(auth_server, r
     assert client.put(f'/api/sources/{source}/assignments/not-an-account').status_code == 404
     login('worker', 'new-password!')
     assert len(client.get('/api/sources').json()) == 1
-    result = client.post('/api/projects', json={**body, 'id': str(uuid4())})
-    assert result.status_code == 201, result.text
-    own = result.json()['id']
+    own = start(client, {**body, 'id': str(uuid4())})
     assert client.get(f'/api/projects/{own}').status_code == 200
     login()
     assert client.get(f'/api/projects/{own}').status_code == 404

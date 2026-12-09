@@ -752,6 +752,19 @@ def _process_api_specs():
             log.error("API spec interrupted; will resume: %s/%s type=%s", spec["project_id"], spec["version"], type(exc).__name__)
 
 
+def _process_starts():
+    from .main import process_start
+    with connect() as c:
+        starts = c.execute(
+            "SELECT id FROM studio_project_starts WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20"
+        ).fetchall()
+    for start in starts:
+        try:
+            process_start(start["id"])
+        except Exception as exc:
+            log.error("Project start interrupted; will resume: %s type=%s", start["id"], type(exc).__name__)
+
+
 def ready_jobs(c):
     return c.execute(
         "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) ORDER BY created_at LIMIT 20",
@@ -766,6 +779,7 @@ def main():
         initialize()
     job_queue.require_schema()
     while True:
+        _process_starts()
         with connect() as c:
             analyses = c.execute(
                 "SELECT id FROM studio_code_snapshots WHERE status IN ('queued','running') ORDER BY created_at LIMIT 5"
@@ -778,6 +792,7 @@ def main():
         with connect() as c:
             jobs = ready_jobs(c)
         for job in jobs:
+            _process_starts()  # a waiting user's start goes before each planning job
             process(job["id"])
         with connect() as c:
             reviews = ready_reviews(c)

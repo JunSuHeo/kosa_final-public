@@ -5,7 +5,7 @@ import pytest
 
 from app.db import connect
 from app.worker import process
-from test_business_planning import setup_business, job
+from test_business_planning import setup_business, job, start
 from test_source_planning import repos
 from test_accounts import auth_server, create
 
@@ -36,9 +36,7 @@ def test_assigned_businesses_separate_ownership_and_safe_metadata(client, repos)
     assert client.post(f"/api/sources/{source}/check", headers=auth("user1")).json() == {"scheduled": False}
     plans = {}
     for user in ["user1", "user2"]:
-        result = client.post("/api/projects", json={**body, "id": str(uuid4())}, headers=auth(user))
-        assert result.status_code == 201, result.text
-        plans[user] = result.json()["id"]
+        plans[user] = start(client, {**body, "id": str(uuid4())}, headers=auth(user))
     for user in ["user1", "user2"]:
         listed = client.get("/api/projects", headers=auth(user)).json()
         assert [p["id"] for p in listed] == [plans[user]]
@@ -55,9 +53,7 @@ def test_revocation_preserves_documents_export_and_started_work(client, repos):
     endpoint = f"/api/sources/{source}/assignments/user1"
     client.put(endpoint)
     client.headers.update(auth("user1"))
-    result = client.post("/api/projects", json={**body, "id": str(uuid4())})
-    assert result.status_code == 201, result.text
-    pid = result.json()["id"]
+    pid = start(client, {**body, "id": str(uuid4())})
     first = client.get(f"/api/projects/{pid}").json()["job"]
     process(first["id"])
     draft = job(client, pid, "generate")

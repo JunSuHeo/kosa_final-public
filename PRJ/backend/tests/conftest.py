@@ -19,7 +19,7 @@ def isolated_database():
     repositories.RERANKS.clear()
     with connect() as c:
         c.execute(
-            "TRUNCATE studio_github_authorizations,studio_github_connections,studio_messages,studio_proposals,studio_jobs,studio_revisions,studio_projects,studio_sources,studio_code_snapshots RESTART IDENTITY CASCADE"
+            "TRUNCATE studio_project_starts,studio_github_authorizations,studio_github_connections,studio_messages,studio_proposals,studio_jobs,studio_revisions,studio_projects,studio_sources,studio_code_snapshots RESTART IDENTITY CASCADE"
         )
 
 

@@ -33,6 +33,7 @@ import type {
   Health,
   Panel,
   Project,
+  ProjectStart,
   Revision,
   Snapshot,
   BusinessSource as Source,
@@ -414,8 +415,9 @@ export default function App() {
       setError("이 화면을 사용할 권한이 없어 업무 홈으로 이동했습니다.");
     }
   }, [authed, health, page, projectId, viewingShared, identity]);
-  const create = async (idea: string, source: Source, intent: PlanningIntent, attachmentIds: string[] = []) =>
-    !!(await run(async () => {
+  const create = async (idea: string, source: Source, intent: PlanningIntent, attachmentIds: string[] = []) => {
+    let started = false;
+    const ok = await run(async () => {
       const owner = identity!.account.id;
       const key = tabDraftKey(owner, "intake", source.id);
       const payload = {
@@ -431,14 +433,25 @@ export default function App() {
       const operation = draft.operation && JSON.stringify(draft.operation.payload) === JSON.stringify(payload)
         ? draft.operation : { id: crypto.randomUUID(), payload };
       writeTabDraft(key, { ...draft, operation });
-      const p = await api<Project>("/api/projects", { id: operation.id, ...operation.payload });
+      const p = await api<Project | ProjectStart>("/api/projects", { id: operation.id, ...operation.payload });
+      if ("status" in p) {
+        // 202: the worker finds the related code and creates the project; Intake polls this accepted operation.
+        writeTabDraft(key, { ...draft, operation: { ...operation, accepted: true } });
+        started = true;
+        return;
+      }
       // POST success is authoritative; list refresh must not turn it into a retry.
-      if (accountRef.current !== owner) return;
-      const current = new URLSearchParams(location.search);
-      if (accountRef.current === owner && !idRef.current && current.get("view") === "intake" && current.get("source") === source.id)
-        navigate(p.id, undefined, false, true);
-      void refreshProjects().catch(handleError);
-    }));
+      openStarted(owner, source.id, p.id);
+    });
+    return ok ? (started ? "started" : "done") : false;
+  };
+  const openStarted = (owner: string, sourceId: string, id: string) => {
+    if (accountRef.current !== owner) return;
+    const current = new URLSearchParams(location.search);
+    if (!idRef.current && current.get("view") === "intake" && current.get("source") === sourceId)
+      navigate(id, undefined, false, true);
+    void refreshProjects().catch(handleError);
+  };
   const update = (fn: (s: Snapshot) => void) =>
     setEdit((previous) => {
       if (!previous) return previous;
@@ -961,6 +974,7 @@ export default function App() {
             health={health}
             onHome={() => openPage("home")}
             onCreate={create}
+            onStarted={(sourceId, id) => openStarted(identity!.account.id, sourceId, id)}
             onError={handleError}
             working={working}
           />

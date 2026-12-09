@@ -321,13 +321,13 @@ def test_generic_source_conversation_pins_generic_prompt_and_native_basis(client
     monkeypatch.setattr('app.source_api.planning_context',lambda *a,**k:context)
     monkeypatch.setattr('app.main.planning_vector',lambda *a:None)
     publication,_=publish(client,source['id'],snapshot)
-    created=client.post('/api/projects',json=source_body(source['id'],{'id':snapshot},start_mode='conversation',source_publication_id=publication['id'],idea='원본 화면의 제목을 바꾸고 싶습니다.'))
-    assert created.status_code==201,created.text
-    detail=bundle(client,created.json()['id'])
+    from test_business_planning import start
+    pid=start(client,source_body(source['id'],{'id':snapshot},start_mode='conversation',source_publication_id=publication['id'],idea='원본 화면의 제목을 바꾸고 싶습니다.'))
+    detail=bundle(client,pid)
     assert detail['job']['partial']['native_ui_protocol']=='native.source.v2'
     assert detail['revision']['snapshot']['native_ui']['app']=='.'
     planning_worker.process(detail['job']['id'])
-    detail=bundle(client,created.json()['id'])
+    detail=bundle(client,pid)
     assert detail['job']['status']=='completed'
     assert detail['ui_runtime']['required'] and detail['ui_runtime']['protocol']==2
     assert setup_id in detail['ui_runtime']['url']

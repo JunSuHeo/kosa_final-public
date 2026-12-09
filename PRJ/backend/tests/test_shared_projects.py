@@ -9,7 +9,7 @@ from test_accounts import auth_server, create
 from test_assignments import auth
 from test_business_planning import job, setup_business
 from test_source_planning import queue, register, repos, source_body
-from test_business_planning import process_analysis, publish
+from test_business_planning import process_analysis, publish, start
 from test_studio import approve, bundle, generated, make_project
 
 pytestmark = pytest.mark.usefixtures("legacy_business_prompts")
@@ -87,9 +87,9 @@ def test_assignment_is_per_source_and_missing_resources_share_one_404(client, re
     snapshot = queue(client, source_b)
     process_analysis(snapshot["id"])
     publication, _ = publish(client, source_b, snapshot["id"])
-    pid_b = client.post("/api/projects", json=source_body(
+    pid_b = start(client, source_body(
         source_b, snapshot, start_mode="conversation", source_publication_id=publication["id"],
-        idea="다른 업무의 기획입니다.")).json()["id"]
+        idea="다른 업무의 기획입니다."))
     process(bundle(client, pid_b)["job"]["id"])
     assert approve(client, pid_b, job(client, pid_b, "generate")["proposal"]).status_code == 200
     sourceless = client.post("/api/projects", json={"idea": "업무 없는 기획"}).json()["id"]
@@ -138,7 +138,7 @@ GENERATED = "ZQXGEN 주문 승인 개선"
 
 def generated_project(client, repos):
     pid, source, _, body = setup_business(client, repos)
-    pid = client.post("/api/projects", json={**body, "id": str(uuid4()), "idea": GENERATED + "\n상세 설명"}).json()["id"]
+    pid = start(client, {**body, "id": str(uuid4()), "idea": GENERATED + "\n상세 설명"})
     process(bundle(client, pid)["job"]["id"])
     proposal = job(client, pid, "generate")["proposal"]
     assert approve(client, pid, proposal).status_code == 200

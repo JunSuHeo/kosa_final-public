@@ -10,7 +10,7 @@ VERSIONED_PROMPTS = {DISCUSSION_VERSION, *READINESS_DISCUSSION_VERSIONS, *ASSUMP
 
 def require_schema():
     with connect() as c:
-        for name in ("021_developer_draft.sql", "022_native_ui_queue.sql"):
+        for name in ("021_developer_draft.sql", "022_native_ui_queue.sql", "024_project_starts.sql"):
             if not c.execute("SELECT 1 FROM studio_schema_migrations WHERE name=%s", (name,)).fetchone():
                 raise RuntimeError(f"Apply migration {name} before starting the API and worker.")
 
