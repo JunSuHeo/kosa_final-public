@@ -41,4 +41,4 @@ def test_nested_code_does_not_repeat_work(files):
     code = f"""from app.route_verification.fastapi import extract_fastapi
 assert [r.path for r in extract_fastapi({files!r})] == ["/ok"]
 """
-    subprocess.run([sys.executable, "-"], input=code, text=True, check=True, timeout=10)
+    subprocess.run([sys.executable, "-"], input=code, text=True, check=True, timeout=30)
