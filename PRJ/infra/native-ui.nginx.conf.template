@@ -1,4 +1,8 @@
 # Native bundles use a different origin and only scoped UI capabilities, never a user JWT.
+map $arg_grid_preview $grid_preview_script {
+ default "";
+ 1 '<script defer src="/_studio/grid-preview.js"></script>';
+}
 server {
  listen 80;
  root /usr/share/nginx/html;
@@ -9,6 +13,10 @@ server {
  add_header Access-Control-Allow-Origin "*" always;
  add_header X-Content-Type-Options "nosniff" always;
  add_header Referrer-Policy "no-referrer" always;
+ sub_filter '</head>' '$grid_preview_script</head>';
+ location = /_studio/grid-preview.js {
+  alias /opt/studio/grid-preview.js;
+ }
  location = /_native_auth {
   internal;
   proxy_pass http://api:8000/api/ui-runtime/authorize?preparation_id=$native_id&cap=$native_cap;

@@ -1,0 +1,73 @@
+"""Read the pinned MES production plan table without executing repository code."""
+
+from .repository_ui_ast import Repository, text
+
+
+PLAN_ENTRY = "mes_fe/src/app/pages/production/plan/ProductionPlanEntryPage.tsx"
+PRODUCTION_COLUMNS = "mes_fe/src/app/constants/production.ts"
+UNIT_LABELS = "mes_fe/src/app/utils/unitConvert.ts"
+TABLE_LABEL = "생산계획 품목"
+
+
+def original_headers(files):
+    repository = Repository(files)
+    if not all(path in files for path in (PRODUCTION_COLUMNS, UNIT_LABELS)):
+        return None
+    columns = repository.file(PRODUCTION_COLUMNS)
+    units = repository.file(UNIT_LABELS)
+    array = columns.constants.get("productionPlanColumns")
+    atoms = columns.constants.get("COL")
+    if array is None or array.type != "array":
+        return None
+    if atoms is not None and atoms.type == "as_expression":
+        atoms = atoms.named_children[0]
+    pairs = atoms.named_children if atoms is not None and atoms.type == "object" else []
+    definitions = {text(node.child_by_field_name("key")): node.child_by_field_name("value")
+                   for node in pairs if node.type == "pair"}
+
+    def arguments(node, name):
+        if node is not None and node.type == "call_expression" and text(node.child_by_field_name("function")) == name:
+            return node.child_by_field_name("arguments").named_children
+        return []
+
+    def header(node):
+        if node.type == "member_expression" and text(node.child_by_field_name("object")) == "COL":
+            node = definitions.get(text(node.child_by_field_name("property")))
+        args = arguments(node, "col")
+        if len(args) != 2:
+            return None
+        unit_args = arguments(args[1], "withUnit")
+        if not unit_args:
+            return columns.value(args[1])
+        if len(unit_args) != 2 or (match := text(unit_args[1]).partition("."))[0] != "UNITS":
+            return None
+        label = columns.value(unit_args[0])
+        unit_map = units.value(units.constants.get("UNITS"))
+        unit = unit_map.get(match[2]) if isinstance(unit_map, dict) else None
+        return f"{label}({unit})" if isinstance(label, str) and isinstance(unit, str) else None
+
+    headers = [header(node) for node in array.named_children if node.type != "comment"]
+    # The selection checkbox occupies an unlabeled first column in this screen.
+    return ["", *headers] if headers and all(isinstance(label, str) and label for label in headers) else None
+
+
+def preserve_headers(screens, originals):
+    for screen in screens:
+        expected = originals.get(screen.get("source_screen_id"))
+        if not expected:
+            continue
+        headers, added = expected
+        table = next((block for block in screen["blocks"]
+                      if block["type"] == "table" and block["id"] == screen.get("grid_preview_block_id")), None)
+        if table is None:
+            tables = [block for block in screen["blocks"] if block["type"] == "table" and block["label"] == TABLE_LABEL]
+            if len(tables) != 1:
+                continue
+            table = tables[0]
+            screen["grid_preview_block_id"] = table["id"]
+        ordered = [*headers, *added]
+        if table["columns"] != ordered:
+            indexes = {name: index for index, name in enumerate(table["columns"])}
+            table["rows"] = [[row[indexes[name]] if name in indexes else "" for name in ordered] for row in table["rows"]]
+            table["columns"] = ordered
+            table["column_widths"] = []

@@ -44,7 +44,7 @@ kosa_final-public/
 
 | 사용 예시 | UI 진입점 | 서버 처리·조건 |
 | --- | --- | --- |
-| 홈에서 게시 업무를 선택하고 변경 내용을 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`는 프로젝트·revision 0·discuss job을 함께 생성한다. 새 업무대화 `business.v9`은 업무 초안과 필수 질문을 반환한다. ‘상세 기획 만들기’에서 시작한 `business.v10`은 필수 결정과 원본 준비를 검증한다. |
+| 홈에서 게시 업무를 선택하고 변경 내용을 입력 | `BusinessHome.tsx`의 `Intake`(탭 임시 입력 `useTabDraft`), `App.tsx:create` | `main.py:create_project`는 프로젝트·revision 0·discuss job을 함께 생성한다. 새 업무대화 `business.v11`은 업무 초안과 필수 질문을 반환한다. ‘상세 기획 만들기’에서 시작한 `business.v12`는 필수 결정과 원본 준비를 검증한다. |
 | 상세 초안의 필수 질문에 선택 또는 직접 입력 | `Chat.tsx`, `App.tsx:submitAnswers` | `main.py:answer`가 현재 질문 key와 기준 버전을 검증한다. `worker.py`는 남은 질문을 확인하고 같은 작업을 재개한다. |
 | PRD·기능명세·흐름·화면 확인 | `Documents.tsx`, `Wireframes.tsx` | `schema.py`로 구조·연결을 검증한 JSON 표시 |
 | 첫 AI 초안에서 추가 질문 평가 | `QuestionFeedback.tsx` | 작성자가 제출하면 `question_feedback.py`가 서버 전용 Markdown에 사례 저장 |

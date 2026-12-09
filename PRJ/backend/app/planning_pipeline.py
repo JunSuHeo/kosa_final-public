@@ -5,7 +5,7 @@ import time
 import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
-from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSION
+from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSIONS
 from .planning import MISSING_SCENARIO, digest, planning_issues, validate_evidence
 from . import stage_evidence
 
@@ -113,7 +113,7 @@ def prepare(job, context, persist, generate):
     messages = messages_for(job)
     decisions = partial.get("decisions", [])
     answer_messages = [{"id": x["message_id"], "role": "user", "content": x["content"]} for x in decisions]
-    if job["prompt_version"] == READINESS_DRAFT_VERSION:
+    if job["prompt_version"] in READINESS_DRAFT_VERSIONS:
         messages += answer_messages
         answer_messages = []
     source = context.get("source_context")

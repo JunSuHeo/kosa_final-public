@@ -26,13 +26,17 @@ class ScreenDecision(StrictModel):
     reference_quote: str | None = Field(default=None, min_length=1, max_length=300)
     native_changes: list[NativeChange] = Field(default_factory=list, max_length=50)
     preview_inputs: list[PreviewInputLabel] = Field(default_factory=list, max_length=12)
+    grid_preview_columns: list[PreviewInputLabel] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
     def check_kind(self):
-        if self.kind == "derived" and (not self.reference_quote or self.native_changes or self.preview_inputs):
+        if self.kind == "derived" and (not self.reference_quote or self.native_changes or self.preview_inputs or self.grid_preview_columns):
             raise ValueError("신규 화면은 사용자가 지정한 원본만 참조합니다.")
         if len(self.preview_inputs) != len(set(self.preview_inputs)):
             raise ValueError("시안에 추가할 입력란 이름이 중복되었습니다.")
+        if self.grid_preview_columns and (self.preview_inputs or self.native_changes
+                                         or len(self.grid_preview_columns) != len(set(self.grid_preview_columns))):
+            raise ValueError("표에 추가할 열은 다른 시안 변경과 구분하고 이름을 중복하지 않습니다.")
         return self
 
 
@@ -58,12 +62,12 @@ def decided(value):
     return "".join(value.split()).rstrip(".!?") not in UNDECIDED
 
 
-def discussion_readiness(c, job, discussion_version):
+def discussion_readiness(c, job, discussion_versions):
     discussion = c.execute(
         "SELECT created_at,partial->'discussion' AS discussion FROM studio_jobs "
         "WHERE project_id=%s AND base_version=%s AND kind='discuss' AND status='completed' "
-        "AND prompt_version=%s AND created_at<=%s ORDER BY created_at DESC,id DESC LIMIT 1",
-        (job["project_id"], job["base_version"], discussion_version, job["created_at"]),
+        "AND prompt_version=ANY(%s) AND created_at<=%s ORDER BY created_at DESC,id DESC LIMIT 1",
+        (job["project_id"], job["base_version"], sorted(discussion_versions), job["created_at"]),
     ).fetchone()
     if not discussion:
         return [], None
@@ -171,15 +175,29 @@ def verify_screens(screens, decisions):
     def signature(kind, source, changes, inputs):
         return kind, source, tuple(sorted(change.model_dump_json() for change in map(NativeChange.model_validate, changes))), tuple(inputs)
 
-    expected = Counter(signature(item["kind"], item["source_screen_id"], item["native_changes"], item.get("preview_inputs", [])) for item in decisions)
+    expected = Counter(
+        (signature(item["kind"], item["source_screen_id"], item["native_changes"], item.get("preview_inputs", [])),
+         frozenset(item.get("grid_preview_columns", []))) for item in decisions
+    )
     actual = Counter()
     for screen in screens:
         reference = screen.get("reference_screen_ids") or []
         source = screen.get("source_screen_id")
         changes = screen.get("native_changes") or []
-        if screen.get("grid_preview_block_id") or (reference and (len(reference) != 1 or source or changes)) or not (reference or source):
+        grid_id = screen.get("grid_preview_block_id")
+        if (reference and (len(reference) != 1 or source or changes or grid_id)) or not (reference or source):
             raise RuntimeError(SCREEN_MISMATCH)
-        actual[signature("derived" if reference else "existing", reference[0] if reference else source, changes, screen.get("preview_inputs") or [])] += 1
+        shape = signature("derived" if reference else "existing", reference[0] if reference else source,
+                          changes, screen.get("preview_inputs") or [])
+        grid_columns = frozenset()
+        if grid_id:
+            table = next((block for block in screen["blocks"] if block["id"] == grid_id and block["type"] == "table"), None)
+            matches = [columns for decision_shape, columns in expected if decision_shape == shape and columns
+                       and table and all(table["columns"].count(column) == 1 for column in columns)]
+            if len(matches) != 1:
+                raise RuntimeError(SCREEN_MISMATCH)
+            grid_columns = matches[0]
+        actual[shape, grid_columns] += 1
     if actual != expected:
         raise RuntimeError(SCREEN_MISMATCH)
 
@@ -214,7 +232,14 @@ def mock_readiness(context):
         return Readiness(screens=[ScreenDecision(kind="derived", source_screen_id=source["id"],
                                                  reference_quote=quote)]).model_dump()
     changes = []
-    if "열 추가" in text or "열을 추가" in text:
+    grid = re.search(
+        r"(?:[\"“‘']([^\"”’']+)[\"”’']|(?:화면|표)에\s+([^\n]+?))\s*(?:열|컬럼)(?:을|를)?\s*추가",
+        text,
+    )
+    if grid:
+        return Readiness(screens=[ScreenDecision(kind="existing", source_screen_id=source["id"],
+                                                 grid_preview_columns=[grid[1] or grid[2]])]).model_dump()
+    if "열 삭제" in text or "열을 삭제" in text:
         return Readiness(source_blocker=UNSUPPORTED_CHANGE).model_dump()
     inputs = []
     if re.search(r"(?:입력란|입력 칸).{0,20}(?:추가|만들)", text):
@@ -252,4 +277,8 @@ def mock_bind_screens(result, decisions):
             block.pop("source_element_id", None)
             if block.get("target_screen_id") not in retained:
                 block["target_screen_id"] = None
+        if columns := decision["grid_preview_columns"]:
+            block = screen["blocks"][0]
+            block.update(type="table", columns=["품목", *columns], rows=[])
+            screen["grid_preview_block_id"] = block["id"]
     return result

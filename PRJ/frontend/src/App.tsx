@@ -695,7 +695,19 @@ export default function App() {
       const operation = previous && JSON.stringify(previous.payload) === JSON.stringify(payload)
         ? previous : { id: crypto.randomUUID(), payload };
       writeTabDraft(key, operation);
-      const accepted = await api<Job>(`/api/projects/${id}/jobs`, { id: operation.id, ...operation.payload });
+      const path = `/api/projects/${id}/jobs`;
+      const body = { id: operation.id, ...operation.payload };
+      let accepted: Job;
+      try {
+        accepted = await api<Job>(path, body);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "generation_model_consent_required") throw error;
+        const model = await api<Health>("/health");
+        if (!window.confirm(
+          `이번 상세 기획에 ${model.provider}의 ${model.model}을 사용합니다. 기존 대화와 기획에 필요한 연결 업무의 자료를 이 AI에 보내도 될까요?`,
+        )) return;
+        accepted = await api<Job>(path, { ...body, confirm_generation_model: { provider: model.provider, model: model.model } });
+      }
       removeTabDraft(key);
       if (accountRef.current !== owner || idRef.current !== id) return;
       rememberFeedbackJob(owner, id, accepted);

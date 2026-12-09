@@ -220,6 +220,8 @@ Environment="OLLAMA_HOST=172.17.0.1:11434"
 
 native-ui overlay는 DB coordinator, 기존 MES 실행기, package/lock만 읽는 ui-dependencies, 네트워크 없는 ui-adapter-executor와 정적 서버를 포함한다. 작업별 UID/no_new_privs와 고정된 toolchain lock을 사용한다. 모델/DB/GitHub 키·원본 archive를 의존성 자식에 전달하지 않는다. 015와 studio-adapter-work·번들·DB의 같은 시점 백업이 필요하다. [공통 실행/보안 계약](../docs/spec/repository-native-ui.md).
 
+MES 생산계획의 변경 후 표를 보여 줄 때 정적 서버는 `grid_preview=1`인 HTML에만 읽기 전용 `ui-runtime/mes-grid-preview.js`를 연결한다. 기존 업무에 게시한 번들도 같은 방식으로 표시한다.
+
 바닐라 원본 지원은 기존 구성·볼륨을 사용하며 추가 migration이 없다. 신규 준비는 ui.adapter.v2, 기존 행은 이전 고정 지침을 사용한다. 준비 작업이 유휴일 때 API/worker/ui-builder와 ui-dependencies/ui-adapter-executor에 같은 소유 실행 도구를 반영한다. 실행 중 작업의 도구 해시를 바꾸지 않는다. 원본 저장소는 수정하지 않으며 같은 고정 커밋 재시도로 새 검토 작업을 만든다. 최종 활성화·업무 게시는 IT 사용자가 수행한다.
 
 공통 검증은 고정 Chromium 소프트웨어 렌더러와 글꼴 위치(`--disable-font-subpixel-positioning`), 1920×1080 CSS viewport·deviceScaleFactor=2·reduced-motion을 사용한다. PNG 바이트가 같으면 즉시 통과하고 다른 경우에만 최대 16픽셀·RGB 차이 1·alpha 차이 0의 극소 반올림을 검사한다. DOM·배치는 정확히 같아야 한다. 이 허용은 2026-12-07 사용자 확인으로 무변경 비교에도 적용했다. 독립 input 검사는 새 iframe fixture에서 시작해 이전 검사 값과 실제 세션 상태 보존을 혼동하지 않는다.

@@ -291,6 +291,15 @@ function ScreenThumbnail({
   );
 }
 
+function productionGridRuntime(screen: Screen, runtime?: UiRuntime | null) {
+  const table = screen.blocks.find(block => block.type === "table" && block.id === screen.grid_preview_block_id);
+  if (!table || !runtime?.catalog?.some(entry => entry.id === screen.source_screen_id && entry.production_plan_grid)) return null;
+  if (!runtime.url) return runtime;
+  const url = new URL(runtime.url, window.location.href);
+  url.searchParams.set("grid_preview", "1");
+  return { ...runtime, url: url.href };
+}
+
 function ScreenPreviewCard({
   screen, index, section, screens, designProfile, runtime, onOpen,
 }: {
@@ -315,7 +324,7 @@ function ScreenPreviewCard({
   } : screen;
   const displayedRuntime = original || (
     !screen.grid_preview_block_id && (!screen.reference_screen_ids?.length || !!screen.source_screen_id)
-  ) ? runtime : null;
+  ) ? runtime : productionGridRuntime(screen, runtime);
 
   return (
     <article className="wire-thumbnail">
@@ -446,6 +455,9 @@ export default function Wireframes({
   const displayingSource = !uiRuntime?.required && !!sourcePreview && showSource && !editing;
   const displayingRuntime = !!uiRuntime && ((uiRuntime.required && !gridPreview)
     || (!(showWire ?? gridPreview) && !displayingSource && !editing));
+  const changedRuntime = screen && !editing && !displayingSource && !displayingRuntime
+    ? productionGridRuntime(screen, uiRuntime) : null;
+  const renderedRuntime = displayingRuntime ? uiRuntime : changedRuntime;
   const block = uiRuntime?.required && !gridPreview ? undefined : screen?.blocks.find((b) => b.id === blockId);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -711,15 +723,15 @@ export default function Wireframes({
                     mobileScale={Math.max(0.25, (fit + zoom - 85) / 100)}
                     sheetRef={sheetRef}
                   >
-                    {displayingRuntime && uiRuntime ? (
+                    {renderedRuntime ? (
                       <SourceUiFrame
-                        key={uiRuntime.url}
-                        protocol={uiRuntime.protocol}
-                        required={uiRuntime.required}
-                        error={uiRuntime.error}
-                        url={uiRuntime.url}
+                        key={renderedRuntime.url}
+                        protocol={renderedRuntime.protocol}
+                        required={renderedRuntime.required}
+                        error={renderedRuntime.error}
+                        url={renderedRuntime.url}
                         variant="full"
-                        screen={screen}
+                        screen={gridPreview && displayingRuntime ? { ...screen, native_changes: [], preview_inputs: [] } : screen}
                         screens={snapshot.screens}
                         onNavigate={(id) => snapshot.screens.some((s) => s.id === id) && pick(id)}
                         fallback={detailWire}

@@ -1,11 +1,11 @@
 """Internal dispatch states are independent of the job status shown to users."""
 from .db import connect
 from .draft_revision import CHECKLIST_VERSIONS
-from .generation import ASSUMPTION_DRAFT_VERSIONS, DISCUSSION_VERSION, READINESS_DISCUSSION_VERSION
+from .generation import ASSUMPTION_DRAFT_VERSIONS, DISCUSSION_VERSION, READINESS_DISCUSSION_VERSIONS
 
 POLLABLE = ["queued", "running", "queued_v2", "running_v2", "queued_v3", "running_v3"]
 IN_PROGRESS = [*POLLABLE, "awaiting_answers"]
-VERSIONED_PROMPTS = {DISCUSSION_VERSION, READINESS_DISCUSSION_VERSION, *ASSUMPTION_DRAFT_VERSIONS, *CHECKLIST_VERSIONS}
+VERSIONED_PROMPTS = {DISCUSSION_VERSION, *READINESS_DISCUSSION_VERSIONS, *ASSUMPTION_DRAFT_VERSIONS, *CHECKLIST_VERSIONS}
 
 
 def require_schema():

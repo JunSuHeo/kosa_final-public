@@ -18,8 +18,11 @@ import { plannerDiagnosticText, plannerRequestErrorText } from "./businessDispla
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
 type DiscussionResult = { reply?: string; suggestions?: string[]; questions?: Question[]; source_blocker?: string | null };
 
+const readinessDiscussionVersions = new Set<Job["prompt_version"]>(["business.v9", "business.v11"]);
+const readinessDraftVersions = new Set<Job["prompt_version"]>(["business.v10", "business.v12"]);
+
 export function discussionBlocker(job?: Job | null) {
-  if (job?.prompt_version !== "business.v9" || job.status !== "completed") return null;
+  if (!job || !readinessDiscussionVersions.has(job.prompt_version) || job.status !== "completed") return null;
   const discussion = job.partial.discussion as DiscussionResult | undefined;
   return discussion?.source_blocker ? plannerDiagnosticText(discussion.source_blocker) : (discussion?.questions?.length
     ? "업무 대화에 남은 질문에 답하면 ‘상세 기획 만들기’를 누를 수 있어요."
@@ -43,7 +46,7 @@ export function Progress({ job }: { job: Job }) {
   const phases =
     ["planning.v1", "planning.v2"].includes(job.partial.pipeline_version as string)
       ? [
-          ...(job.prompt_version === "business.v10" ? [["readiness", "업무 결정과 원본 화면 확인"]] : []),
+          ...(readinessDraftVersions.has(job.prompt_version) ? [["readiness", "업무 결정과 원본 화면 확인"]] : []),
           ...stages.slice(1, 3),
           ...(job.kind === "generate" ? stages.slice(3) : [[job.kind, "수정 내용 반영"], ...stages.slice(-3)]),
         ]
@@ -121,7 +124,7 @@ function Questions({
   const submit = async (answers: Record<string, string>) => {
     if (await onAnswer(answers)) clearDraft();
   };
-  if (job.prompt_version === "business.v10") {
+  if (readinessDraftVersions.has(job.prompt_version)) {
     const filled = Object.fromEntries(job.questions.flatMap(({ key }) => {
       const answer = answers[key]?.trim();
       return answer ? [[key, answer]] : [];
@@ -407,7 +410,7 @@ export default function Chat({
   const locked = busy || disabled || !canCompose;
   const brief = bundle.project.conversation_brief;
   const discussion = job?.partial.discussion as DiscussionResult | undefined;
-  const requiredDiscussion = job?.prompt_version === "business.v9";
+  const requiredDiscussion = !!job && readinessDiscussionVersions.has(job.prompt_version);
   const draftBlocker = discussionBlocker(job);
   const currentQuestions = !afterDraft && !locked && job?.kind === "discuss" && job.status === "completed"
     ? discussion?.questions || [] : [];
@@ -420,7 +423,7 @@ export default function Chat({
   const unsent = canCompose && (!!text.trim() || !!files.length || uploading || currentQuestions.some((question) => questionState(question)?.pending));
   const unsentSaveFailed = (filesSaveFailed && !!files.length) || (textSaveFailed && !!text.trim()) || currentQuestions.some((question) => questionState(question)?.failed);
   useEffect(() => { onUnsentChange?.(unsent, unsentSaveFailed); }, [unsent, unsentSaveFailed, onUnsentChange]);
-  const readinessQuestions = job?.prompt_version === "business.v10" && job.status === "awaiting_answers";
+  const readinessQuestions = !!job && readinessDraftVersions.has(job.prompt_version) && job.status === "awaiting_answers";
   const visibleQuestions = readinessQuestions ? job.questions : currentQuestions;
   const questionSuffix = visibleQuestions.length ? (readinessQuestions ? "\n" : "\n\n") + visibleQuestions.map((question) =>
     [question.title, question.description, question.options.join(" / ")].filter(Boolean).join("\n"),

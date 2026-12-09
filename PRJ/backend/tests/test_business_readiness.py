@@ -1,4 +1,5 @@
 from app import business_readiness, worker
+from uuid import uuid4
 from app.db import connect
 from test_business_planning import job, publish, setup_business
 from test_native_ui import mes, ready
@@ -27,7 +28,7 @@ def conversation(client, mes, monkeypatch, idea):
 def test_partial_answer_rounds_never_generate_before_every_required_decision(client, mes, monkeypatch):
     pid = conversation(client, mes, monkeypatch, "생산계획 등록 화면의 비고 라벨을 특이사항으로 바꿉니다.")
     initial = bundle(client, pid)
-    assert initial["job"]["prompt_version"] == "business.v9"
+    assert initial["job"]["prompt_version"] == "business.v11"
     assert initial["job"]["partial"]["discussion"]["questions"] == []
     assert initial["proposal"] is None
     generate = worker.generate
@@ -49,7 +50,7 @@ def test_partial_answer_rounds_never_generate_before_every_required_decision(cli
     monkeypatch.setattr(worker, "generate", generate_after_answers)
     current = job(client, pid, "generate")
     jid = current["job"]["id"]
-    assert current["job"]["prompt_version"] == "business.v10"
+    assert current["job"]["prompt_version"] == "business.v12"
     url = f"/api/projects/{pid}/jobs/{jid}/answers"
     previous = None
     for index in range(len(questions)):
@@ -128,8 +129,11 @@ def test_new_screen_requires_explicit_verified_reference_before_generation(clien
     assert selected["job"]["partial"]["discussion"]["questions"] == []
     assert selected["proposal"] is None
     with connect() as c:
-        c.execute("UPDATE studio_jobs SET partial=jsonb_set(partial,'{discussion,source_blocker}',to_jsonb(%s::text)) WHERE id=%s",
+        c.execute("UPDATE studio_jobs SET created_at=now()-interval '1 second', "
+                  "partial=jsonb_set(partial,'{discussion,source_blocker}',to_jsonb(%s::text)) WHERE id=%s",
                   (business_readiness.PREVIOUS_MISSING_SOURCE, selected["job"]["id"]))
+        c.execute("UPDATE studio_jobs SET created_at=now()-interval '2 seconds' WHERE id=%s",
+                  (initial["job"]["id"],))
     draft = job(client, pid, "generate")
     assert draft["job"]["status"] == "waiting_review", draft["job"]
     screens = draft["proposal"]["candidate"]["screens"]
@@ -138,7 +142,7 @@ def test_new_screen_requires_explicit_verified_reference_before_generation(clien
 
 
 def test_unsupported_original_change_blocks_generation(client, mes, monkeypatch):
-    pid = conversation(client, mes, monkeypatch, "생산계획 등록 원본 표에 발주번호 열을 추가해 주세요.")
+    pid = conversation(client, mes, monkeypatch, "생산계획 등록 원본 표의 발주번호 열을 삭제해 주세요.")
     initial = bundle(client, pid)
     assert initial["job"]["partial"]["discussion"]["source_blocker"] == business_readiness.UNSUPPORTED_CHANGE
     draft = job(client, pid, "generate")
@@ -146,6 +150,86 @@ def test_unsupported_original_change_blocks_generation(client, mes, monkeypatch)
     assert draft["job"]["error"] == business_readiness.UNSUPPORTED_CHANGE
     assert [step["stage"] for step in draft["job"]["usage"]] == ["readiness"]
     assert draft["proposal"] is None
+
+
+def test_existing_table_column_request_recovers_in_same_conversation(client, mes, monkeypatch):
+    from app.mes_grid_preview import PRODUCTION_COLUMNS, UNIT_LABELS
+
+    code_snapshot = worker.code_snapshot
+
+    def original_snapshot(project):
+        snapshot = code_snapshot(project)
+        snapshot["analysis"]["files"].update({
+            PRODUCTION_COLUMNS: 'export const productionPlanColumns = [col("item", "품목")];',
+            UNIT_LABELS: 'export const UNITS = {} as const;',
+        })
+        return snapshot
+
+    monkeypatch.setattr(worker, "code_snapshot", original_snapshot)
+    request = "생산계획 등록 화면에 생산완료 예정일 컬럼을 추가하고 싶어요."
+    pid = conversation(client, mes, monkeypatch, request)
+    initial = bundle(client, pid)
+    assert initial["job"]["partial"]["discussion"]["source_blocker"] is None
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET created_at=now()-interval '2 seconds', "
+                  "partial=jsonb_set(partial,'{discussion,source_blocker}',to_jsonb(%s::text)) WHERE id=%s",
+                  ("표 컬럼 변경을 업무 관리자에게 요청해 주세요.", initial["job"]["id"]))
+    continued = job(client, pid, "discuss", request)
+    assert continued["job"]["partial"]["discussion"]["source_blocker"] is None
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET created_at=now()-interval '1 second' WHERE id=%s",
+                  (continued["job"]["id"],))
+    draft = job(client, pid, "generate")
+    assert draft["job"]["status"] == "waiting_review", draft["job"]["error"]
+    screen, = draft["proposal"]["candidate"]["screens"]
+    assert screen["source_screen_id"] == "mes-plan"
+    assert screen["native_changes"] == []
+    table = next(block for block in screen["blocks"] if block["id"] == screen["grid_preview_block_id"])
+    assert table["type"] == "table"
+    assert table["columns"] == ["", "품목", "생산완료 예정일"]
+
+
+def test_mapped_mes_headers_keep_original_order_and_unit():
+    from app.mes_grid_preview import PRODUCTION_COLUMNS, UNIT_LABELS, original_headers, preserve_headers
+
+    headers = original_headers({
+        PRODUCTION_COLUMNS: """
+            const COL = { speed: col("speed", withUnit("생산속도", UNITS.productionSpeed)) } as const;
+            export const productionPlanColumns: TableColumn[] = [
+              col("item", "품목"), COL.speed, col("remark", "비고"),
+            ];
+        """,
+        UNIT_LABELS: 'export const UNITS = {productionSpeed: "m/m"} as const;',
+    })
+    assert headers == ["", "품목", "생산속도(m/m)", "비고"]
+    table = {"id": "items", "type": "table", "label": "생산계획 품목",
+             "columns": ["비고", "생산속도(m/min)", "품목", "생산완료 예정일"],
+             "column_widths": [100, 100, 100, 100], "rows": [["", "10", "예시", "2026-12-20"]]}
+    screen = {"source_screen_id": "plan", "blocks": [table]}
+    preserve_headers([screen], {"plan": (headers, ["생산완료 예정일"])})
+    assert screen["grid_preview_block_id"] == "items"
+    assert table["columns"] == ["", "품목", "생산속도(m/m)", "비고", "생산완료 예정일"]
+    assert table["rows"] == [["", "예시", "", "", "2026-12-20"]]
+
+
+def test_model_change_requires_exact_consent_for_the_new_draft(client, mes, monkeypatch):
+    request = "생산계획 등록 화면의 비고 라벨을 특이사항으로 바꿉니다."
+    pid = conversation(client, mes, monkeypatch, request)
+    model = {"provider": "openrouter", "model": "openai/test-model"}
+    monkeypatch.setattr("app.main.model_consent", lambda: model)
+    initial = bundle(client, pid)["project"]["code_model_consent"]
+    url = f"/api/projects/{pid}/jobs"
+    body = {"id": str(uuid4()), "base_version": 0, "kind": "generate", "request": request}
+    for confirmation in ({}, {"confirm_generation_model": {**model, "model": "wrong"}}):
+        response = client.post(url, json={**body, **confirmation})
+        assert response.status_code == 409
+        assert response.json()["detail"]["code"] == "generation_model_consent_required"
+    response = client.post(url, json={**body, "confirm_generation_model": model})
+    assert response.status_code == 201, response.text
+    assert bundle(client, pid)["project"]["code_model_consent"] == initial
+    with connect() as c:
+        assert c.execute("SELECT 1 FROM studio_audit WHERE action='generation_model_consent' AND target=%s",
+                         (body["id"],)).fetchone()
 
 
 def test_existing_screen_can_show_new_input_in_preview_without_native_add(client, mes, monkeypatch):
@@ -207,7 +291,8 @@ def test_derived_reference_must_match_one_catalog_entry_and_the_user_quote():
     duplicate = {"id": "two", "title": "발주 목록", "path": "/warehouse/order"}
     context = {"native_ui": {"screens": [verified], "reference_screens": [verified, duplicate]},
                "messages": [{"role": "user", "content": "발주 목록에서 /purchase/order 화면을 참고해요."}]}
-    decision = {"kind": "derived", "source_screen_id": "one", "native_changes": [], "preview_inputs": []}
+    decision = {"kind": "derived", "source_screen_id": "one", "native_changes": [], "preview_inputs": [],
+                "grid_preview_columns": []}
     result = {"questions": [], "screens": [decision], "source_blocker": None}
     for unrelated in ("참고해요", "발주 목록", "/warehouse/order"):
         decision["reference_quote"] = unrelated

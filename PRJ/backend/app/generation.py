@@ -22,11 +22,13 @@ class ModelError(RuntimeError):
 PROMPT_VERSION = "studio.v1"
 DISCUSSION_VERSION = "business.v7"
 BUSINESS_DRAFT_VERSION = "business.v8"
-READINESS_DISCUSSION_VERSION = "business.v9"
-READINESS_DRAFT_VERSION = "business.v10"
-ASSUMPTION_DRAFT_VERSIONS = {BUSINESS_DRAFT_VERSION, READINESS_DRAFT_VERSION}
+READINESS_DISCUSSION_VERSION = "business.v11"
+READINESS_DRAFT_VERSION = "business.v12"
+READINESS_DISCUSSION_VERSIONS = {"business.v9", READINESS_DISCUSSION_VERSION}
+READINESS_DRAFT_VERSIONS = {"business.v10", READINESS_DRAFT_VERSION}
+ASSUMPTION_DRAFT_VERSIONS = {BUSINESS_DRAFT_VERSION, *READINESS_DRAFT_VERSIONS}
 SHORT_DISCUSSION_VERSIONS = {"business.v4", "business.v5", DISCUSSION_VERSION}
-QUESTION_DISCUSSION_VERSIONS = {"business.v2", READINESS_DISCUSSION_VERSION, *SHORT_DISCUSSION_VERSIONS}
+QUESTION_DISCUSSION_VERSIONS = {"business.v2", *READINESS_DISCUSSION_VERSIONS, *SHORT_DISCUSSION_VERSIONS}
 SUPPORTED_PROMPT_VERSIONS = frozenset({
     PROMPT_VERSION, "business.v1", "business.v3", "business.v6", *QUESTION_DISCUSSION_VERSIONS,
     *ASSUMPTION_DRAFT_VERSIONS, REVISION_PROMPT_VERSION, "revision.v2", *CHECKLIST_VERSIONS,
@@ -110,7 +112,7 @@ def generate(stage: str, context: dict, job: dict):
         result_model = PolicyAnalysisV2
     if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
         result_model = DiscussionV1
-    if stage == "discuss" and version == READINESS_DISCUSSION_VERSION:
+    if stage == "discuss" and version in READINESS_DISCUSSION_VERSIONS:
         result_model = ReadinessDiscussion
     native_protocol = job.get("partial", {}).get("native_ui_protocol")
     if native_protocol not in (None, "mes.native.v1", "native.source.v1", "native.source.v2"):
@@ -129,7 +131,7 @@ def generate(stage: str, context: dict, job: dict):
         return revise_assumptions(answers, context["snapshot"], job)
     if job["ai_mode"] == "mock":
         result = mock_result(stage, context, version)
-        if version == READINESS_DRAFT_VERSION and stage in {"flow", "repair"}:
+        if version in READINESS_DRAFT_VERSIONS and stage in {"flow", "repair"}:
             flow = result if stage == "flow" else result["flow"]
             remaining = len(context["screen_decisions"])
             for node in flow["nodes"]:
@@ -139,7 +141,7 @@ def generate(stage: str, context: dict, job: dict):
                     else:
                         remaining -= 1
         if native_protocol in {"mes.native.v1", "native.source.v1", "native.source.v2"} and stage in {"wireframes", "revise", "repair"}:
-            if version == READINESS_DRAFT_VERSION:
+            if version in READINESS_DRAFT_VERSIONS:
                 from .business_readiness import mock_bind_screens
                 result = mock_bind_screens(result, context["screen_decisions"])
             else:
@@ -148,7 +150,8 @@ def generate(stage: str, context: dict, job: dict):
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
-    prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{version}.md"
+    template = {READINESS_DISCUSSION_VERSION: "business.v9", READINESS_DRAFT_VERSION: "business.v10"}.get(version, version)
+    prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{template}.md"
     prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name
     if not prompt_file.exists():
         prompt_file = Path("/prompts") / prompt_name
@@ -196,12 +199,22 @@ def generate(stage: str, context: dict, job: dict):
             raise ModelError("지원하지 않는 원본 UI 지침 버전입니다.")
         native_prompt = prompt_file.with_name(native_protocol + ".md")
         system += "\n" + native_prompt.read_text(encoding="utf-8")
-    if version == READINESS_DRAFT_VERSION and stage != "readiness":
+    if version in READINESS_DRAFT_VERSIONS and stage != "readiness":
         system = prompt_file.with_name(BUSINESS_DRAFT_VERSION + ".md").read_text(encoding="utf-8") + "\n" + system
-        system += "\n이 작업에서는 screen_decisions가 우선한다. 결정당 화면 한 개를 사용한다. 기존 화면은 해당 source_screen_id, native_changes, preview_inputs를 그대로 사용한다. preview_inputs는 시안에 추가할 입력란 이름이다. 기획서, 기능 상세, 업무흐름 및 구현 계획에 해당 추가를 반영하고 실제 저장이나 연동이 이미 구현됐다고 쓰지 않는다. 신규 화면은 해당 ID 하나를 reference_screen_ids로 사용하고 원본의 구성과 스타일에서 파생한다. 다른 원본, 화면, 변경, grid_preview_block_id를 추가하지 않는다."
+        system += (
+            "\n이 작업에서는 screen_decisions가 우선한다. 결정당 화면 한 개를 사용한다. "
+            "기존 화면은 해당 source_screen_id, native_changes, preview_inputs를 그대로 사용한다. "
+            "preview_inputs는 시안에 추가할 입력란 이름이다. grid_preview_columns가 있는 결정은 원본 화면 ID를 유지하고, "
+            "근거에서 확인한 기존 표의 열을 원래 순서대로 유지한 뒤 지정된 새 열을 정확한 이름으로 한 번씩 넣는다. "
+            "original_grid_columns가 제공되면 단위와 이름이 빈 첫 선택 열도 포함해 목록을 그대로 복사한다. "
+            "변경 후 시안의 해당 table 블록 ID를 grid_preview_block_id에 기록한다. 다른 결정에는 이 ID를 넣지 않는다. "
+            "기획서, 기능 상세, 업무 흐름 및 구현 계획에 추가 내용을 반영하고 실제 저장이나 연동이 이미 구현됐다고 쓰지 않는다. "
+            "신규 화면은 해당 ID 하나를 reference_screen_ids로 사용하고 원본의 구성과 스타일에서 파생한다. "
+            "결정에 없는 원본, 화면, 변경을 추가하지 않는다."
+        )
     if native_protocol == "native.source.v2" and stage in {"revise", "repair"}:
         system += "\n기존 화면의 preview_inputs는 사용자가 그 입력란의 추가, 변경 또는 삭제를 요청한 경우에만 수정한다. preview_inputs는 시안에만 표시하는 추가 입력란 이름이다."
-    if version in {READINESS_DISCUSSION_VERSION, READINESS_DRAFT_VERSION} and stage in {"discuss", "readiness"}:
+    if version in READINESS_DISCUSSION_VERSIONS | READINESS_DRAFT_VERSIONS and stage in {"discuss", "readiness"}:
         system += "\n" + prompt_file.with_name("business-readiness.md").read_text(encoding="utf-8")
     return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 
@@ -268,6 +281,13 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                     "reasoning": {"effort": "low"},
                 },
             )
+    if response.status_code == 429 and s.llm_provider == "openai":
+        try:
+            code = response.json().get("error", {}).get("code")
+        except (ValueError, AttributeError):
+            code = None
+        if code in {"billing_not_active", "insufficient_quota"}:
+            raise ModelError("기획 AI 계정의 결제 또는 사용 한도 문제로 실행을 시작하지 못했어요. 업무 관리자에게 알려 주세요.")
     if response.status_code >= 400:
         raise ModelError(
             f"모델 공급자 응답 오류 (HTTP {response.status_code}). 서버 키·모델·한도를 확인해 주세요."
@@ -336,7 +356,7 @@ def mock_result(stage, ctx, prompt_version=None):
     if stage == "readiness":
         from .business_readiness import mock_readiness
         return mock_readiness(ctx)
-    if stage == "discuss" and prompt_version == READINESS_DISCUSSION_VERSION:
+    if stage == "discuss" and prompt_version in READINESS_DISCUSSION_VERSIONS:
         from .business_readiness import mock_readiness
         result = mock_result(stage, ctx, DISCUSSION_VERSION)
         result.pop("questions")
