@@ -111,7 +111,7 @@ AI 가정으로 진행하려면 전체 key를 유지하고 값을 빈 문자열�
 - 사용자 ID는 body가 아닌 `current_user`로 결정하고 모든 소유권을 서버에서 확인한다. 인증 실패 401, 없는/타인 리소스 동일 404, 버전·멱등성 충돌 409다.
 - 확정 revision을 수정·삭제하지 않는다. DB trigger도 검사한다. 복원·AI·직접 편집은 새 proposal이다.
 - `schema.py` / `review.py` 검증을 우회하지 않는다. malformed 출력과 연결 오류를 구분하고 live 실패를 mock으로 대체하지 않는다.
-- 다섯 역할은 같은 snapshot을 검토하며 최대 3개 동시 실행한다. 결과는 proposal/revision/current_version을 변경하지 않는다.
+- 다섯 역할은 같은 snapshot을 검토하며 모두 동시에 실행한다. 결과는 proposal/revision/current_version을 변경하지 않는다.
 - 저장소 분석은 코드·설치 스크립트를 실행하지 않는다. 고정 커밋·상한·제외 사유, 코드 전송 확인 fingerprint와 공급자·모델 연결을 유지한다.
 - migration은 새 번호의 SQL로 추가한다. `db.initialize()`는 mock 시작 시 또는 Supabase의 명시적 관리 명령에서 실행된다.
 - API·schema 변경은 UI 타입·프롬프트·`docs/spec/` 계약·예시·관련 테스트와 함께 검토한다.

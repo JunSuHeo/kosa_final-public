@@ -47,6 +47,8 @@ STUDIO_COMPOSE_PROJECT=planning-studio-supabase STUDIO_API_PORT=8014 STUDIO_WEB_
   -f compose.yaml -f infra/supabase.compose.yaml up --build -d api worker web
 ```
 
+worker는 기본 3개(`STUDIO_WORKER_REPLICAS`)로 실행되어 여러 사용자의 작업을 동시에 처리한다. 연결 상한과 되돌리는 방법은 [worker 여러 개 실행](rules/infra.md#worker-여러-개-실행)을 따른다.
+
 실제 DB·인증과 mock AI를 사용한 검증 결과 및 제한은 [Supabase 실계정 검증](docs/supabase-verification.md#관리형-supabase-연결-검증-2026-11-20)에 기록한다. 재실행에는 이 장비의 Git 제외 설정 파일이 필요하다.
 
 업무 대화(`business.v7`)와 첫 상세 기획(`business.v8`)은 migration `016_planning_queue.sql`이 필요하다. 외부 DB에서는 API와 worker를 갱신하기 전에 관리 계정으로 migration을 적용한다. 같은 DB를 쓰는 배포의 적용 순서와 롤백 조건은 [기획 작업 대기열 배포](rules/infra.md#기획-작업-대기열-배포)를 따른다.

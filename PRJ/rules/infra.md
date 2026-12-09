@@ -19,7 +19,7 @@ worker → 모델 공급자 / 허용된 로컬 저장소 / GitHub
 | `compose.yaml` | 기본 프로젝트명 `planning-studio`, db/api/worker/web |
 | `db` | PostgreSQL 17 Alpine, named volume `studio-data`, 호스트 loopback 공개 |
 | `api` | backend 이미지, uvicorn `app.main:app`, DB healthcheck 뒤 시작 |
-| `worker` | API와 같은 이미지·환경, `python -m app.worker` |
+| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 3)개 컨테이너로 실행 |
 | `web` | frontend 빌드 후 nginx, API healthcheck 뒤 시작 |
 | `backend/Dockerfile` | uv/Python 3.12, Git, frozen 서버 의존성, 코드·프롬프트 |
 | `infra/frontend.Dockerfile` | Node 24에서 npm ci·build, nginx로 배포 |
@@ -58,6 +58,14 @@ cd .. && make up
 
 설정 변경·재기동은 사용자 요청 범위와 서비스 영향을 확인한 뒤 수행한다. 문서·정적 코드 작업 때문에 서비스나 모델 설정을 변경하지 않는다.
 
+## worker 여러 개 실행
+
+worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 3)개의 worker를 띄운다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
+
+- worker마다 세션 잠금용 연결을 유지하고 처리 중 연결을 더 연다. Supabase Session pooler의 연결 상한을 넘지 않도록 수를 정한다.
+- 모델 공급자의 분당 요청 한도에 worker 수만큼 더 빨리 다가간다.
+- 하나로 되돌리려면 `STUDIO_WORKER_REPLICAS=1`로 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
+
 ## 기획 작업 대기열 배포
 
 같은 PostgreSQL을 쓰는 앱은 Compose 이름이나 웹 포트가 달라도 같은 작업을 읽는다. `016_planning_queue.sql`은 새 업무 대화와 첫 상세 기획의 대기·실행 상태를 `queued_v2`·`running_v2`로 저장한다. `queued`·`running`만 조회하는 이전 worker는 이 작업을 가져가지 못한다.
@@ -85,6 +93,7 @@ cd .. && make up
 | `UI_RUNTIME_URL`, `UI_RUNTIME_DIR` | API 전용. 원본 UI 번들의 브라우저용 기본 URL과 읽기 전용 번들 경로. 둘 다 비면 사용 안 함 |
 | `UI_RUNTIME_HOST_DIR`, `UI_RUNTIME_PORT`, `UI_RUNTIME_FRAME_ANCESTORS` | `infra/ui-runtime.compose.yaml`(profile `ui-runtime`)의 out-root 마운트·루프백 포트(기본 5190)·허용 Studio origin |
 | `STUDIO_COMPOSE_PROJECT`, `STUDIO_DB_PORT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT` | Compose 프로젝트·포트 격리 |
+| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 3). 아래 [worker 여러 개 실행](#worker-여러-개-실행) 참고 |
 | `QUESTION_FEEDBACK_DIR` | API와 worker가 쓰는 질문 평가 디렉터리. Compose는 `/var/lib/hplanit/feedback`, `PRJ/backend/`에서 직접 실행할 때의 기본값은 `../.research/question-feedback` |
 
 API와 worker는 같은 `.env`와 주요 environment를 사용한다. 프런트엔드 `VITE_*`에는 서버 키·JWT/DB 비밀·GitHub 토큰을 넣지 않는다. 환경변수를 펼치는 `docker compose config` 등의 출력을 기록에 복사하지 않는다.
