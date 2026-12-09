@@ -123,3 +123,5 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [생산완료예정일을 원본 등록 양식 안에 배치](2026-12-09-inline-completion-date/README.md)
 
 - [결정 카드 배치와 초안 보완](2026-12-09-checklist-follow-up/README.md)
+
+- [기존 화면 표 열 추가](2026-12-09-기존화면표열추가/README.md)

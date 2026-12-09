@@ -59,7 +59,11 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 첫 AI 초안 평가에서 `main.py`는 프로젝트 소유권과 첫 생성 proposal·최신 job을 검사한다. `question_feedback.py`는 완료된 대화의 질문 카드와 사용자 입력을 평가에 연결하고, PostgreSQL 트랜잭션 advisory lock으로 단일 Markdown에 대한 중복 검사와 원자적 파일 교체를 직렬화한다. 평가는 대화와 revision 밖에 보관한다. `worker.py`는 질문 스키마를 지원하는 실제 대화에서 동일 작성자·업무·모델 설정의 최근 사례를 골라 입력으로 전달한다.
 
-업무대화의 새 `business.v9` discuss는 상세 기획에 필요한 질문을 묶어 반환한다. 첫 상세 생성 `business.v10`은 `business_readiness.py`에서 업무 결정과 원본 화면 기준을 확인한다. `readiness` 질문 대기에서는 현재 회차 키의 일부를 답할 수 있다. 전체 회차 답은 `partial.decisions`를 거쳐 같은 job의 생성과 보정에 전달한다. 고정 원본과 원본 요소 변경을 검증한다. 이전 버전의 질문과 승인 검증은 기존 계약을 따른다.
+업무대화는 상세 기획에 필요한 질문을 묶어 반환한다. 첫 상세 생성은 `business_readiness.py`에서 업무 결정과 원본 화면 기준을 확인한다. `readiness` 질문 대기에서는 현재 회차 키의 일부를 답할 수 있다. 전체 회차 답은 `partial.decisions`를 거쳐 같은 job의 생성과 보정에 전달한다. 고정 원본과 원본 요소 변경을 검증한다. 이전 버전의 질문과 승인 검증은 기존 계약을 따른다.
+
+새 업무대화와 상세 기획 생성은 각각 `business.v11`과 `business.v12`로 분리한다. 기존 `business.v9`와 `business.v10` 작업도 처리하며, 이전 worker는 새 버전을 처리하지 않는다. 기존 화면의 표에 열을 추가하는 업무대화는 `grid_preview_columns`로 준비한다. 생산계획 등록의 변경 후 시안은 고정된 원본의 열 정의를 읽어 빈 선택 열, 이름, 단위, 순서를 보존한 뒤 새 열을 붙인다. 상세 기획 검증에서 지정된 새 열이 연결된 표에 한 번씩 들어갔는지 확인한다.
+
+연결된 기존 대화의 첫 상세 생성에서 공급자·모델이 바뀌면 `POST /api/projects/{project_id}/jobs`가 `generation_model_consent_required`를 반환한다. 사용자가 확인한 `confirm_generation_model`이 서버의 현재 설정과 일치하면 해당 신규 작업만 허용하고 `studio_audit`에 기록한다. 프로젝트 생성 당시의 원본과 자료 전송 범위, 이전 작업의 공급자는 그대로 보존한다.
 
 `job_queue.py`는 버전별 내부 대기 상태를 구버전 worker의 조회에서 분리하며 API에는 `queued`·`running`을 반환한다. `worker.py`는 `generation.py`의 지원 버전으로 조회하고 실행 직전에도 확인한다. 지원하지 않는 작업에 실패를 기록하지 않는다. 신규 업무 대화와 상세 생성 지침을 보호된 대기열과 지원 목록에 등록한다. [배포 순서](infra.md#기획-작업-대기열-배포).
 

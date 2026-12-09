@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import LockNotAvailable
 from psycopg.types.json import Jsonb
 from .auth import current_user
-from .accounts import router as accounts_router
+from .accounts import audit, router as accounts_router
 from .shared_api import router as shared_router
 from .config import settings
 from .ui_runtime import project_runtime
@@ -21,7 +21,7 @@ from .db import connect, initialize
 from .schema import Snapshot, empty_snapshot, review_screen
 from .review import review
 from .business_readiness import MAX_READINESS_QUESTIONS, decided
-from .generation import DISCUSSION_VERSION, READINESS_DISCUSSION_VERSION, READINESS_DRAFT_VERSION
+from .generation import DISCUSSION_VERSION, READINESS_DISCUSSION_VERSION, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS
 from . import screen_review, business_review, draft_checklist, draft_revision, job_queue, question_feedback, stage_evidence, attachments
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
@@ -101,6 +101,11 @@ class TitleInput(Input):
     title: str = Field(min_length=1, max_length=200)
 
 
+class GenerationModelConsent(Input):
+    provider: Literal["openai", "openrouter"]
+    model: str = Field(min_length=1, max_length=160)
+
+
 class JobInput(Input):
     id: UUID = Field(default_factory=uuid4)
     base_version: int = Field(ge=0)
@@ -109,6 +114,7 @@ class JobInput(Input):
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=3)
     target_id: str | None = None
     base_proposal_id: UUID | None = None
+    confirm_generation_model: GenerationModelConsent | None = None
 
     @model_validator(mode="after")
     def check_message(self):
@@ -204,8 +210,18 @@ def add_job(c, p, inp, *, checklist_token=None):
         raise HTTPException(422, "정리할 초안을 지정해 주세요.")
     if not after_draft:
         require_project_source(c, p)
-    require_code_consent(p)
     s = settings()
+    current_model_consent = model_consent()
+    reauthorize_generation = (
+        not after_draft and inp.kind == "generate" and p["start_mode"] == "conversation"
+        and p["code_snapshot_id"] and current_model_consent and p["code_model_consent"] != current_model_consent
+    )
+    if reauthorize_generation:
+        if not inp.confirm_generation_model or inp.confirm_generation_model.model_dump() != current_model_consent:
+            raise HTTPException(409, {"code": "generation_model_consent_required",
+                                      "message": "바뀐 기획 AI에 자료를 보낼지 확인해 주세요."})
+    else:
+        require_code_consent(p)
     stage = ("prd" if p["start_mode"] == "conversation" else "questions") if inp.kind == "generate" else inp.kind
     history = [] if after_draft else c.execute(
         "SELECT role,content FROM studio_messages WHERE project_id=%s ORDER BY id DESC LIMIT 30", (p["id"],)
@@ -242,7 +258,7 @@ def add_job(c, p, inp, *, checklist_token=None):
         prompt_version = "business.v2" if inp.kind == "repair" else "studio.v1"
     if checklist_token:
         prompt_version = "checklist.v2" if has_documents else "checklist.v1"
-    if prompt_version == READINESS_DRAFT_VERSION:
+    if prompt_version in READINESS_DRAFT_VERSIONS:
         stage = "readiness"
     if inp.target_id:
         snapshot = pending["candidate"] if pending else c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
@@ -270,6 +286,9 @@ def add_job(c, p, inp, *, checklist_token=None):
             prompt_version,
         ),
     ).fetchone()
+    if reauthorize_generation:
+        audit(c, p["owner_id"], "generation_model_consent", str(job["id"]),
+              json.dumps({"project": str(p["id"]), **current_model_consent}, ensure_ascii=False))
     latest_user_message = next((message["content"] for message in history if message["role"] == "user"), None)
     reuses_message = (
         p["start_mode"] == "conversation"
@@ -290,7 +309,7 @@ def add_job(c, p, inp, *, checklist_token=None):
     if after_draft:
         partial["history_cutoff"] = message["id"]
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
-    elif prompt_version == READINESS_DISCUSSION_VERSION:
+    elif prompt_version in READINESS_DISCUSSION_VERSIONS:
         partial["history_cutoff"] = message["id"]
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
     elif inp.kind in {"generate", "revise", "repair"} and (p["start_mode"] == "conversation" or has_documents):
@@ -755,7 +774,7 @@ def answer(project_id: UUID, job_id: UUID, inp: AnswerInput, owner: User):
         if job["status"] == "awaiting_answers" and draft_revision.state(c, p)["has_draft"]:
             raise HTTPException(409, "초안이 생성돼 추가 답변을 받지 않습니다. 기존 작업을 취소해 주세요.")
         partial = job["partial"]
-        readiness_round = job["prompt_version"] == READINESS_DRAFT_VERSION
+        readiness_round = job["prompt_version"] in READINESS_DRAFT_VERSIONS
         if partial.get("critical_questions"):
             for previous in partial.get("decisions", []):
                 if previous["round"] == inp.question_round:

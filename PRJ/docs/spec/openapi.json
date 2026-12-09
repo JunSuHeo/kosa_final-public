@@ -5618,6 +5618,31 @@
         ],
         "title": "Flow"
       },
+      "GenerationModelConsent": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai",
+              "openrouter"
+            ],
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "GenerationModelConsent"
+      },
       "GitHubRepository": {
         "properties": {
           "name": {
@@ -5908,6 +5933,16 @@
               }
             ],
             "title": "Base Proposal Id"
+          },
+          "confirm_generation_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GenerationModelConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,

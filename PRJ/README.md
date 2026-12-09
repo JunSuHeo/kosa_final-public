@@ -192,7 +192,7 @@ npm run build
 
 격리 E2E는 `PRJ/`에서 다음을 실행한다(저장소 루트에서는 `make e2e`). 실행마다 별도 Compose 프로젝트·DB volume·자동 할당된 루프백 포트를 사용한다. `infra/e2e.compose.yaml`의 테스트 전용 Auth가 ES256 JWT/JWKS를 제공하고 실제 API·DB 계정·권한 경로를 검증한다. 각 테스트는 전용 DB/Auth 상태를 초기화하며 실제 Supabase 키·DB와 모델은 사용하지 않는다. 종료 시 해당 실행의 컨테이너와 볼륨을 정리하고 실패 증거는 Git 제외 `.research/`에 보존한다.
 
-기존 E2E 업무 fixture에는 승인된 원본 번들이 없어 테스트 전용 API가 `business.v7/v8`을 사용한다. 새 필수 결정과 원본 연결은 격리 PostgreSQL의 `test_business_readiness.py`에서 검증한다. 브라우저의 질문과 화면 전환은 `required-planning.spec.ts`와 `source-ui-runtime.spec.ts`에서 검증한다.
+기존 E2E 업무 fixture에는 승인된 원본 번들이 없어 테스트 전용 API가 `business.v7/v8`을 사용한다. 새 필수 결정과 원본 연결은 격리 PostgreSQL의 `test_business_readiness.py`에서 검증한다. 브라우저의 질문과 화면 전환은 `required-planning.spec.ts`와 `source-ui-runtime.spec.ts`에서 검증한다. 기본 E2E에는 생산계획 목록·등록 표의 열 추가를 확인하는 `mes-grid-preview.spec.ts`도 포함된다.
 
 ```sh
 sh scripts/e2e.sh

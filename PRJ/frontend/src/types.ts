@@ -502,7 +502,7 @@ export type Implementation = {
 };
 // Source UI runtime (docs/source-ui-runtime.md): a separately built bundle of the source's real UI.
 export type UiRuntime = { url: string; protocol?: 2; required?: boolean; error?: string | null;
-  catalog?: {id: string; title: string; elements: {id: string; label: string; operations: string[]}[]}[] };
+  catalog?: {id: string; title: string; production_plan_grid?: boolean; elements: {id: string; label: string; operations: string[]}[]}[] };
 // Studio screen protocol v1. Studio -> frame:
 export type StudioScreenMessage = {
   type: "studio-screen";

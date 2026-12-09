@@ -26,7 +26,11 @@ def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
                 prefix = runtime_cap(c, native["preparation_id"]) + "/"
         return {"url": f"{config.native_ui_url.rstrip('/')}/{prefix}{native['preparation_id']}/index.html" if available else "",
                 "protocol": 2, "required": True,
-                "catalog": [{"id": screen["id"], "title": screen["title"], "elements": screen["elements"]} for screen in catalog["screens"]],
+                "catalog": [{"id": screen["id"], "title": screen["title"], "elements": screen["elements"],
+                             "production_plan_grid": screen.get("path") in {
+                                 "mes_fe/src/app/pages/production/plan/ProductionPlanBoardPage.tsx",
+                                 "mes_fe/src/app/pages/production/plan/ProductionPlanEntryPage.tsx",
+                             }} for screen in catalog["screens"]],
                 "error": None if available else "고정된 원본 UI 번들을 읽을 수 없습니다. 연결 설정과 볼륨을 확인해 주세요."}
     if not (snapshot_id and config.ui_runtime_url and config.ui_runtime_dir):
         return None

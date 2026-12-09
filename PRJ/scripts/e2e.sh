@@ -50,7 +50,7 @@ git -C "$fixture" -c user.name=Fixture -c user.email=fixture@example.invalid com
 # Per-run npm and Playwright outputs allow two checks from the same checkout.
 cp -R frontend/tests frontend/package.json frontend/package-lock.json frontend/playwright.config.ts "$run_dir/frontend/"
 mkdir -p "$run_dir/ui-runtime"
-cp -R ui-runtime/generic "$run_dir/ui-runtime/"
+cp -R ui-runtime/generic ui-runtime/mes-grid-preview.js "$run_dir/ui-runtime/"
 cd "$run_dir/frontend"
 npm ci
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
@@ -69,5 +69,5 @@ printf 'E2E project %s at %s\n' "$project" "$E2E_BASE_URL"
 if [ "$#" -gt 0 ]; then
   npm run test:e2e -- "$@"
 else
-  npm run test:e2e -- tests/native-source-bridge.spec.ts tests/ui-activation.spec.ts tests/code-graph.spec.ts tests/source-ui-runtime.spec.ts tests/required-planning.spec.ts tests/pdf-planning.spec.ts tests/simulation.spec.ts tests/studio.spec.ts tests/source-planning.spec.ts tests/source-assignments.spec.ts tests/shared-projects.spec.ts tests/shared-api-spec.spec.ts tests/users.spec.ts tests/login.spec.ts tests/supabase-accounts.spec.ts tests/workflow-review.spec.ts tests/business-journey.spec.ts tests/app-drafts.spec.ts tests/app-journey-regressions.spec.ts tests/workspace-width.spec.ts tests/workspace-layout.spec.ts tests/visual-fit.spec.ts
+  npm run test:e2e -- tests/native-source-bridge.spec.ts tests/mes-grid-preview.spec.ts tests/ui-activation.spec.ts tests/code-graph.spec.ts tests/source-ui-runtime.spec.ts tests/required-planning.spec.ts tests/pdf-planning.spec.ts tests/simulation.spec.ts tests/studio.spec.ts tests/source-planning.spec.ts tests/source-assignments.spec.ts tests/shared-projects.spec.ts tests/shared-api-spec.spec.ts tests/users.spec.ts tests/login.spec.ts tests/supabase-accounts.spec.ts tests/workflow-review.spec.ts tests/business-journey.spec.ts tests/app-drafts.spec.ts tests/app-journey-regressions.spec.ts tests/workspace-width.spec.ts tests/workspace-layout.spec.ts tests/visual-fit.spec.ts
 fi

@@ -11,7 +11,7 @@ from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
 from . import business_review, draft_checklist, draft_revision, job_queue, stage_evidence
-from .generation import ASSUMPTION_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSION, READINESS_DRAFT_VERSION, SUPPORTED_PROMPT_VERSIONS, generate
+from .generation import ASSUMPTION_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
@@ -173,8 +173,8 @@ def _process(job_id):
     }
     basis = revision.get("source_context")
     partial, usage = job["partial"], job["usage"]
-    strict_draft = job["prompt_version"] == READINESS_DRAFT_VERSION
-    strict_discuss = job["prompt_version"] == READINESS_DISCUSSION_VERSION
+    strict_draft = job["prompt_version"] in READINESS_DRAFT_VERSIONS
+    strict_discuss = job["prompt_version"] in READINESS_DISCUSSION_VERSIONS
     if strict_draft or strict_discuss:
         context["messages"] = pipeline.messages_for(job) + [
             {"id": decision["message_id"], "role": "user", "content": decision["content"]}
@@ -242,6 +242,7 @@ def _process(job_id):
         # which errors to fix on every answer round.
         context["issues"] = proposal["issues"]
     enhanced = not explicit_revision and partial.get("pipeline_version") in {"planning.v1", "planning.v2"}
+    original_grids = {}
     if strict_draft:
         if revision.get("native_ui"):
             with connect() as c:
@@ -253,7 +254,7 @@ def _process(job_id):
             raise RuntimeError(business_readiness.MISSING_SOURCE)
         if not context["decisions"]:
             with connect() as c:
-                outstanding, source_blocker = business_readiness.discussion_readiness(c, job, READINESS_DISCUSSION_VERSION)
+                outstanding, source_blocker = business_readiness.discussion_readiness(c, job, READINESS_DISCUSSION_VERSIONS)
             if source_blocker:
                 raise RuntimeError(source_blocker)
             if outstanding:
@@ -275,6 +276,24 @@ def _process(job_id):
         context["screen_decisions"] = readiness["screens"]
         selected_ids = {screen["source_screen_id"] for screen in readiness["screens"]}
         native_context = context["native_ui"]
+        if job["prompt_version"] == READINESS_DRAFT_VERSION:
+            from . import mes_grid_preview
+            plan_entries = {screen["id"] for screen in native_context["screens"]
+                            if screen["path"] == mes_grid_preview.PLAN_ENTRY}
+            for decision in readiness["screens"]:
+                screen_id = decision["source_screen_id"]
+                if screen_id not in plan_entries or not decision["grid_preview_columns"]:
+                    continue
+                code = code_snapshot(project)
+                headers = mes_grid_preview.original_headers((code["analysis"] or {}).get("files", {})) if code else None
+                if not headers:
+                    raise RuntimeError("생산계획 품목 표의 기존 열을 확인하지 못했어요.")
+                added = decision["grid_preview_columns"]
+                if any(name in headers for name in added) or len(headers) + len(added) > 40:
+                    raise RuntimeError("생산계획 품목 표에 추가할 열 이름을 다시 확인해 주세요.")
+                original_grids[screen_id] = (headers, added)
+            if original_grids:
+                context["original_grid_columns"] = {screen_id: headers for screen_id, (headers, _) in original_grids.items()}
         context["native_ui"] = {
             "basis": native_context["basis"],
             "selection_version": native_context["selection_version"],
@@ -486,6 +505,8 @@ def _process(job_id):
         if basis:
             candidate["implementation"] = partial["implementation"]
     if strict_draft:
+        if original_grids:
+            mes_grid_preview.preserve_headers(candidate["screens"], original_grids)
         business_readiness.verify_screens(candidate["screens"], context["screen_decisions"])
     if basis:
         candidate["source_context"] = basis
@@ -602,6 +623,8 @@ def _process(job_id):
                 semantic["issues"].append(finding)
                 issues.append(finding)
     if strict_draft:
+        if original_grids:
+            mes_grid_preview.preserve_headers(candidate["screens"], original_grids)
         business_readiness.verify_screens(candidate["screens"], context["screen_decisions"])
     if enhanced or (explicit_revision and candidate.get("planning")):
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
