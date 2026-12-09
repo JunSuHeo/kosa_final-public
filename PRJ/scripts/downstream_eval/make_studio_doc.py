@@ -154,15 +154,16 @@ def wait(fn, done, timeout, interval=5):
         time.sleep(interval)
 
 
-def prepare_ui(api, source_id, record, app_path=None):
-    """원본 UI 준비를 admin 규칙(모듈 docstring)으로 끝낸다. 이미 ready 면 아무것도 바꾸지 않는다."""
+def prepare_ui(api, source_id, record, app=None):
+    """원본 UI 준비를 admin 규칙(모듈 docstring)으로 끝낸다. 이미 ready 면 아무것도 바꾸지 않는다.
+    app 을 주면 그 앱을 고른다(paid_metrics.py 의 MES mes_fe)."""
     path = f"/api/sources/{source_id}/ui-activation"
     info = record["ui_activation"] = {"automated_admin_steps": [], "timings": {}}
     started = time.monotonic()
     detail = wait(lambda: must(request(api, "GET", path)), lambda d: d["status"] not in UI_ACTIVE, 1800)
     info["timings"]["snapshot_to_settled_seconds"] = round(time.monotonic() - started, 1)
     if detail["status"] == "app_selection":
-        app = app_path or detail["app_path"] or next((a["path"] for a in detail["apps"]), None)
+        app = app or detail["app_path"] or next((a["path"] for a in detail["apps"]), None)
         must(request(api, "POST", path + "/select-app", {
             "setup_id": detail["workflow_id"], "app_path": app, "provider": detail["model"]["provider"],
             "model": detail["model"]["model"], "consent": True}))
