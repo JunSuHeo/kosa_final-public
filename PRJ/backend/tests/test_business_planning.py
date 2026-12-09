@@ -177,7 +177,7 @@ def test_discussion_explicit_generation_and_draft_targeted_revision(client, repo
     confirmed = bundle(client, pid)
     assert confirmed["project"]["current_version"] == 1
     assert client.get(f"/api/projects/{pid}/revisions/1/export?format=json").status_code == 200
-    assert client.post(f"/api/projects/{pid}/jobs", json={"kind": "revise", "request": "승인 후 추가 수정", "base_version": 1}).status_code == 409
+    assert client.post(f"/api/projects/{pid}/jobs", json={"kind": "revise", "request": "승인 후 추가 수정", "base_version": 1}).status_code == 201
 
 
 def test_first_draft_rejection_does_not_reopen_ai_discussion(client, repos):

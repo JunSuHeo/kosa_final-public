@@ -18,7 +18,7 @@ MES 게시 및 새 대화는 준비되지 않으면 409다. 게시 fingerprint�
 
 새 snapshot의 `native_ui`는 preparation_id/snapshot_id/app/adapter_version/validation_version/bundle_hash/catalog_version을 고정한다. 새 화면은 source_screen_id와 `native_changes[]`를 저장한다. 변경은 element_id와 operation(label/control/options/required/add/remove), 해당 값(label/control/options/required)이다. 서버 검토와 승인 재검증에서 원본 기준 보존·요소 존재·허용 작업·값·중복을 확인한다. 생략된 기존 필드·표·버튼·배치는 원본에서 보존된다. blocks는 설명/흐름 연결이며 원본 DOM을 재구성하지 않는다.
 
-새 작업 partial.native_ui_protocol=`mes.native.v1`과 새 지침 파일을 고정한다. 기존 프롬프트 파일과 승인 revision을 수정하지 않는다. 문서·전체 질문/답변·원본 카탈로그를 생성/의미 검토/단일 수정에 전달한다. 상세 초안 이후 AI 수정 1회·단일 호출과 현재 모델을 유지한다.
+새 작업 partial.native_ui_protocol=`mes.native.v1`과 새 지침 파일을 고정한다. 기존 프롬프트 파일과 승인 revision을 수정하지 않는다. 문서·전체 질문/답변·원본 카탈로그를 생성/의미 검토/단일 수정에 전달한다. 상세 초안 이후 AI 수정 단일 호출(횟수 제한 없음)과 현재 모델을 유지한다.
 
 ## 표시와 실패
 

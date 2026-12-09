@@ -191,8 +191,6 @@ def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
         require_project_source(c, p)
         if inp.kind != "revise":
             raise HTTPException(409, "초안이 생성됐습니다. 바꿀 내용을 직접 적어 AI에 수정을 요청해 주세요.")
-        if revision_state["used"] and checklist_token is None:
-            raise HTTPException(409, "이 기획의 AI 수정안 1회를 이미 사용했습니다. 직접 편집해 주세요.")
         if not inp.request.strip():
             raise HTTPException(422, "바꿀 내용을 입력해 주세요.")
     if c.execute(

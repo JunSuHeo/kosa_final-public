@@ -496,8 +496,7 @@ export default function App() {
   const hasDraftBasis = !!bundle?.proposal || (bundle?.project.current_version ?? 0) > 0;
   const afterDraft = bundle?.ai_revision?.has_draft ?? hasDraftBasis;
   const draftBlocker = discussionBlocker(bundle?.job);
-  const revisionUsed = bundle?.ai_revision?.used ?? false;
-  const canRequestRevision = afterDraft && hasDraftBasis && !revisionUsed;
+  const canRequestRevision = afterDraft && hasDraftBasis;
   const canGiveFeedback = allowed("plans.edit");
   const feedbackTarget = bundle?.question_feedback;
   useEffect(() => {

@@ -74,7 +74,7 @@ test("첨부 개수와 파일 형식 오류, 전송 전 제거", async ({ page }
 });
 
 
-test("상세 초안 이후 PDF만으로 수정 1회, 이전 문서 보존과 추가 요청 차단", async ({ page }) => {
+test("상세 초안 이후 PDF만으로 수정, 이전 문서 보존과 추가 수정 요청 가능", async ({ page }) => {
   const source = await businessSource(page.request);
   await page.goto("/");
   await page.locator(`.business-card[data-source-id="${source.id}"]`).click();
@@ -102,6 +102,6 @@ test("상세 초안 이후 PDF만으로 수정 1회, 이전 문서 보존과 추
   await page.reload();
   if (!await page.getByLabel("PDF 파일 선택").count())
     await page.getByRole("button", { name: "업무 대화", exact: true }).click();
-  await expect(page.getByRole("button", { name: "AI 수정 요청", exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("PDF 파일 선택")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "AI 수정 요청", exact: true })).toHaveCount(1);
+  await expect(page.getByLabel("PDF 파일 선택")).toBeEnabled();
 });
