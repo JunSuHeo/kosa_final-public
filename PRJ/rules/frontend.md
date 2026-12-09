@@ -21,6 +21,7 @@ React 19, TypeScript, Vite 6, React Flow(`@xyflow/react`), `lucide-react`를 사
 | `frontend/src/RoleReview.tsx` | 다섯 역할별 근거·지적·재시도, 결과 polling. 결과 `evidence_removed`가 있는 지적에는 서버가 제외한 근거 수 한 줄, 근거가 모두 빠지면 "근거 없음" 한 줄(ApiSpecView 제외 안내와 같은 방식, E2E `role-review-polling.spec.ts`) |
 | `frontend/src/SharedProjects.tsx` | 홈의 배정 프로젝트별 기획 목록 |
 | `frontend/src/SharedProject.tsx` | 공유 기획 읽기 전용 화면, 보기(버전)·탭 주소 |
+| `frontend/src/ApiSpecView.tsx` | DEVELOPER용 **API 명세** 탭. 다른 기획 탭과 같은 문서 페이지(표지·번호 카드)에 변경 요약(신규·변경·기존 수), API 목록(메서드 배지·경로·확인 상태 태그, 요청·응답 필드 표), 가정, 미결정 사항을 표시한다. 회귀는 `shared-api-spec.spec.ts` |
 | `frontend/src/useSharedResource.ts` | 공유 API 조회, 재확인, 취소와 접근 거부 처리 |
 | `frontend/src/Sources.tsx` | `SourcePicker`, `CodePreview`, `Evidence`, `ImplementationDocument`(고정 코드 근거 아래에 `implementation_evidence`가 있으면 "구현 계획 추가 근거") |
 | `frontend/src/CodeGraph.tsx` | 관리자 **코드 그래프** 화면(`/?view=graph`, `sources.manage`). 지식 인덱스가 준비된 업무의 파일 그래프를 d3-force로 고정 400회 계산해 React Flow로 표시한다. 색은 Graphify 모듈 그룹 또는 폴더(상위 8개 그룹 외 회색), 원 크기는 연결 수, 간선 색은 관계 종류다. 파일을 누르면 이웃만 강조한다. 회귀는 mock API의 `code-graph.spec.ts` |
@@ -256,7 +257,7 @@ IT 상세 검토는 최종 확정 전까지 개발명세서 최종 확정 버튼
 최종 발행은 설계 검토를 기준으로 하며 개발 후 실행 검수는 별도 영역에 표시한다. 명세 발행 뒤 실행 결과의 통과·실패와 근거를 기록할 수 있다. 실행 검수 대기·실패는 발행 문서를 변경하지 않는다.
 
 업무 대화와 검토 화면은 화면·요구사항·업무 기준의 이름을 표시한다. 역할 검토의 파일 위치와 기준 커밋은 코드 근거 상세에서 확인한다. API 명세와 자료 준비 화면은 기술 표기를 사용한다.
-원본 연결 화면에 `grid_preview_block_id`가 있으면 화면 목록과 상세는 기존 열과 새 열이 들어 있는 기획 시안을 표시한다. MES 생산계획 목록·등록에서는 두 보기 모두 같은 원본 화면을 연다. 변경 후 보기에서만 해당 표에 시안의 새 열을 덧붙인다.
+원본 연결 화면에 `grid_preview_block_id`가 있으면 화면 목록과 상세는 기존 열과 새 열이 들어 있는 기획 시안을 표시한다. MES 생산계획 목록·등록에서는 두 보기 모두 같은 원본 화면을 연다. 변경 후 보기에서만 해당 표에 시안의 새 열을 덧붙인다. 끝의 단위 표기만 다른 열(`재고량`과 `재고량(m)`)은 같은 기존 열로 보고 다시 붙이지 않는다.
 
 생산계획 등록의 변경 후 표는 고정 원본의 열 이름, 단위, 순서를 유지한다. 업무 대화와 상세 기획 진행 화면은 기존 `business.v9`·`business.v10`과 새 `business.v11`·`business.v12` 작업을 표시한다.
 

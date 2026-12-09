@@ -217,6 +217,18 @@ def test_mapped_mes_headers_keep_original_order_and_unit():
     assert table["rows"] == [["", "예시", "", "", "2026-12-20"]]
 
 
+def test_grid_columns_without_unit_take_the_original_header():
+    from app.mes_grid_preview import align_headers
+
+    headers = ["", "No.", "재고량(m)", "계획량(m)", "생산속도(m/m)", "예상소요시간(분)", "비고"]
+    table = {"id": "grid", "type": "table", "columns": ["No.", "재고량", "계획량 (m)", "생산속도", "예상소요시간(분)",
+                                                        "비고", "등록자", "등록자 이메일"], "rows": []}
+    screen = {"source_screen_id": "plan", "grid_preview_block_id": "grid", "blocks": [table]}
+    align_headers([screen], {"plan": headers})
+    assert table["columns"] == ["No.", "재고량(m)", "계획량(m)", "생산속도(m/m)", "예상소요시간(분)",
+                                "비고", "등록자", "등록자 이메일"]
+
+
 def test_model_change_does_not_block_the_new_draft(client, mes, monkeypatch):
     request = "생산계획 등록 화면의 비고 라벨을 특이사항으로 바꿉니다."
     pid = conversation(client, mes, monkeypatch, request)

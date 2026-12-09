@@ -3,6 +3,8 @@
   let columns = [];
   let sourcePath;
   const normalize = label => label.replace(/\s/g, "");
+  // Source headers carry a unit ("재고량(m)"); a plan column may name the same column without it.
+  const base = name => name.replace(/\([^()]*\)$/, "");
 
   function apply() {
     if (!columns.length || !sourcePath?.endsWith("/" + window.__studioPlannedPath)) return;
@@ -17,15 +19,17 @@
     const header = table?.tHead?.rows[0];
     if (!header) return;
     const names = new Set([...header.cells].map(cell => normalize(cell.textContent)));
+    const bases = new Set([...names].map(base));
     for (const label of columns) {
       const name = normalize(label);
-      if (!name || names.has(name)) continue;
+      if (!name || names.has(name) || bases.has(base(name))) continue;
       const cell = document.createElement("th");
       cell.className = header.lastElementChild?.className || "";
       cell.textContent = label;
       cell.dataset.studioPreviewColumn = "";
       header.append(cell);
       names.add(name);
+      bases.add(base(name));
     }
     const added = header.querySelectorAll("[data-studio-preview-column]").length;
     if (!added) return;

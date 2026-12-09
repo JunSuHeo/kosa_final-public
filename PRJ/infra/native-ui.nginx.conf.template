@@ -3,6 +3,13 @@ map $arg_grid_preview $grid_preview_script {
  default "";
  1 '<script defer src="/_studio/grid-preview.js"></script>';
 }
+# Hashed build assets never change inside a preparation directory; the shell and catalog are revalidated.
+map $uri $native_cache_control {
+ "~^/([0-9]+\.[a-f0-9]{64}/)?[0-9a-f-]{36}/assets/" "private, max-age=3600, immutable";
+ default "no-cache";
+}
+# Each bundle file used to wait for its own authorize round trip; reuse a success for a minute.
+proxy_cache_path /var/cache/nginx/native-auth levels=1 keys_zone=native_auth:1m max_size=10m inactive=2m;
 map $arg_plan_labels $plan_label_script {
  default "";
  1 '<script defer src="/_studio/plan-labels.js"></script>';
@@ -17,6 +24,11 @@ server {
  add_header Access-Control-Allow-Origin "*" always;
  add_header X-Content-Type-Options "nosniff" always;
  add_header Referrer-Policy "no-referrer" always;
+ add_header Cache-Control $native_cache_control always;
+ gzip on;
+ gzip_vary on;
+ gzip_min_length 1024;
+ gzip_types text/css application/javascript application/json font/ttf image/svg+xml;
  sub_filter '</head>' '$grid_preview_script$plan_label_script</head>';
  location = /_studio/plan-labels.js {
   alias /opt/studio/plan-labels.js;
@@ -29,6 +41,10 @@ server {
   proxy_pass http://api:8000/api/ui-runtime/authorize?preparation_id=$native_id&cap=$native_cap;
   proxy_pass_request_body off;
   proxy_set_header Content-Length "";
+  proxy_cache native_auth;
+  proxy_cache_key "$native_id:$native_cap";
+  proxy_cache_valid 204 60s;
+  proxy_cache_lock on;
  }
  location ~ "^/(?<native_cap>[0-9]+\.[a-f0-9]{64})/(?<native_id>[0-9a-f-]{36})/(?<native_file>.+)$" {
   auth_request /_native_auth;

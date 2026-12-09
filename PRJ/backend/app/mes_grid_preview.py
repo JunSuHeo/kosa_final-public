@@ -1,9 +1,14 @@
 """Read the pinned MES production plan table without executing repository code."""
 
+import re
+
 from .repository_ui_ast import Repository, text
 
 
 PLAN_ENTRY = "mes_fe/src/app/pages/production/plan/ProductionPlanEntryPage.tsx"
+PLAN_BOARD = "mes_fe/src/app/pages/production/plan/ProductionPlanBoardPage.tsx"
+# Both pages render productionPlanColumns behind a selection checkbox.
+PLAN_GRIDS = (PLAN_ENTRY, PLAN_BOARD)
 PRODUCTION_COLUMNS = "mes_fe/src/app/constants/production.ts"
 UNIT_LABELS = "mes_fe/src/app/utils/unitConvert.ts"
 TABLE_LABEL = "생산계획 품목"
@@ -71,3 +76,27 @@ def preserve_headers(screens, originals):
             table["rows"] = [[row[indexes[name]] if name in indexes else "" for name in ordered] for row in table["rows"]]
             table["columns"] = ordered
             table["column_widths"] = []
+
+
+def _base(label):
+    return re.sub(r"\([^()]*\)$", "", re.sub(r"\s", "", label))
+
+
+def align_headers(screens, originals):
+    """Rename grid columns the model wrote without their unit ("재고량") to the original header ("재고량(m)")."""
+    for screen in screens:
+        headers = originals.get(screen.get("source_screen_id"))
+        table = next((block for block in screen["blocks"]
+                      if block["type"] == "table" and block["id"] == screen.get("grid_preview_block_id")), None)
+        if not headers or table is None:
+            continue
+        matches = {}
+        for header in headers:
+            if header:
+                matches.setdefault(_base(header), []).append(header)
+
+        def original(column):
+            found = matches.get(_base(column), [])
+            return found[0] if column not in headers and len(found) == 1 else column
+
+        table["columns"] = [original(column) for column in table["columns"]]

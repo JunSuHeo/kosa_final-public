@@ -248,6 +248,7 @@ function SharedContent({
           key={`${projectId}:${specVersion}`}
           projectId={projectId}
           version={specVersion}
+          title={snapshot?.prd.title ?? ""}
           features={snapshot?.features ?? []}
           onDenied={(e) => {
             if (isUnauthorized(e)) onError(e);
