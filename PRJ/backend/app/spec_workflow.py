@@ -219,9 +219,10 @@ def decide(c, pid, version, actor, decision):
                                (pid,f"revision:{version}")).fetchone()
             if not report or not report["auto_spec"] or not decision.sentence.strip() or item["change_request"]:
                 raise HTTPException(422,"확정할 개발 기준을 입력해 주세요.")
+            from .generation import use_current_model
             from .developer_spec import apply_answer
             try:
-                answer = apply_answer(report, item, decision.sentence.strip(), handoff.business_plan(snapshot,version))
+                answer = apply_answer(use_current_model(report), item, decision.sentence.strip(), handoff.business_plan(snapshot,version))
             except Exception as exc:
                 raise HTTPException(503,"답을 명세에 반영하지 못했습니다. 다시 저장해 주세요.") from exc
             item["answer"] = handoff.redact_code(decision.sentence.strip(),snapshot)

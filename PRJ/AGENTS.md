@@ -72,7 +72,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - AUTH_MODE=mock은 APP_ENV=local에서만 허용하며 UI에 표시한다. 실제 인증은 Supabase JWT/JWKS다.
 - AI_MODE=mock/live는 인증과 독립이다. live는 서버 API 키/모델이 필요하고 자동 mock fallback을 금지한다.
   LLM_PROVIDER=openai/openrouter, 기본 OpenRouter 모델은 openai/gpt-6.1-sol이다.
-  공급자/모델/AI 모드는 job에 고정하며 변경된 설정으로 이전 job을 이어서 실행하지 않는다.
+  job·검토·명세·UI 준비 행에 저장한 공급자/모델/AI 모드는 생성 당시의 기록이며, 실행은 항상 현재 서버 설정을 따른다(설정이 달라도 이전 job을 현재 설정으로 이어 실행).
   API와 worker 환경변수는 동일하게 전달한다. 서버 키와 JWT/DB 비밀은 프런트엔드로 보내지 않는다.
 - worker.py는 PostgreSQL job의 단계별 partial 결과를 저장한다. 세션 advisory lock과 job_id UNIQUE로
   동시 재처리와 중복 proposal을 막는다. 질문 대기에는 worker를 점유하지 않는다.
@@ -93,7 +93,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - 실행과 backend/격리 E2E 검증 명령은 README.md에 유지한다. PostgreSQL 테스트를 SQLite로 대체하지 않는다.
 - 완료 보고에서 실제 모델 호출, mock 테스트, 미확인 외부 인증을 구분한다.
 
-- 역할 검토는 `role_reviews.py`와 별도 review/agent 테이블을 사용한다. 다섯 역할은 동일 snapshot의 독립 호출이며 최대 3개 동시 실행한다. 대상 ID/버전/해시와 공급자/모델/모드/prompt_version을 고정한다. 결과를 다른 proposal에 재사용하지 않는다. 근거 ID/원문 일치를 서버에서 검증하고 실패 역할만 재시도한다. 검토는 proposal/revision/current_version을 변경하거나 승인 조건을 완화하지 않는다.
+- 역할 검토는 `role_reviews.py`와 별도 review/agent 테이블을 사용한다. 다섯 역할은 동일 snapshot의 독립 호출이며 최대 3개 동시 실행한다. 대상 ID/버전/해시와 prompt_version을 고정하고 공급자/모델/모드는 생성 당시 값으로만 기록한다(실행은 현재 설정). 결과를 다른 proposal에 재사용하지 않는다. 근거 ID/원문 일치를 서버에서 검증하고 실패 역할만 재시도한다. 검토는 proposal/revision/current_version을 변경하거나 승인 조건을 완화하지 않는다.
 
 ## Development harness
 

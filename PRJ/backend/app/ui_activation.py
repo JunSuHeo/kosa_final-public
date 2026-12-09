@@ -132,7 +132,7 @@ def read_activation(source_id:UUID,owner:User):
         result=summary(c,source)
         if row:
             result.update(adapter=row['adapter'],validation=row['validation'],feedback=row['feedback'],
-                          model={'provider':row['provider'],'model':row['model'],'ai_mode':row['ai_mode']},
+                          model={'provider':settings().llm_provider,'model':settings().model,'ai_mode':settings().ai_mode},
                           prompt_version=row['prompt_version'],snapshot_id=row['snapshot_id'],
                           files=[item['path'] for item in row['inventory'] or []],reviewed_by=row['reviewed_by'],reviewed_at=row['reviewed_at'])
         return result
@@ -143,7 +143,7 @@ def select_app(source_id:UUID,inp:Selection,owner:User):
     with connect() as c:
         source=admin_source(c,source_id,owner,True);row=fixed(c,source,inp.setup_id,lock=True)
         if row['status']!='app_selection':raise HTTPException(409,'앱 선택 단계가 아닙니다.')
-        if not inp.consent or (inp.provider,inp.model)!=(row['provider'],row['model']):raise HTTPException(409,'고정된 모델과 원본 코드 전송 범위를 확인해 주세요.')
+        if not inp.consent or (inp.provider,inp.model)!=(settings().llm_provider,settings().model):raise HTTPException(409,'현재 모델과 원본 코드 전송 범위를 확인해 주세요.')
         if inp.app_path not in {app['path'] for app in row['apps'] or []}:raise HTTPException(422,'발견된 웹 앱을 선택해 주세요.')
         c.execute("UPDATE studio_ui_setups SET app_path=%s,status='drafting',updated_at=now() WHERE id=%s",(inp.app_path,row['id']))
         if settings().auth_mode=='supabase':audit(c,owner,'UI 앱·코드 전송 확인',str(source_id),inp.app_path)

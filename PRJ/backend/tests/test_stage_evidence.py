@@ -583,17 +583,6 @@ def test_a_review_that_ran_without_a_pack_never_gains_one(client, repos, monkeyp
     assert again == {"status": "completed", "evidence_pack": None}
 
 
-def test_a_changed_model_setting_builds_no_review_pack(client, repos, monkeypatch, stage_on):
-    pid, _, proposal = drafted(client, repos)
-    assert approve(client, pid, proposal).status_code == 200
-    report = client.post(f"/api/projects/{pid}/reviews", json={"version": 1}).json()
-    monkeypatch.setattr(settings(), "ai_mode", "live")
-    monkeypatch.setattr(stage_evidence, "review_pack", lambda *args: pytest.fail("must check the model first"))
-    role_reviews.process_review(report["id"])
-    view = client.get(f"/api/projects/{pid}/reviews?version=1").json()
-    assert view["status"] == "queued" and all(not agent["attempts"] for agent in view["agents"])
-
-
 def test_an_older_scope_never_sends_or_counts_the_implementation_pack(client, repos, monkeypatch, stage_on):
     from test_assignments import auth
     pid, source, proposal = drafted(client, repos)

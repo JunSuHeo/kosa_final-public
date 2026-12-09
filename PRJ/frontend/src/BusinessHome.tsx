@@ -37,11 +37,9 @@ export function Brand() {
     </div>
   );
 }
+// A published source is always open for planning; original UI preparation never blocks it.
 export function sourceAvailable(source: Source) {
-  return (
-    !!source.publication_id &&
-    (!source.ui_preparation || (source.ui_preparation.status === "ready" && !source.ui_republish_required))
-  );
+  return !!source.publication_id;
 }
 export default function BusinessHome({
   identity,

@@ -29,7 +29,7 @@ from .role_reviews import (
 
 from .api_specs import enqueue_on_approval
 from .repositories import cached_rerank, planning_context, planning_picks, planning_vector, reranked
-from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, require_code_consent, source_fingerprint, CONSENT_SCOPE, check_confirmed_scope, published_basis, published_snapshot, require_project_source, project_source_access
+from .source_api import router as source_router, owned_source, ready_basis, ready_snapshot, model_consent, source_fingerprint, CONSENT_SCOPE, check_confirmed_scope, published_basis, published_snapshot, require_project_source, project_source_access
 from .source_review import HANDOFF, source_markdown
 
 User = Annotated[str, Depends(current_user)]
@@ -211,17 +211,6 @@ def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
     if not after_draft:
         require_project_source(c, p)
     s = settings()
-    current_model_consent = model_consent()
-    reauthorize_generation = (
-        not after_draft and inp.kind == "generate" and p["start_mode"] == "conversation"
-        and p["code_snapshot_id"] and current_model_consent and p["code_model_consent"] != current_model_consent
-    )
-    if reauthorize_generation:
-        if not inp.confirm_generation_model or inp.confirm_generation_model.model_dump() != current_model_consent:
-            raise HTTPException(409, {"code": "generation_model_consent_required",
-                                      "message": "바뀐 기획 AI에 자료를 보낼지 확인해 주세요."})
-    else:
-        require_code_consent(p)
     stage = ("prd" if p["start_mode"] == "conversation" else "questions") if inp.kind == "generate" else inp.kind
     history = [] if after_draft else c.execute(
         "SELECT role,content FROM studio_messages WHERE project_id=%s ORDER BY id DESC LIMIT 30", (p["id"],)
@@ -287,9 +276,6 @@ def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
             prompt_version,
         ),
     ).fetchone()
-    if reauthorize_generation:
-        audit(c, p["owner_id"], "generation_model_consent", str(job["id"]),
-              json.dumps({"project": str(p["id"]), **current_model_consent}, ensure_ascii=False))
     latest_user_message = next((message["content"] for message in history if message["role"] == "user"), None)
     reuses_message = (
         p["start_mode"] == "conversation"
@@ -638,7 +624,6 @@ def queue_analysis(c, p, inp):
             if old["status"] in ("queued", "running"):
                 raise HTTPException(409, "진행 중인 역할 검토가 끝나면 다른 역할을 분석할 수 있습니다.")
             require_project_source(c, p)
-            require_code_consent(p)
             for role in missing:
                 c.execute(
                     "INSERT INTO studio_review_agents(review_id,role,status) VALUES (%s,%s,'queued')",
@@ -653,7 +638,6 @@ def create_review(c, p, key, snapshot, version, proposal_id, roles=None):
     """A new queued review of one target (proposal or revision) with its requested roles waiting."""
     project_id = p["id"]
     require_project_source(c, p)
-    require_code_consent(p)
     try:
         stage_evidence.implementation(snapshot)
     except stage_evidence.DamagedPack as exc:
@@ -976,7 +960,6 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
             return {"ready": True}
         check_version(p, row["base_version"])
         require_project_source(c, p, lock=False)
-        require_code_consent(p)
         config = settings()
         job = {"ai_mode": config.ai_mode, "model": config.model, "provider": config.llm_provider}
         messages = c.execute("SELECT content FROM studio_messages WHERE project_id=%s AND role='user' "
@@ -1018,7 +1001,6 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
             return {"ready": True}
         check_version(p, current["base_version"])
         require_project_source(c, p, lock=False)
-        require_code_consent(p)
         if any(current[key] != row[key] for key in ("candidate", "issues", "review_answers")):
             raise HTTPException(409, "초안의 검토 내용이 변경됐어요. 다시 열어 주세요.")
         upgrade = business_review.card_upgrade(current)

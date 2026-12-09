@@ -11,10 +11,10 @@ from . import api_spec_evidence, stage_evidence
 from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
 from .db import connect
-from .generation import ModelError, structured_completion
+from .generation import ModelError, structured_completion, use_current_model
 from .route_verification import VERIFIER_VERSION, verify_routes
 from .route_verification.model import unconfirmed
-from .source_api import API_SPEC_SCOPES, require_code_consent, require_project_source
+from .source_api import API_SPEC_SCOPES, require_project_source
 
 log = logging.getLogger(__name__)
 NOT_FOUND = "공유된 기획을 찾을 수 없습니다."
@@ -25,7 +25,6 @@ UNEXPECTED_ERROR = "명세 생성에 실패했습니다. 연결 또는 응답 �
 INPUT_KEYS = ("prd", "requirements", "features", "flow", "screens")
 BLOCKED = {
     404: "작성자의 업무 사용 권한을 확인할 수 없어 명세를 만들지 않았습니다.",
-    409: "현재 AI 모델에 대한 코드 전송 동의가 없어 명세를 만들 수 없습니다.",
 }
 
 
@@ -36,7 +35,6 @@ def enqueue_on_approval(c, project, version):
     error = None
     try:
         require_project_source(c, project)
-        require_code_consent(project)
     except HTTPException as e:
         if e.status_code not in BLOCKED:
             raise
@@ -144,9 +142,6 @@ def _now():
 
 
 def _check_pins(row, project, snapshot):
-    s = settings()
-    if (row["provider"], row["model"], row["ai_mode"]) != (s.llm_provider, s.model, s.ai_mode):
-        raise ModelError("모델 설정이 바뀌었습니다. 다시 생성해 주세요.")
     if row["prompt_version"] != API_SPEC_PROMPT_VERSION:
         raise ModelError("명세 프롬프트 버전이 바뀌었습니다. 다시 생성해 주세요.")
     basis = snapshot.get("source_context") or {}
@@ -220,6 +215,7 @@ def _process(project_id, version, lock):
         ).fetchone()
         if not row:
             return
+        use_current_model(row)
         project = c.execute("SELECT code_snapshot_id, code_consent_scope FROM studio_projects WHERE id=%s",
                             (project_id,)).fetchone()
         snapshot = c.execute(
@@ -324,14 +320,6 @@ def process_api_spec(project_id, version):
             lock.execute("SELECT pg_advisory_unlock(hashtextextended(%s,4))", (key,))
 
 
-def _consent_block(project):
-    try:
-        require_code_consent(project)
-    except HTTPException:
-        return BLOCKED[409]
-    return None
-
-
 def _public_result(result, source_context, pack=None, code=None):
     """Copy of a stored result for developers: no quotes, evidence reduced to fixed-excerpt locations.
 
@@ -364,7 +352,6 @@ def _public_result(result, source_context, pack=None, code=None):
 
 def _spec_view(version, row, project, snapshot, code=None):
     status = row["status"] if row else "missing"
-    blocked = _consent_block(project) if status in ("missing", "failed") else None
     return {
         "version": version,
         "status": status,
@@ -372,8 +359,8 @@ def _spec_view(version, row, project, snapshot, code=None):
         if status == "completed" else None,
         "error": row["error"] if status == "failed" else None,
         "updated_at": row["updated_at"] if row else None,
-        "can_generate": status in ("missing", "failed") and blocked is None,
-        "blocked_reason": blocked,
+        "can_generate": status in ("missing", "failed"),
+        "blocked_reason": None,
     }
 
 
@@ -414,8 +401,6 @@ def request_api_spec(c, project, version):
         return _spec_view(version, row, project, snapshot)
     if row and row["status"] == "completed":
         raise HTTPException(409, "이미 생성된 명세입니다.")
-    if _consent_block(project):
-        raise HTTPException(409, BLOCKED[409])
     s = settings()
     pins = (s.llm_provider, s.model, s.ai_mode, API_SPEC_PROMPT_VERSION)
     if row:

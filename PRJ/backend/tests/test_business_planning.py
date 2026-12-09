@@ -250,8 +250,6 @@ def test_publication_model_change_still_starts_conversation_with_current_model(c
     with connect() as c:
         row = c.execute("SELECT code_model_consent, code_consent_scope FROM studio_projects WHERE id=%s", (new_id,)).fetchone()
     assert row["code_model_consent"] == current and row["code_consent_scope"] == source_api.CONSENT_SCOPE
-    # The first project stays pinned to its creation-time (mock) model and cannot continue under the live one.
-    assert client.post(f"/api/projects/{pid}/jobs", json={"base_version": 0, "kind": "discuss", "request": "추가 설명"}).status_code == 409
 
 
 def test_safe_design_contract():

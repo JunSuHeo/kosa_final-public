@@ -31,7 +31,7 @@ AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수�
 
 첫 AI 초안이 저장된 뒤에는 사용자가 작성한 `kind=revise` 요청만 받는다. 현재 미확정 초안 또는 현업 확인본을 바탕으로 `revision.v1`(PDF가 있으면 `revision.v2`) 모델 단계 한 번과 서버 구조 검사를 실행한다. 추가 질문·AI 의미 검토·자동 보정은 실행하지 않는다. 프로젝트당 AI 수정안은 한 번만 저장할 수 있다. 기존 AI 수정안도 포함하며, 승인·거절·직접 편집 이후에도 한도가 유지된다. 실패·취소는 한도를 사용하지 않는다. 초안 이후 `generate`, `discuss`, `repair`, 이전 질문 답변, 한도 초과 요청은 409다. 최초 초안을 거절해 수정할 기준이 없으면 같은 프로젝트에서 AI 작업을 다시 시작할 수 없다. 프로젝트 상세의 `ai_revision`은 `has_draft`(AI 초안 이력 또는 확인본 있음)과 `used`(AI 수정안 저장 이력 있음)를 반환한다.
 
-job에 AI 모드·공급자·모델을 고정한다. worker는 job별 세션 advisory lock을 유지한다. 완료 단계의 partial/usage를 저장하고 재시작 시 다음 단계부터 재개한다. 외부 호출의 정확히 한 번 실행은 보장하지 않는다. proposal.job_id UNIQUE로 DB 결과 중복은 방지한다. 이미 커밋된 proposal/결정을 worker 실패로 덮어쓰지 않는다.
+job에 AI 모드·공급자·모델을 생성 당시 기록으로 저장하되 실행은 현재 서버 설정을 따른다. worker는 job별 세션 advisory lock을 유지한다. 완료 단계의 partial/usage를 저장하고 재시작 시 다음 단계부터 재개한다. 외부 호출의 정확히 한 번 실행은 보장하지 않는다. proposal.job_id UNIQUE로 DB 결과 중복은 방지한다. 이미 커밋된 proposal/결정을 worker 실패로 덮어쓰지 않는다.
 
 질문 재개는 project 소유권, job ID, base_version, 현재 회차의 question key를 검증한다. `business.v10`은 부분 답변을 받으며 이전 작업은 해당 회차의 전체 key를 요구한다. 같은 답변 재요청은 멱등이다. 질문 대기는 worker를 점유하지 않는다. 실제 모델의 malformed 출력은 failed다. 연결 검증 blocking은 한 번 보정한 후에도 남으면 승인을 차단하는 proposal로 저장한다.
 
@@ -66,7 +66,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 `agents`에는 요청된 역할만 포함되며 없는 역할은 미분석이다. 보고서 `completed`는 요청된 역할이 모두 완료되었음을 뜻한다. 일부 성공·일부 실패는 `partial`, 모두 실패하면 `failed`다. 같은 보고서에 역할을 추가하면 `queued`로 전환하며 snapshot·모델·프롬프트·기존 결과를 유지한다. 추가 코드 근거가 손상되어 새 검토로 교체하는 재시도도 기존에 요청했던 역할 범위를 유지한다.
 
-보고서에는 대상 ID/버전, snapshot_hash, 모드·공급자·모델·prompt_version, 역할별 상태·결과·오류·usage를 저장한다. 모델/공급자/모드와 프롬프트 버전을 고정하며 설정 변경 시 조용히 다른 모델로 전환하지 않는다. 역할 출력 계약은 [JSON schema](role-review.schema.json), 예시는 [fixture](example-role-review.json)다.
+보고서에는 대상 ID/버전, snapshot_hash, 모드·공급자·모델·prompt_version, 역할별 상태·결과·오류·usage를 저장한다. 프롬프트 버전은 고정하며 모델/공급자/모드는 생성 당시 기록이고 실행은 현재 서버 설정을 따른다. 역할 출력 계약은 [JSON schema](role-review.schema.json), 예시는 [fixture](example-role-review.json)다.
 
 새 검토는 공통 `prompts/review.v2.md`와 담당 역할의 `prompts/review.{developer,planner,security,ux,qa}.v1.md`만 합쳐 사용한다. 공통 규칙은 근거·심각도·출력 형식, 역할 지침은 검토 순서·판단 조건·예시·한계를 정의한다. 조합 버전은 `review.v2+roles.v1`, 코드 기반 기획은 `review.source.v2+roles.v1`이며 공통 파일·역할 묶음 양쪽 버전을 포함한다. 기존 `review.v1` / `review.source.v1` 검토의 재개·재시도는 `review.v1.md`와 당시의 짧은 역할 기준을 사용하고 버전을 유지한다. 버전 파일은 수정하지 않고 지침 변경 시 새 파일·조합 버전을 추가한다. 지원하지 않는 버전이나 누락된 파일로 새 지침에 자동 전환하지 않는다.
 
@@ -105,7 +105,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 - `POST /api/sources/{id}/snapshots/{snapshot_id}/publication-preview`는 선택적 design_profile을 받고 사용 가능한 필터링된 파일 manifest, 발췌 예시, 공급자/모델, 디자인, `consent_scope`, fingerprint(동의 범위 포함)를 반환한다. 외부 모델을 호출하지 않는다.
 - `POST /api/sources/{id}/publish`는 snapshot_id/design_profile/fingerprint와 확인 화면에 보인 미리보기의 `consent_scope`·`model`을 받는다. 둘 중 하나라도 현재 서버의 동의 범위·모델과 다르면(값 없음 포함) 409다. 소유자가 확인한 전체 허용 manifest·모델·디자인·동의 범위를 불변 publication으로 저장한다. 이 publication으로 시작한 기획은 publication의 동의 범위를 그대로 고정한다(011 이전 publication은 범위 없음). 같은 fingerprint 재요청은 같은 publication을 반환한다.
-- 새 업무 대화는 현재 게시된 publication을 검증하고 요청 관련 발췌와 디자인을 revision 0에 고정한다. 게시 확인 화면의 공급자/모델은 게시 시점의 확인용이며 대화 시작 때 게시본의 모델과 현재 서버 AI 설정이 같은지 검사하지 않는다. 프로젝트는 시작 시점의 현재 서버 공급자/모델/모드로 코드 전송 동의(`code_model_consent`)를 고정하고(mock이면 없음), 게시본의 `consent_scope`는 그대로 따른다. 이미 만든 프로젝트·job은 생성 시 설정에 고정되어 다른 설정으로 재개하지 않으며, 이후 설정이 바뀌면 새 대화를 시작한다.
+- 새 업무 대화는 현재 게시된 publication을 검증하고 요청 관련 발췌와 디자인을 revision 0에 고정한다. 게시 확인 화면의 공급자/모델은 게시 시점의 확인용이며 대화 시작 때 게시본의 모델과 현재 서버 AI 설정이 같은지 검사하지 않는다. 프로젝트는 시작 시점의 현재 서버 공급자/모델/모드로 코드 전송 동의(`code_model_consent`)를 고정하고(mock이면 없음), 게시본의 `consent_scope`는 그대로 따른다. 이미 만든 프로젝트·job의 저장 값은 생성 당시 기록이며 다른 설정에서도 현재 설정으로 이어 실행한다.
 - `POST /api/sources/{id}/check`는 5분 간격으로만 백그라운드에서 코드 변경 확인을 예약한다. 현재 기획이나 게시된 기준은 자동 교체하지 않는다. 원본 UI 준비 대상 저장소(MES·`prepare_ui`)는 확인한 커밋이 현재 분석 커밋과 다르거나, 현재 스냅샷의 분석 버전이 지금 설정의 분석 버전과 다르거나, 미커밋 변경이 있을 때만 새 UI 준비·설정 작업을 만든다. 커밋 확인에 성공하면 새 작업이 없어도 저장소의 마지막 오류를 지우고 미커밋 여부를 갱신한다. 같은 커밋이면 기존 준비를 유지하고 어댑터·검증 버전이 바뀐 경우에만 다시 예약한다.
 - 기존의 요청별 코드 preview/consent API는 이전 generate 모드에서 유지한다. 게시 기능의 소유권은 기존 인증을 사용하며 IT라는 표시는 새로운 역할 권한을 뜻하지 않는다.
 
@@ -195,7 +195,7 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 `specs.read`는 DEVELOPER에게만 고정한다. DB 값이나 ADMIN 설정으로 바꿀 수 없다. 조회와 생성에는 `plans.read`와 현재 배정도 필요하다. 다른 역할은 리소스를 조회하기 전에 403이다. 작성자 API, 내보내기, 역할 검토에는 명세를 포함하지 않는다.
 
 - `GET /api/shared/projects/{id}/revisions/{version}/api-spec`: `version, status, result, error, updated_at, can_generate, blocked_reason`을 반환한다. 행이 없으면 `missing`이며 조회로 행을 만들거나 바꾸지 않는다. `result`는 완료됐을 때만 있다. 근거는 `{evidence_id, path, start_line, end_line}`이고 코드 인용문, 사용량, 모델, 시도 기록은 공개하지 않는다. 근거 위치는 확인본의 기본 근거와 명세 행에 고정 저장한 추가 근거 묶음(`API_SPEC_EVIDENCE_PACK`)을 함께 찾는다. 묶음을 써서 만든 결과에는 `result.retrieval`(`vector_graph`/`keyword_graph`/`keyword`는 추가 근거를 찾은 경로, `none`은 기획에 기능이 없어 검색하지 않음·빈 묶음, `consent_scope`는 프로젝트의 코드 전송 동의가 추가 발췌를 포함하기 전 범위라 기본 근거만 사용)이 있고, 묶음 없이 만든 결과(플래그 off로 생성, 011 이전 결과)에는 키가 없다. 저장된 묶음이 기획의 코드 기준(snapshot_id·hash)이나 고정 스냅샷의 발췌(경로·파일 해시·줄 범위·원문)와 맞지 않으면 그 묶음의 근거 위치는 반환하지 않는다. 묶음을 만들 때 기능 설명으로 만든 질의가 임베딩 서버(`SOURCE_EMBEDDING_URL`)로 전달될 수 있다.
-- `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 고정하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐거나 코드 전송 동의가 다르면 409다. 작성자의 현재 배정은 확인하지 않는다.
+- `POST .../api-spec/generate`: `missing/failed`를 `queued`로 바꾼다. 현재 AI 설정을 기록하고 이전 시도 기록은 유지한다. `queued/running`은 현재 상태를 반환하고, 완료됐으면 409다. 작성자의 현재 배정은 확인하지 않는다.
 
 ### API 경로 확인 결과
 

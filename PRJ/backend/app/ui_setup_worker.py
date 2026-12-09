@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from .config import settings
 from .db import connect
 from . import ui_activation as flow
-from .generation import structured_completion, ModelError
+from .generation import structured_completion, ModelError, use_current_model
 from .repositories import resolve, schedule, RepositoryError
 from .ui_adapter_schema import UiAdapter
 from .ui_sources import collect, prompt_context, validate_adapter
@@ -131,6 +131,7 @@ def builtin_mes(row, source, work):
 
 
 def process(row):
+    use_current_model(row)
     with connect() as c:source=c.execute('SELECT * FROM studio_sources WHERE id=%s',(row['source_id'],)).fetchone()
     work=flow.work_root()/str(row['id']);work.mkdir(parents=True,exist_ok=True,mode=0o700)
     if not row['snapshot_id']:

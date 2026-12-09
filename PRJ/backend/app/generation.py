@@ -239,14 +239,15 @@ def generate(stage: str, context: dict, job: dict):
     return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 
 
+def use_current_model(row):
+    """Stored provider/model/ai_mode only record how the row was created; runs follow the current settings."""
+    s = settings()
+    row.update(provider=s.llm_provider, model=s.model, ai_mode=s.ai_mode)
+    return row
+
+
 def structured_completion(stage, context, job, system, result_model, prompt_version, max_tokens=16000, file=None):
     s = settings()
-    if (job["provider"], job["model"], job["ai_mode"]) != (
-        s.llm_provider,
-        s.model,
-        s.ai_mode,
-    ):
-        raise ModelError("모델 설정이 바뀌었습니다. 새 실행을 시작해 주세요.")
     payload = json.dumps(context, ensure_ascii=False)
     file_data = "data:application/pdf;base64," + base64.b64encode(file[1]).decode() if file else None
     schema = strict_schema(result_model)
@@ -261,7 +262,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                 "https://openrouter.ai/api/v1/chat/completions",
                 headers=headers,
                 json={
-                    "model": job["model"],
+                    "model": s.model,
                     "messages": [
                         {"role": "system", "content": system},
                         {"role": "user", "content": ([{"type": "text", "text": payload}, {"type": "file", "file": {"filename": file[0], "file_data": file_data}}] if file else payload)},
@@ -285,7 +286,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                 "https://api.openai.com/v1/responses",
                 headers=headers,
                 json={
-                    "model": job["model"],
+                    "model": s.model,
                     "instructions": system,
                     "input": ([{"role": "user", "content": [{"type": "input_text", "text": payload}, {"type": "input_file", "filename": file[0], "file_data": file_data, "detail": "high"}]}] if file else payload),
                     "store": False,
@@ -314,7 +315,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
         )
     data = response.json()
     usage = {
-        "stage": stage, "provider": job["provider"], "model": job["model"],
+        "stage": stage, "provider": s.llm_provider, "model": s.model,
         "prompt_version": prompt_version, "response_id": data.get("id"),
         "tokens": data.get("usage", {}), "elapsed_seconds": round(time.monotonic() - started, 3),
     }

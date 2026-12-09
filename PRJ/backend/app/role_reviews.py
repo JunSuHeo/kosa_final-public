@@ -10,9 +10,8 @@ from typing import Literal
 from pydantic import Field
 from psycopg.types.json import Jsonb
 from .api_spec_schema import REMOVAL_REASONS
-from .config import settings
 from .db import connect
-from .generation import ModelError, structured_completion
+from .generation import ModelError, structured_completion, use_current_model
 from .schema import StrictModel
 from . import stage_evidence
 
@@ -23,7 +22,6 @@ class ReviewError(RuntimeError):
     """Public review validation error."""
 
 
-MODEL_MISMATCH = "모델 설정이 바뀌었습니다. 검토에 고정된 설정을 확인해 주세요."
 PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 재시도하면 이 기록을 남기고 새 검토를 시작합니다."
 REVIEW_PROMPT_VERSION = "review.v2+roles.v1"
 SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v1"
@@ -215,14 +213,7 @@ def previous_review(c, report):
             "items":[{"index":n,"section":i["section"],"sentence":i["sentence"],"checks":i["checks"]} for n,i in enumerate(row["items"])]}
 
 
-def matches_worker(report):
-    s = settings()
-    return (report["provider"], report["model"], report["ai_mode"]) == (s.llm_provider, s.model, s.ai_mode)
-
-
 def run_agent(role, report):
-    if not matches_worker(report):
-        raise ModelError(MODEL_MISMATCH)
     version = report.get("prompt_version", review_prompt_version(report["snapshot"]))
     legacy = version == review_prompt_version(report["snapshot"], legacy=True)
     if not legacy and version != review_prompt_version(report["snapshot"]):
@@ -481,11 +472,8 @@ def review_evidence(report):
 
 
 def ready_reviews(c):
-    s = settings()
     return c.execute(
-        "SELECT id FROM studio_reviews WHERE status IN ('queued','running') "
-        "AND provider=%s AND model=%s AND ai_mode=%s ORDER BY created_at LIMIT 20",
-        (s.llm_provider, s.model, s.ai_mode),
+        "SELECT id FROM studio_reviews WHERE status IN ('queued','running') ORDER BY created_at LIMIT 20"
     ).fetchall()
 
 
@@ -504,8 +492,9 @@ def process_review(report_id):
                     "WHERE id=%s AND status IN ('queued','running') FOR UPDATE",
                     (report_id,),
                 ).fetchone()
-                if not report or not matches_worker(report):
+                if not report:
                     return
+                use_current_model(report)
                 if snapshot_hash(report["snapshot"]) != report["snapshot_hash"]:
                     raise RuntimeError("Review snapshot hash mismatch")
                 if report["code_snapshot_id"] and (
