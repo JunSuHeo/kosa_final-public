@@ -3473,6 +3473,7 @@ a {
 .attachment-picker [role="alert"], .attachment-card [role="alert"] { color: #b42318; }
 
 .draft-checklist { display: grid; gap: .75rem; margin: 1rem 0; }
+.draft-checklist .spin { margin-inline-end: .4rem; vertical-align: middle; }
 .checklist-progress, .checklist-item { padding: .85rem; border: 1px solid #cbd5e1; border-radius: .65rem; background: white; overflow-wrap: anywhere; }
 .checklist-progress { background: #f0f7f6; border-color: #a9cfc5; }
 .checklist-progress h4, .checklist-item p { margin: .35rem 0; }

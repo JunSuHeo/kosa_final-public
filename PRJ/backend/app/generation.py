@@ -4,6 +4,7 @@ import json
 import time
 from pathlib import Path
 import httpx
+from pydantic import ValidationError
 from .config import settings
 from .schema import StrictModel, NativeDraft, NativeDraftV2, NativeWireframes, NativeWireframesV2, Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
 from .draft_revision import CHECKLIST_VERSIONS, PROMPT_VERSION as REVISION_PROMPT_VERSION
@@ -216,6 +217,9 @@ def generate(stage: str, context: dict, job: dict):
         system += "\n기존 화면의 preview_inputs는 사용자가 그 입력란의 추가, 변경 또는 삭제를 요청한 경우에만 수정한다. preview_inputs는 시안에만 표시하는 추가 입력란 이름이다."
     if version in READINESS_DISCUSSION_VERSIONS | READINESS_DRAFT_VERSIONS and stage in {"discuss", "readiness"}:
         system += "\n" + prompt_file.with_name("business-readiness.md").read_text(encoding="utf-8")
+    if result_model is ReadinessDiscussion and context.get("discussion_format_issues"):
+        system += "\n지금은 업무 대화 단계다. 화면 시안 지침에서 변경 대상과 요청한 열·입력란을 확인하되, blocks, grid_preview_block_id, reference_screen_ids 같은 시안 출력 필드는 작성하지 않는다. readiness에는 질문, 결정된 화면, 준비 사유 중 하나만 채우고 사용하지 않는 목록은 [], 사유가 없으면 null을 쓴다."
+        system += "\ndiscussion_format_issues는 직전 응답의 검증 오류다. 원래 업무 요청과 확정된 결정을 유지하고 해당 형식을 고친 전체 대화 응답을 반환한다."
     return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 
 
@@ -316,7 +320,16 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
         raise ModelError("모델이 구조화된 결과를 반환하지 않았습니다.", usage=usage)
     try:
         return result_model.model_validate_json(content).model_dump(), usage
-    except ValueError:
+    except ValidationError as exc:
+        if result_model is ReadinessDiscussion:
+            issues = []
+            for error in exc.errors(include_input=False, include_context=False, include_url=False)[:8]:
+                # An unexpected field name can contain model output. Keep only its parent path.
+                loc = error["loc"][:-1] if error["type"] == "extra_forbidden" else error["loc"]
+                path = ".".join(map(str, loc)) or "response"
+                reason = error["msg"] if error["type"] == "value_error" else error["type"]
+                issues.append(f"{path}: {reason}")
+            usage["discussion_format_issues"] = issues
         raise ModelError("모델 결과가 지정된 응답 형식과 일치하지 않습니다.", usage=usage) from None
 
 

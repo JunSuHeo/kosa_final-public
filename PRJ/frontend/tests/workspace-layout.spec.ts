@@ -98,7 +98,11 @@ test("저장된 초안이 나타날 때 대화창을 줄이고 갱신 후에도 
   await page.goto(`/?project=${documentsId}`);
   await expectWidth(page, adjusted);
   await page.getByRole("separator").dblclick();
-  await expectWidth(page, 407);
+  await expectWidth(page, 339);
+  await page.reload();
+  await expectWidth(page, 339);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expectWidth(page, 320);
 });
 
 test("기존 저장 폭은 대화에서만 복원하고 단계별 드래그와 기본값을 따로 기억한다", async ({ page }) => {
@@ -141,7 +145,8 @@ test("상세 시안은 확대·축소와 속성 패널 전환 후에도 캔버�
   await setup(page, { documents: true });
   await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
   await page.locator(".wire-thumbnail").first().click();
-  await expect(page.locator(".zoom-value")).toHaveText("85%");
+  await expect(page.locator(".zoom-value")).toHaveText("65%");
+  await expect(page.locator(".wire-sheet-fit")).toHaveCSS("--desktop-wire-scale", "0.65");
   await expectCentered(page);
   await page.screenshot({ path: "test-results/workspace-centered-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });

@@ -7,6 +7,13 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - 공동 작업은 대표 담당자의 기록과 서로 링크하고 담당 범위를 명시한다.
 
 ## 작업 목록
+- [개발자 확정본 IT 상세 검토 탭](2026-12-09-shared-it-tab/README.md)
+- [개발자 확정본 조회와 화면 배치 배포](2026-12-09-deploy-confirmed-plans/README.md)
+- [개발자의 현업 확정 기획 조회](2026-12-09-developer-confirmed-plans/README.md)
+- [내용 확인 분할 폭과 화면 시안 배율](2026-12-09-workspace-preview-layout/README.md)
+- [내용 확인 스피너](2026-12-09-review-spinner/README.md)
+- [초안 모의 표 재검증](2026-12-09-draft-table-revalidation/README.md)
+- [기획 대화 응답 형식 보정](2026-12-09-discussion-format/README.md)
 - [기획자용 결정 카드와 업무 대화](2026-12-08-planner-decision-copy/README.md)
 - [초안 검토의 중복 결정과 선택형 답변](2026-12-08-checklist-decisions/README.md)
 - [PR #100 E2E 실패 조사와 회귀 수정](2026-12-08-pr100-e2e-regressions/README.md)

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { begin, draft, login } from "./business-helpers";
-test("작업 화면 너비를 드래그로만 조절하고 복원하며 모바일에서는 전환한다", async ({
+test("작업 화면 너비를 드래그로 조절하고 더블클릭으로 줄이며 모바일에서는 전환한다", async ({
   page,
 }) => {
   await login(page);
@@ -45,9 +45,7 @@ test("작업 화면 너비를 드래그로만 조절하고 복원하며 모바�
   expect((await right.boundingBox())!.width).toBeGreaterThanOrEqual(419);
   await divider.dblclick();
   await expect(divider).not.toBeFocused();
-  expect(Math.abs((await left.boundingBox())!.width - original)).toBeLessThan(
-    2,
-  );
+  expect((await left.boundingBox())!.width).toBeCloseTo(339, 0);
   await page.getByRole("button", { name: "패널 접기 펼치기" }).click();
   await expect(divider).toHaveCount(0);
   expect((await right.boundingBox())!.width).toBeGreaterThan(1300);

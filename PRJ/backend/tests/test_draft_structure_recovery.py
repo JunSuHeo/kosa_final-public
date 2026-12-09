@@ -95,3 +95,22 @@ def test_retry_repairs_pending_draft_with_validation_only_answers(client):
     assert after["id"]!=before["id"]
     assert any(n["type"]=="end" for n in after["candidate"]["flow"]["nodes"])
     assert after["validation"]["state"]=="ready"
+
+
+def test_display_grid_recovers_missing_text_fields_and_explicit_policy_successor():
+    plan = {"simulation": {"fields": [], "actions": [], "inputs": [], "tables": [
+        {"id": "demo", "block_id": "grid", "field_ids": ["pick", "date"], "rows": [["", "2026-12-09"]],
+         "select_when": {"conditions": []}, "policy_ids": ["old"]}]},
+        "policies": [{"id": "old", "status": "superseded", "replaces": []},
+                     {"id": "new", "status": "confirmed", "origin": "user", "replaces": ["old"]}],
+        "scenarios": [{"expected_tables": [{"table_id": "demo", "rows": [["", "2026-12-10"]]}]}]}
+    screens = [{"grid_preview_block_id": "grid", "blocks": [{"id": "grid", "type": "table", "columns": ["", "예정일"]}]}]
+    ambiguous = deepcopy(plan)
+    ambiguous["scenarios"][0]["expected_tables"][0]["rows"][0][1] = 42
+    assert not draft_structure.repair_display_tables(ambiguous, screens)
+    assert ambiguous["simulation"]["fields"] == []
+    assert draft_structure.repair_display_tables(plan, screens)
+    sim = plan["simulation"]
+    assert [(f["id"], f["label"], f["type"]) for f in sim["fields"]] == [("pick", "", "text"), ("date", "예정일", "text")]
+    assert sim["tables"][0]["policy_ids"] == ["new"]
+    assert not draft_structure.repair_display_tables(plan, screens)

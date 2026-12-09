@@ -2,7 +2,8 @@ from .schema import review_screen
 
 
 PROMPT_VERSION = "revision.v1"
-CHECKLIST_VERSIONS = {"checklist.v1": PROMPT_VERSION, "checklist.v2": "revision.v2"}
+REVALIDATION_VERSIONS = {"checklist.revalidate.v1": PROMPT_VERSION, "checklist.revalidate.v2": "revision.v2"}
+CHECKLIST_VERSIONS = {"checklist.v1": PROMPT_VERSION, "checklist.v2": "revision.v2", **REVALIDATION_VERSIONS}
 
 
 def state(c, project):

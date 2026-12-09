@@ -1,3 +1,8 @@
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
 from app import business_readiness, worker
 from uuid import uuid4
 from app.db import connect
@@ -312,3 +317,58 @@ def test_derived_reference_must_match_one_catalog_entry_and_the_user_quote():
     followup = business_readiness.check(result, context)
     assert followup["source_blocker"] is None
     assert followup["questions"][0]["title"] == "지금 쓰는 어느 화면을 바꾸면 될까요?"
+
+
+@pytest.mark.parametrize("bad_responses", [1, 2])
+def test_discussion_format_repair_preserves_draft(client, mes, monkeypatch, bad_responses):
+    from app import generation
+
+    request = "생산계획 등록 화면의 비고 라벨을 특이사항으로 바꿉니다."
+    baseline_id = conversation(client, mes, monkeypatch, request)
+    baseline = bundle(client, baseline_id)
+    expected = job(client, baseline_id, "generate")["proposal"]["candidate"]
+    source, snapshot, _ = mes
+    body = source_body(source, {"id": snapshot}, start_mode="conversation", idea=request,
+                       source_publication_id=baseline["project"]["source_publication_id"])
+    pid = client.post("/api/projects", json=body).json()["id"]
+    queued = bundle(client, pid)
+    calls = []
+    live = generation.settings().model_copy(update={"ai_mode": "live", "llm_provider": "openrouter"})
+
+    def respond(req):
+        payload = json.loads(req.content)
+        system, user = payload["messages"]
+        context = json.loads(user["content"])
+        if calls:
+            assert system["content"].startswith(calls[0][0])
+            issues = context.pop("discussion_format_issues")
+            assert issues == ["readiness: extra_forbidden"]
+            assert context == calls[0][1]
+        calls.append((system["content"], context))
+        result = generation.mock_result("discuss", context, "business.v11")
+        if len(calls) <= bad_responses:
+            result["readiness"]["private unexpected key"] = "private response"
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {
+            "content": json.dumps(result)}}], "usage": {}})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(generation, "settings", lambda: live)
+        patch.setattr(generation, "httpx", SimpleNamespace(Client=lambda **kw: httpx.Client(transport=httpx.MockTransport(respond))))
+        patch.setattr(worker, "generate", lambda stage, context, pinned: generation.generate(
+            stage, context, {**pinned, "ai_mode": "live", "provider": live.llm_provider, "model": live.model}))
+        worker.process(queued["job"]["id"])
+
+    current = bundle(client, pid)
+    assert len(calls) == len(current["job"]["usage"]) == 2
+    if bad_responses == 2:
+        assert current["job"]["status"] == "failed"
+        assert current["project"]["conversation_brief"] == queued["project"]["conversation_brief"]
+        assert current["messages"] == queued["messages"]
+        assert current["proposal"] is None
+        return
+    assert current["job"]["status"] == "completed"
+    assert current["job"]["partial"]["discussion"] == baseline["job"]["partial"]["discussion"]
+    assert current["project"]["conversation_brief"] == baseline["project"]["conversation_brief"]
+    draft = job(client, pid, "generate")["proposal"]["candidate"]
+    for key in ("prd", "requirements", "features", "flow", "screens"):
+        assert draft[key] == expected[key]
