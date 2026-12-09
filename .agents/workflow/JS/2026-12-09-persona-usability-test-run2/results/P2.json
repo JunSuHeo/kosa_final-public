@@ -1,0 +1,302 @@
+{
+  "persona": "P2",
+  "first_request": {
+    "text": "수입검사 등록할 때 불합격이면 사유를 목록에서 고를 수 있으면 좋겠어요. 지금은 비고에 사람마다 다르게 적어서 나중에 집계가 안 돼요.",
+    "outcome": "준비 불가 안내로 막힘",
+    "service_message": "‘입고검사등록’ 화면의 ‘비고’를 목록 선택 방식으로 바꾸는 준비가 더 필요합니다. 업무 관리자에게 이 화면에서 비고를 지정된 불합격 사유 목록으로 선택하도록 준비해 달라고 요청해 주세요. 준비가 끝나면 다시 진행할 수 있습니다.",
+    "reaction": "사유 목록까지 정해 주고 나서 갑자기 '업무 관리자에게 준비를 요청하라'고 해서 당황함. 업무 관리자가 누구인지, 어디로 요청하는지 모름. 입력창은 비어 있었고 상세 기획 버튼도 눌러지지 않아 다음에 뭘 해야 할지 몰랐음. 시킨 대로 한 번 더 시도: 비고 말고 사유 칸을 따로 만들어도 된다고 바꿔 말하니 진행됨(같은 요청 그대로가 아니라 표현을 바꿔 한 번 재시도함, 재시도 1회째에 통과).",
+    "knew_next_step": false
+  },
+  "second_request": {
+    "used": false,
+    "text": ""
+  },
+  "tasks": {
+    "T1": {
+      "result": "완료",
+      "seconds": 33,
+      "wait_seconds": 5,
+      "misclicks": 0,
+      "note": "로그인 후 업무 카드 하나(StandardMES)만 있어 쉽게 고름. 카드 이름 '대화 시작하기'는 알아볼 만함."
+    },
+    "T2": {
+      "result": "완료",
+      "seconds": 24,
+      "wait_seconds": 15,
+      "misclicks": 0,
+      "note": "기획 유형이 '기존 기능 개선'으로 이미 선택돼 있었음. 업무 설명에 두 문장 입력. AI 첫 응답 약 15초."
+    },
+    "T3": {
+      "result": "헤맨 뒤 완료",
+      "seconds": 67,
+      "wait_seconds": 45,
+      "misclicks": 0,
+      "note": "질문 1개 답한 뒤 AI가 '업무 관리자에게 준비 요청하라'며 막음. 재시도 1회로 통과. 이후 상세 기획 버튼 활성화."
+    },
+    "T4": {
+      "result": "완료",
+      "seconds": 134,
+      "wait_seconds": 134,
+      "misclicks": 0,
+      "note": "생성 약 2분 14초. 진행 단계 12개가 체크 목록으로 보여 기다릴 만했음. 완료 직후 '질문 평가' 팝업이 떠 건너뛰기 누름."
+    },
+    "T5": {
+      "result": "완료",
+      "seconds": 58,
+      "wait_seconds": 0,
+      "misclicks": 0,
+      "note": "기획 내용, 기능 상세, 업무 흐름, 화면 시안 탭을 모두 열어 봄. 화면 시안은 상세 열어 아래로 스크롤해야 '불합격 사유' 칸이 보임."
+    },
+    "T6": {
+      "result": "완료",
+      "seconds": 72,
+      "wait_seconds": 18,
+      "misclicks": 0,
+      "note": "AI 수정 요청으로 '사유 칸이 맨 아래에 떨어져 있다. 비고 옆에 두고 누르면 목록 5개가 나오게' 요청. 문서 글은 '비고 옆 배치'로 바뀜. 그러나 화면 시안 그림에서는 여전히 맨 아래 빈 입력칸이며 목록도 아님(내가 본 범위)."
+    },
+    "T7": {
+      "result": "헤맨 뒤 완료",
+      "seconds": 142,
+      "wait_seconds": 52,
+      "misclicks": 0,
+      "note": "내용 확인에서 질문 4개에 답 저장(4번 클릭) 후 '변경 4건 반영하기'를 눌러야 확정 가능. 반영에 약 50초. 마지막에 'IT 조치 3건을 남기고 현업 확인본 확정'을 눌러 확인본 v1 저장. 화면 시안 확인(시안 열기)은 어려워 직접 검증 안 하고 넘김. "
+    },
+    "T8": {
+      "result": "완료",
+      "seconds": 25,
+      "wait_seconds": 3,
+      "misclicks": 0,
+      "note": "'다운로드' 버튼에서 '기획서.pdf' 선택, 파일 받아짐(약 279KB). 파일 내용은 열어 보지 않음."
+    }
+  },
+  "usability": {
+    "B1_first_screen": {
+      "score": 4,
+      "reason": "업무 하나만 보여 시작은 쉬움. 대화 화면 진입 후 입력칸이 명확."
+    },
+    "B2_next_action": {
+      "score": 2,
+      "reason": "막혔을 때 다음 행동을 모름. 확정 전에 '답 저장→변경 반영→확정' 순서가 길고 버튼이 많아 헷갈림."
+    },
+    "B3_terms": {
+      "score": 2,
+      "reason": "'현업 확인본', '후속 조치', 'IT 확인 필요', '초안 가정', '반영 대기' 같은 말이 낯섦."
+    },
+    "B4_waiting": {
+      "score": 4,
+      "reason": "단계 체크 목록이 있어 얼마나 걸리는지 짐작 가능. 2분대로 짧았음."
+    },
+    "B5_recovery": {
+      "score": 3,
+      "reason": "AI 수정 요청이 1회뿐이라 부담. 직접 편집 버튼은 있으나 써 보지 않음. 막힘 때는 말을 바꿔서 풀었음."
+    },
+    "B6_readability": {
+      "score": 2,
+      "reason": "기획서와 확인 질문 글이 길고 문어체('~한다', '미확정이다'). '코드 근거에는...' 같은 개발자 말투 문장도 있음."
+    },
+    "unknown_terms": [
+      "현업 확인본",
+      "IT 확인 필요",
+      "후속 조치",
+      "초안 가정",
+      "반영 대기",
+      "코드 근거",
+      "조건부 표시",
+      "원본 요소",
+      "수용 기준",
+      "연동"
+    ]
+  },
+  "ai": {
+    "question_count": 5,
+    "rounds": 2,
+    "questions": [
+      {
+        "text": "불합격 사유 목록에 어떤 항목을 넣을까요? 자주 쓰는 사유를 직접 적어 주세요. 예: 규격 초과, 외관 불량, 수량 부족. 정해진 항목이 있으면 그 목록을 알려 주세요. (버튼: 사유 항목을 직접 입력할게요 / 아직 정하지 못했어요 / 직접 입력)",
+        "verdict": "바로 답함",
+        "reason": "현업이 아는 내용. 다만 예시와 버튼 '사유 항목을 직접 입력할게요'와 '직접 입력'이 같은 뜻으로 겹쳐 보여 헷갈림.",
+        "my_answer": "규격 초과, 외관 불량, 수량 부족, 이물질, 포장 파손",
+        "used_free_text": true
+      },
+      {
+        "text": "입고검사등록에서 검사 결과를 합격으로 입력하면 ‘불합격 사유’ 칸을 어떻게 보여 줄까요? (검사 결과가 불합격일 때만 보여 줍니다 / 검사 결과와 관계없이 보여 줍니다)",
+        "verdict": "추측으로 답함",
+        "reason": "'현재 초안 기준 · 사용자 확정 정책이 아니다' 같은 문장이 길고 어려워 뜻이 잘 안 들어옴. 보기만 보고 고름.",
+        "my_answer": "검사 결과가 불합격일 때만 보여 줍니다.",
+        "used_free_text": false
+      },
+      {
+        "text": "입고검사등록에서 검사 결과를 불합격으로 입력하면 불합격 사유를 반드시 선택해야 하나요? (반드시 선택해야 합니다 / 선택 사항이며 선택하지 않아도 등록할 수 있습니다)",
+        "verdict": "바로 답함",
+        "reason": "집계가 목적이라 필수가 맞다고 바로 판단.",
+        "my_answer": "불합격으로 등록하려면 불합격 사유를 반드시 선택해야 합니다.",
+        "used_free_text": false
+      },
+      {
+        "text": "입고검사등록에서 불합격 사유를 선택한 뒤 검사 결과를 합격으로 바꾸면 기존 선택값을 어떻게 처리할까요? (지웁니다 / 유지합니다)",
+        "verdict": "추측으로 답함",
+        "reason": "그런 상황이 있는지 평소 생각해 본 적 없음. 상식적으로 지우는 쪽을 골랐지만 확신 없음.",
+        "my_answer": "합격으로 바꾸면 기존 불합격 사유 선택값을 지웁니다.",
+        "used_free_text": false
+      },
+      {
+        "text": "입고검사등록에서 별도 ‘불합격 사유’ 칸을 추가할 때 기존 ‘비고’ 칸은 어떻게 할까요? (비고 유지하고 옆에 사유 칸 / 비고를 없애고 사유 칸만)",
+        "verdict": "바로 답함",
+        "reason": "비고는 다른 용도로도 쓰므로 유지가 맞음.",
+        "my_answer": "기존 ‘비고’ 칸을 유지하고, 그 옆에 별도 ‘불합격 사유’ 칸을 둡니다.",
+        "used_free_text": false
+      }
+    ],
+    "options_fit": {
+      "score": 3,
+      "reason": "첫 질문은 보기보다 직접 입력이 필요했고 보기 두 개가 거의 같은 뜻. 확인 질문 4개는 보기가 명확."
+    },
+    "repeated_questions": [],
+    "answers_reflected": {
+      "score": 4,
+      "reason": "사유 5개 목록과 불합격일 때 표시, 필수, 지움, 비고 유지가 문서에 반영됨. 단 목록(선택 칸)은 시안에서 일반 입력칸으로 보임."
+    },
+    "tone": {
+      "score": 3,
+      "reason": "친절하지만 첫 응답에 질문과 안내가 한 덩어리로 길게 나옴. 막는 말은 차갑게 느껴짐."
+    }
+  },
+  "outputs": {
+    "D1_request_captured": {
+      "score": 4,
+      "reason": "요청의 핵심(사유 목록 선택, 집계)은 담김."
+    },
+    "D2_flow_understandable": {
+      "score": 3,
+      "reason": "흐름도 6단계는 이해되나 '선택지 확인', '판정 입력 완료' 같은 말이 애매. 노드 이름 영문(Edge) 등은 화면에 안 보여 괜찮음."
+    },
+    "D3_wireframe_fits": {
+      "score": 2,
+      "reason": "사유 칸이 화면 맨 아래 따로 떠 있고 목록이 아닌 빈 입력칸으로 보임. 수정 요청 뒤에도 바뀐 것을 못 봄."
+    },
+    "D4_unrequested_content": [
+      "합격 판정 시 사유 요구 안 함(초안 가정)",
+      "저장·조회·집계 연동 미확정 안내",
+      "개발명세.md 다운로드 항목"
+    ]
+  },
+  "flow": {
+    "E1_seamless": {
+      "score": 3,
+      "reason": "전체가 이어지긴 하나 중간 막힘과 확정 전 단계가 많음."
+    },
+    "E2_break_points": [
+      {
+        "step": "T3",
+        "expected": "사유 목록을 알려 줬으니 계속 진행",
+        "actual": "'업무 관리자에게 준비 요청하라'며 막힘. 입력창 비활성, 다음 행동 안내 없음"
+      },
+      {
+        "step": "T6",
+        "expected": "수정 요청하면 시안 그림이 바뀜",
+        "actual": "문서 글만 바뀌고 시안 그림은 그대로로 보임"
+      },
+      {
+        "step": "T7",
+        "expected": "저장 누르면 바로 확정",
+        "actual": "질문 4개 답 저장, 변경 반영(약 50초) 후에야 확정 버튼 활성화"
+      }
+    ],
+    "E3_warnings_understood": {
+      "score": 2,
+      "unclear_messages": [
+        "아직 확인하지 않음: ... 확인이 필요합니다",
+        "초안 가정 ... 사용자 확정 정책이 아니다",
+        "IT 조치 3건을 남기고 현업 확인본 확정",
+        "시안 열기를 눌러 안내대로 해 본 뒤 결과를 선택"
+      ]
+    },
+    "E4_after_save_clear": {
+      "score": 3,
+      "reason": "'현업 확인본 v1 · 읽기 전용'과 다운로드 버튼은 보이나 다음에 뭘 하는지(IT에 전달 방식)는 불명확."
+    },
+    "E5_single_revision": {
+      "noticed": true,
+      "annoyed": false,
+      "note": "수정 요청 한 번 후 입력창에 'AI 수정안 1회를 사용했어요'라고 나와 알게 됨. 이번엔 불편하지 않았으나 결과가 마음에 안 들면 곤란할 듯."
+    }
+  },
+  "overall": {
+    "sus": [
+      3,
+      3,
+      3,
+      2,
+      3,
+      2,
+      3,
+      3,
+      2,
+      3
+    ],
+    "sus_score": 52.5,
+    "reuse": 3,
+    "recommend": 3,
+    "likes": [
+      "사유 5개를 적었더니 기획서와 흐름도로 정리돼 나옴",
+      "생성 중 단계가 보여 기다릴 만함",
+      "PDF 받기가 쉬움"
+    ],
+    "dislikes": [
+      "막혔을 때 업무 관리자에게 요청하라는 안내(누군지 모름)",
+      "시안에서 사유 칸이 아래 떨어져 있고 목록이 아님",
+      "글이 길고 어려운 말이 많음"
+    ],
+    "issues": [
+      {
+        "step": "T3",
+        "symptom": "사유 목록 답변 뒤 '업무 관리자에게 준비 요청' 안내로 대화가 막힘",
+        "expected": "계속 진행하거나, 누구에게 어떻게 요청하는지 안내",
+        "severity": "S2",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/blocked1.png"
+      },
+      {
+        "step": "T5",
+        "symptom": "화면 시안의 불합격 사유 칸이 화면 맨 아래 따로 떠 있고 목록이 아닌 빈 입력칸으로 보임",
+        "expected": "비고 옆에 목록 선택 칸",
+        "severity": "S2",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/t5-reason.png"
+      },
+      {
+        "step": "T6",
+        "symptom": "AI 수정 후 문서 글은 바뀌었으나 시안 그림에서 위치·목록 변화가 보이지 않음",
+        "expected": "수정 결과가 시안에 보임",
+        "severity": "S2",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/t6e.png"
+      },
+      {
+        "step": "T7",
+        "symptom": "확정까지 답 저장, 변경 반영, 확정으로 단계가 많고 '현업 확인본', 'IT 조치' 같은 용어가 어려움",
+        "expected": "짧고 쉬운 안내",
+        "severity": "S3",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/t7h.png"
+      },
+      {
+        "step": "T3",
+        "symptom": "'직접 입력' 버튼과 '사유 항목을 직접 입력할게요' 버튼이 겹쳐 보임",
+        "expected": "버튼 하나",
+        "severity": "S3",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/t3a.png"
+      },
+      {
+        "step": "T5",
+        "symptom": "기획 내용에 '코드 근거에는...' 같은 개발자 말투 문장",
+        "expected": "현업이 읽을 말",
+        "severity": "S3",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/t4b.png"
+      },
+      {
+        "step": "T4",
+        "symptom": "생성 완료 직후 질문 평가 팝업이 화면을 가림",
+        "expected": "결과를 먼저 보여 줌",
+        "severity": "S4",
+        "screenshot": "/Users/jsheo/Desktop/vscode/prj/kosa_final-public/output/playwright/ux1209-run2/P2/t4b.png"
+      }
+    ]
+  }
+}
