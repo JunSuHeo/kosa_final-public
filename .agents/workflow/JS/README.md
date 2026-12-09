@@ -66,3 +66,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [원본 UI 화면 로딩 지연 개선](2026-12-09-native-ui-load-speed/README.md)
 - [원본 UI / 화면 시안 토글 색상 정리](2026-12-09-segmented-light/README.md)
 - [채팅·내용 확인·자료·기록 패널 디자인 정리](2026-12-09-ui-polish/README.md)
+- [현업 내용 확인의 IT 질문 카드 개선](2026-12-09-handoff-questions-ui/README.md)
