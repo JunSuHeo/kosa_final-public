@@ -824,3 +824,24 @@ def test_edit_handling_does_not_set_scope_for_required_date():
     group = next(group for group in date_groups(rows, snapshot) if "입력 기준" in group["question"])
     assert group["question"] == "생산완료예정일 입력 기준"
     assert group["parts"][0]["prompt"] == "날짜를 꼭 입력해야 하나요?"
+
+
+def test_semantic_issues_drop_only_pack_evidence_findings_on_the_implementation_plan():
+    from app.planning_pipeline import semantic_issues
+
+    def finding(target, message):
+        return dict(target=target, message=message)
+
+    dropped = [
+        finding("task-003", "기존 대상으로 기재한 PlanSaveReq가 제공된 연결 발췌에서 심볼 원문이 확인되지 않습니다. existing_targets에 남기고"),
+        finding("implementation.scope[1]", "evidence_ids에 제공된 source_context.evidence에 없는 `code-7221cd2beb270fae8fddaf0f`가 포함"),
+        finding("task-add-registrant-column", "existing_targets에 지정한 productionPlanColumns 심볼은 연결된 code-… 발췌에 확인되지 않습니다"),
+    ]
+    kept = [
+        finding("implementation.scope", "저장·조회 연동의 scope가 unverified인데도 task-003은 이를 실제 저장·수정·조회 흐름으로 구현하도록 확정적으로 지시합니다."),
+        finding("implementation.tasks", "task-1은 productionPlanColumns에 열을 추가한다고 명시해 실제 코드 변경으로 읽힙니다."),
+        finding("policy-registrant-column", "정책이 코드 발췌 내용과 다릅니다."),
+    ]
+    candidate = {"screens": [], "implementation": {"tasks": []}}
+    assert semantic_issues(candidate, dropped + kept) == kept
+    assert semantic_issues({"screens": []}, dropped + kept) == dropped + kept
