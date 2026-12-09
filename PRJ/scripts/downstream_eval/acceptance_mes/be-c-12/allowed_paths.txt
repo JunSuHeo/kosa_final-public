@@ -1,0 +1,5 @@
+# 저장소 루트 기준 glob. ** 는 하위 경로 전체.
+mes_backend/mes/src/main/java/com/mes/domain/staff/**
+mes_backend/mes/src/main/java/com/mes/global/**
+mes_backend/mes/src/main/resources/**
+mes_backend/mes/src/test/**
