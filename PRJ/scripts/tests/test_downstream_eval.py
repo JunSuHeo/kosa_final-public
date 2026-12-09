@@ -51,7 +51,7 @@ def doc(extra=""):
 def args(tmp_path, repo_root, sha, **kw):
     base = dict(task_id="t-1", repo=str(repo_root), out=str(tmp_path / "out" / "t-1.llm.md"), model="m",
                 studio_doc=studio_doc(tmp_path), golden=golden(tmp_path, sha), dry_run=False, confirm_live=False,
-                fixed_max_chars=None)
+                fixed_max_chars=None, provider="openrouter")
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -505,3 +505,110 @@ def test_llm_doc_budget_exhausted_does_not_call(tmp_path, repo):
     with pytest.raises(m.Refused):  # 상한이 없으면 호출하지 않는다
         m.run(args(tmp_path, root, sha, confirm_live=True, out=str(tmp_path / "x.md")), post=post,
               env={"OPENROUTER_API_KEY": "k"}, budget_read=lambda key: 0.0)
+
+
+def test_mes_task_reads_golden_v3():
+    request, commit = m.load_task("be-d-13")
+    assert request.startswith("작업별 원료 투입 기록") and commit == "b6cf54b23959601d0f2523c141bbaeb02aefa1bc"
+
+
+def openai_post(content):
+    calls = []
+
+    def post(body, key, timeout):
+        calls.append((body, key))
+        return 200, {"id": "resp-o", "model": "gpt-6-luna-2026", "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                     "usage": {"prompt_tokens": 50, "completion_tokens": 20, "prompt_tokens_details": {"cached_tokens": 4},
+                               "completion_tokens_details": {"reasoning_tokens": 9}}}
+
+    post.calls = calls
+    return post
+
+
+def test_llm_doc_openai_provider_skips_openrouter_budget(tmp_path, repo):
+    root, sha = repo
+    post = openai_post(doc())
+    a = args(tmp_path, root, sha, confirm_live=True, provider="openai", model=None)
+    budget = lambda key: pytest.fail("OpenAI 경로는 OpenRouter usage 를 조회하지 않는다")
+    assert m.run(a, post=post, env={"OPENAI_API_KEY": "ok", "OPENAI_MODEL": "gpt-6-luna"}, budget_read=budget) == 0
+    record = json.loads((tmp_path / "out" / "t-1.llm.call.json").read_text())
+    assert (record["provider"], record["model"], record["response_model"]) == ("openai", "gpt-6-luna", "gpt-6-luna-2026")
+    assert record["tokens"] == {"input": 50, "cached": 4, "output": 20, "reasoning": 9}
+    assert record["openrouter_usage_before"] is None and post.calls[0][1] == "ok" and post.calls[0][0]["model"] == "gpt-6-luna"
+    with pytest.raises(m.Refused):  # 키가 없으면 호출하지 않는다
+        m.run(args(tmp_path, root, sha, confirm_live=True, provider="openai", model="x", out=str(tmp_path / "y.md")),
+              post=post, env={})
+    with pytest.raises(m.Refused):  # 모델이 없으면 호출하지 않는다
+        m.run(args(tmp_path, root, sha, confirm_live=True, provider="openai", model=None, out=str(tmp_path / "z.md")),
+              post=post, env={"OPENAI_API_KEY": "ok"})
+    assert len(post.calls) == 1
+
+
+def test_planning_outline_from_conversation_flow_is_followed(tmp_path, repo, capsys):
+    root, sha = repo
+    planning = STUDIO.replace("\n# 코딩 도구 인계\n", "\n" + "\n".join(m.PLANNING_HEADINGS) + "\n# 코딩 도구 인계\n")
+    assert m.outline(planning) == m.OUTLINE_PLANNING
+    a = args(tmp_path, root, sha, dry_run=True, studio_doc=studio_doc(tmp_path, planning, "planning.md"))
+    assert m.run(a, env={}) == 0
+    out = capsys.readouterr().out
+    assert out.index("# 와이어프레임") < out.index("# 업무 정책") < out.index("# 검수 시나리오 (모의 검토용)") < out.index("# 코딩 도구 인계")
+    text = "# B 제목\n" + "\n".join(m.OUTLINE_PLANNING) + "\n"
+    a = args(tmp_path, root, sha, confirm_live=True, studio_doc=studio_doc(tmp_path, planning, "planning.md"))
+    assert m.run(a, post=fake_post(text), env=ENV, budget_read=lambda key: 1.0) == 0
+    assert json.loads((tmp_path / "out" / "t-1.llm.call.json").read_text())["outline_match"] is True
+    _, user = m.build_prompt("요청", "c" * 40, ["A.java"], 10)
+    assert "# 업무 정책" not in user  # generate 흐름 목차는 그대로
+
+
+def test_studio_mes_task_with_openai_stack_uses_mes_source_and_no_openrouter(tmp_path, monkeypatch):
+    import io
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    import make_studio_doc as s
+
+    golden_path = tmp_path / "g.json"
+    golden_path.write_text(json.dumps({"repos": [{"id": "mes-backend", "commit": "c0ffee"}],
+                                       "cases": [{"id": "be-x-1", "repo": "mes-backend", "request": "요청 문장"}]}))
+    fake = FakeDirect()
+    listing = [{"id": "src", "kind": "local", "repository": "mes", "ref": "HEAD", "can_manage": True,
+                "prepare_ui": False, "analysis_paths": ["mes_backend"], "current_snapshot_id": "snap-1"}]
+    original = fake.__call__
+    monkeypatch.setattr(s, "request", lambda api, method, path, body=None, raw=False:
+                        (fake.calls.append((method, path, body)) or (200, listing)) if (method, path) == ("GET", "/api/sources")
+                        else original(api, method, path, body, raw))
+    health = {"auth_mode": "mock", "ai_mode": "live", "provider": "openai", "model": "gpt-6-luna"}
+    monkeypatch.setattr(s.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(health).encode()))
+    monkeypatch.setattr(s.time, "sleep", lambda seconds: None)
+    monkeypatch.delenv("EVAL_DOC_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-6-luna")
+    out = tmp_path / "m" / "studio.md"
+    a = argparse.Namespace(api="http://x", task_id="be-x-1", repository="mes", out=str(out), stop_worker="",
+                           golden=str(golden_path), confirm_live=True, flow="generate", register_only=False, provider="openai")
+    no_openrouter = lambda: pytest.fail("openai 스택에서는 OpenRouter 를 조회하지 않는다")
+    assert s.run(a, check_budget=no_openrouter, read_usage=no_openrouter) == 0
+    record = json.loads(out.with_suffix(".calls.json").read_text())
+    assert record["provider"] == "openai" and "openrouter_usage_before" not in record and record["status"] == "ok"
+    monkeypatch.setenv("OPENAI_MODEL", "other")
+    with pytest.raises(m.Refused, match="격리 스택 설정"):
+        s.run(argparse.Namespace(**{**vars(a), "out": str(tmp_path / "n.md")}), check_budget=no_openrouter)
+    assert s.source_target("be-d-13") == ("mes-backend", ["mes_backend"]) and s.source_target("petstore-01") == ("jpetstore", [])
+
+
+def test_studio_registers_mes_source_with_analysis_paths(monkeypatch):
+    import io
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "downstream_eval"))
+    import make_studio_doc as s
+
+    posted = []
+
+    def fake(api, method, path, body=None, raw=False):
+        if method == "GET":
+            return 200, []
+        posted.append(body)
+        return 201, {"id": "new", **body}
+
+    monkeypatch.setattr(s, "request", fake)
+    monkeypatch.setattr(s.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b'{"auth_mode":"mock","ai_mode":"mock"}'))
+    a = argparse.Namespace(api="http://x", task_id="be-d-13", repository="mes", register_only=True)
+    assert s.run(a) == 0
+    assert posted == [{"name": "mes-backend", "kind": "local", "repository": "mes", "ref": "HEAD",
+                       "analysis_paths": ["mes_backend"], "prepare_ui": False}]

@@ -10,7 +10,16 @@
 prepare: 고정 커밋 캐시, Maven 의존성(Docker 볼륨), 원본 커밋의 기존 테스트 결과(baseline-tests.json).
 run: 새 체크아웃 → Codex(또는 --agent noop) → 바뀐 파일 기록 → mvn -o test(빌드·회귀) → 합격 테스트 복사 →
      합격 테스트만 mvn -o test → 실행 기록 JSON. 같은 (task, arm, repeat) 기록이 있으면 건너뛴다.
-summarize: 군별 통과 합·회귀·빌드 오류·범위 밖 수정·토큰·시간·판정 문구(summary.md, summary.json).
+summarize: 군별 통과 합·회귀·빌드 오류·범위 밖 수정·바뀐 파일 0개·토큰·시간·판정 문구(summary.md, summary.json).
+
+대상 저장소 프로필(PROFILES): 과제 id 가 petstore-* 면 jpetstore(Maven), be-* 면 StandardMES 백엔드(Gradle,
+docs/downstream-coding-eval-mes-preregistration.md). prepare·summarize 는 --target mes 로 고른다.
+MES 는 원본에 테스트가 없어 기준선이 비어 있고 회귀는 항상 0이다. 컴파일 실패는 build_error 로 센다.
+
+  backend/.venv/bin/python scripts/downstream_eval/run_agent.py prepare --target mes
+  backend/.venv/bin/python scripts/downstream_eval/run_agent.py run --task be-d-13 --arm studio --repeat 1 \
+      --doc <문서.md> --out-root .research/downstream-eval-mes/runs
+  backend/.venv/bin/python scripts/downstream_eval/run_agent.py summarize --target mes --out-root .research/downstream-eval-mes/runs
 """
 
 import argparse
@@ -57,6 +66,50 @@ M2_VOLUME = "dse-m2-runner"
 MVN_TIMEOUT = 20 * 60
 ACCEPTANCE_PACKAGE = "org.mybatis.jpetstore.acceptance"
 CONTAMINATION_MARKERS = ["kosa_final", ".research", "acceptance", "downstream"]
+
+# StandardMES 백엔드(docs/downstream-coding-eval-mes-preregistration.md). 저장소 루트 기준 경로를 쓴다.
+RESEARCH_MES = PRJ / ".research" / "downstream-eval-mes"
+GRADLE_INIT = RESEARCH_MES / "gradle-init"
+# 체크아웃 밖에서 마운트하는 init script. (1) 테스트 실패가 빌드를 멈추지 않게 한다(mvn -Dmaven.test.failure.ignore=true 역할).
+# (2) 테스트마다 "클래스\t메서드\t결과" 를 남긴다. Gradle JUnit XML 은 @DisplayName·@ParameterizedTest 의 표시 이름을
+# name 으로 써서 메서드와 맞출 수 없다(2026-12-09 확인). 이 파일의 이름은 surefire 와 같은 꼴("m()", "p(int)[1]")이다.
+GRADLE_INIT_SCRIPT = r"""allprojects {
+    tasks.withType(Test).configureEach { task ->
+        ignoreFailures = true
+        def results = task.project.layout.buildDirectory.file("test-results/" + task.name + "/harness-results.tsv").get().asFile
+        doFirst { results.parentFile.mkdirs(); results.delete() }
+        afterTest { desc, result ->
+            def type = result.resultType.toString()
+            def status = type == "SUCCESS" ? "pass" : type == "SKIPPED" ? "skipped" : result.exception instanceof AssertionError ? "fail" : "error"
+            synchronized (results) { results << desc.className + "\t" + desc.name + "\t" + status + "\n" }
+        }
+    }
+}
+"""
+PROFILES = {
+    "jpetstore": {
+        "name": "jpetstore", "repo_url": REPO_URL, "cache": CACHE, "research": RESEARCH, "baseline": BASELINE,
+        "acceptance_root": ACCEPTANCE_ROOT, "pilot": PILOT, "main_tasks": MAIN_TASKS, "spare_tasks": [],
+        "build": "maven", "image": IMAGE, "volume": M2_VOLUME, "subdir": "", "acceptance_package": ACCEPTANCE_PACKAGE,
+        "build_outputs": None, "verdict_metric": "regressions",
+    },
+    "mes": {
+        "name": "mes", "repo_url": "https://github.com/uzini-1412/standard-single-process-mes.git",
+        "cache": RESEARCH / "cache" / "standard-single-process-mes.git", "research": RESEARCH_MES,
+        "baseline": RESEARCH_MES / "baseline-tests.json", "acceptance_root": HERE / "acceptance_mes",
+        "pilot": "be-d-13", "main_tasks": ["be-b-37", "be-c-12", "be-b-24", "be-e-24"], "spare_tasks": ["be-d-07", "be-a-01"],
+        "build": "gradle", "image": "eclipse-temurin:21-jdk", "volume": os.environ.get("DSE_GRADLE_VOLUME", "dse-gradle-mes"), "subdir": "mes_backend/mes",
+        "acceptance_package": "com.mes.acceptance",
+        "build_outputs": ("mes_backend/mes/build/", "mes_backend/mes/.gradle/", ".gradle/"),
+        # 사전 등록 §6: 원본에 테스트가 없어 회귀 대신 빌드 오류 수로 판정한다.
+        "verdict_metric": "build_errors",
+    },
+}
+ALL_TASKS = [t for p in PROFILES.values() for t in [p["pilot"], *p["main_tasks"], *p["spare_tasks"]]]
+
+
+def profile_of(task):
+    return PROFILES["mes" if task.startswith("be-") else "jpetstore"]
 WORST = ["pass", "skipped", "fail", "error"]  # 같은 테스트 id 가 여러 번 나오면 뒤쪽(나쁜 쪽)을 쓴다
 
 
@@ -79,8 +132,21 @@ def parse_surefire(report_dir):
     return results
 
 
-def is_acceptance(test_id):
-    return test_id.startswith(ACCEPTANCE_PACKAGE + ".")
+def parse_gradle_results(path):
+    """GRADLE_INIT_SCRIPT 가 남긴 TSV → {"클래스#메서드": pass|fail|error|skipped}. 파일이 없으면 빈 dict."""
+    results = {}
+    if not Path(path).exists():
+        return results
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        cls, name, status = line.split("\t")
+        test_id = f"{cls}#{name}"
+        if WORST.index(status) >= WORST.index(results.get(test_id, "pass")):
+            results[test_id] = status
+    return results
+
+
+def is_acceptance(test_id, package=ACCEPTANCE_PACKAGE):
+    return test_id.startswith(package + ".")
 
 
 def expected_acceptance(files_root):
@@ -97,16 +163,16 @@ def expected_acceptance(files_root):
     return ids
 
 
-def acceptance_results(expected, results):
+def acceptance_results(expected, results, package=ACCEPTANCE_PACKAGE):
     """기대 id 별 결과(missing 포함)와 보고서에만 있는 합격 패키지 테스트."""
     out, matched = {}, set()
     for test_id in expected:
         cls, method = test_id.split("#", 1)
-        hits = [k for k in results if is_acceptance(k) and _same_test(k, cls, method)]
+        hits = [k for k in results if is_acceptance(k, package) and _same_test(k, cls, method)]
         matched.update(hits)
         out[test_id] = max((results[k] for k in hits), key=WORST.index) if hits else "missing"
     for test_id, status in results.items():
-        if is_acceptance(test_id) and test_id not in matched:
+        if is_acceptance(test_id, package) and test_id not in matched:
             out[test_id] = status
     return out
 
@@ -154,13 +220,16 @@ def read_allowed(path):
     return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
 
 
-def is_build_output(path):
+def is_build_output(path, prefixes=None):
+    """prefixes: 프로필의 빌드 산출물 경로(MES Gradle). 없으면 Maven target/."""
+    if prefixes:
+        return path.startswith(tuple(prefixes))
     return path.startswith("target/") or "/target/" in path
 
 
-def out_of_scope(changed, patterns):
+def out_of_scope(changed, patterns, build_outputs=None):
     compiled = [glob_regex(p) for p in patterns]
-    return [p for p in changed if not is_build_output(p) and not any(c.match(p) for c in compiled)]
+    return [p for p in changed if not is_build_output(p, build_outputs) and not any(c.match(p) for c in compiled)]
 
 
 def judge(agent, build_ok, acceptance):
@@ -253,27 +322,33 @@ def load_records(out_root):
     records = {}
     for path in sorted(Path(out_root).glob("*/*.json")):
         match = RECORD_NAME.match(path.name)
-        if match and path.parent.name in TASKS:
+        if match and path.parent.name in ALL_TASKS:
             records[(path.parent.name, match.group(1), int(match.group(2)))] = json.loads(path.read_text(encoding="utf-8"))
     return records
 
 
-def summarize(records, repeats=REPEATS):
+def summarize(records, repeats=REPEATS, profile=None):
     """본 평가 4과제 × 2군 × repeats 를 분모로 둔다. 기록 없는 실행은 실패. 파일럿은 따로."""
+    profile = profile or PROFILES["jpetstore"]
+    main_tasks, pilot_task = profile["main_tasks"], profile["pilot"]
+
     def row(task, arm, rep):
         rec = records.get((task, arm, rep))
         if rec is None:
             return {"task": task, "arm": arm, "repeat": rep, "pass": False, "failure_reason": "no_record",
                     "acceptance": {}, "regressions": [], "regressions_measurable": False, "build_ok": None,
-                    "out_of_scope_files": [], "tokens": {}, "wall_seconds": None}
+                    "out_of_scope_files": [], "changed_file_count": None, "tokens": {}, "wall_seconds": None}
+        changed = rec.get("changed_file_count")
+        if changed is None and rec.get("doc"):  # changed_file_count 이전 기록. 문서 생성 실패 기록(doc 없음)은 세지 않는다
+            changed = len(rec.get("changed_files", []))
         return {"task": task, "arm": arm, "repeat": rep, "pass": rec["pass"], "failure_reason": rec["failure_reason"],
                 "acceptance": rec["acceptance"], "regressions": rec["regressions"],
                 "regressions_measurable": rec["regressions_measurable"], "build_ok": rec["build_ok"],
-                "out_of_scope_files": rec["out_of_scope_files"], "tokens": rec["agent"].get("tokens") or {},
-                "wall_seconds": rec["wall_seconds"]}
+                "out_of_scope_files": rec["out_of_scope_files"], "changed_file_count": changed,
+                "tokens": rec["agent"].get("tokens") or {}, "wall_seconds": rec["wall_seconds"]}
 
-    rows = [row(t, a, r) for t in MAIN_TASKS for a in ARMS for r in range(1, repeats + 1)]
-    pilot = [row(PILOT, a, r) for a in ARMS for r in range(1, repeats + 1) if (PILOT, a, r) in records]
+    rows = [row(t, a, r) for t in main_tasks for a in ARMS for r in range(1, repeats + 1)]
+    pilot = [row(pilot_task, a, r) for a in ARMS for r in range(1, repeats + 1) if (pilot_task, a, r) in records]
     arms = {}
     for arm in ARMS:
         mine = [r for r in rows if r["arm"] == arm]
@@ -284,6 +359,7 @@ def summarize(records, repeats=REPEATS):
             "regressions_unmeasurable": sum(not r["regressions_measurable"] for r in mine),
             "build_errors": sum(r["build_ok"] is False for r in mine),
             "out_of_scope_files": sum(len(r["out_of_scope_files"]) for r in mine),
+            "no_change": sum(r["changed_file_count"] == 0 for r in mine),
             "no_record": sum(r["failure_reason"] == "no_record" for r in mine),
             "tokens": {k: sum(r["tokens"].get(k, 0) for r in mine) for k in ("input", "cached", "output", "reasoning")},
             "wall_seconds": round(sum(r["wall_seconds"] or 0 for r in mine), 1),
@@ -298,10 +374,11 @@ def summarize(records, repeats=REPEATS):
     if missing == len(rows):
         judged = "미실행"
     else:
-        judged = verdict(s["pass"], l["pass"], s["regressions"], l["regressions"])
+        metric = profile["verdict_metric"]
+        judged = verdict(s["pass"], l["pass"], s[metric], l[metric])
         if missing:
             judged += f" (미완료: 기록 없는 실행 {missing}회를 실패로 셈)"
-    return {"label": "탐색적 결과", "verdict": judged,
+    return {"label": "탐색적 결과", "target": profile["name"], "verdict_metric": profile["verdict_metric"], "verdict": judged,
             "arms": arms, "acceptance_by_test": tests, "runs": rows, "pilot_runs": pilot}
 
 
@@ -310,12 +387,15 @@ def to_markdown(summary):
     lines = [
         "# 하위 코딩 평가 결과 (탐색적 결과)", "",
         f"판정: **{summary['verdict']}** (사전 등록 §7. 통계적 유의성을 주장하지 않는다)", "",
+        *([f"대상: {summary['target']}. 판정의 회귀 조건은 빌드 오류 수로 대신한다(MES 사전 등록 §6).", ""]
+          if summary.get("verdict_metric") == "build_errors" else []),
         "| 지표 | Studio | 단독 LLM |", "| --- | --- | --- |",
         f"| 통과 (0~{s['runs']}) | {s['pass']} | {l['pass']} |",
         f"| 기존 테스트 회귀 합 | {s['regressions']} | {l['regressions']} |",
         f"| 회귀 측정 불가 실행 | {s['regressions_unmeasurable']} | {l['regressions_unmeasurable']} |",
         f"| 빌드 오류 | {s['build_errors']} | {l['build_errors']} |",
         f"| 요청 범위 밖 파일 수정 | {s['out_of_scope_files']} | {l['out_of_scope_files']} |",
+        f"| 바뀐 파일 0개 실행 | {s['no_change']} | {l['no_change']} |",
         f"| 기록 없는 실행(실패로 셈) | {s['no_record']} | {l['no_record']} |",
         f"| 토큰 입력/캐시/출력/추론 | {_tokens(s['tokens'])} | {_tokens(l['tokens'])} |",
         f"| 벽시계 합(초) | {s['wall_seconds']} | {l['wall_seconds']} |", "",
@@ -351,18 +431,19 @@ def commit_of_task(task):
     return load_task(task)[1]
 
 
-def ensure_cache(commit):
-    if not CACHE.exists():
-        CACHE.parent.mkdir(parents=True, exist_ok=True)
-        sh(["git", "clone", "-q", "--bare", REPO_URL, str(CACHE)])
-    if subprocess.run(["git", "--git-dir", str(CACHE), "cat-file", "-e", commit + "^{commit}"]).returncode:
-        sh(["git", "--git-dir", str(CACHE), "fetch", "-q", "origin", commit])
+def ensure_cache(commit, cache=None, url=REPO_URL):
+    cache = cache or CACHE
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        sh(["git", "clone", "-q", "--bare", url, str(cache)])
+    if subprocess.run(["git", "--git-dir", str(cache), "cat-file", "-e", commit + "^{commit}"]).returncode:
+        sh(["git", "--git-dir", str(cache), "fetch", "-q", "origin", commit])
 
 
-def make_workspace(commit, work_root):
+def make_workspace(commit, work_root, cache=None):
     """캐시에서 git archive 로 풀고, 히스토리 없는 기준 커밋 1개를 만든다. (경로, 기준 커밋)"""
     ws = Path(tempfile.mkdtemp(prefix="ws-", dir=work_root))
-    archive = subprocess.run(["git", "--git-dir", str(CACHE), "archive", "--format=tar", commit],
+    archive = subprocess.run(["git", "--git-dir", str(cache or CACHE), "archive", "--format=tar", commit],
                              check=True, capture_output=True).stdout
     subprocess.run(["tar", "-x", "-C", str(ws)], input=archive, check=True)
     ident = ["-c", "user.name=dev", "-c", "user.email=dev@localhost"]
@@ -372,12 +453,12 @@ def make_workspace(commit, work_root):
     return ws, sh(["git", "-C", str(ws), "rev-parse", "HEAD"]).strip()
 
 
-def changed_files(ws, base):
-    """기준 커밋 대비 바뀐 파일(에이전트가 커밋했어도 잡힌다). target/ 제외. diff 텍스트도 반환."""
+def changed_files(ws, base, build_outputs=None):
+    """기준 커밋 대비 바뀐 파일(에이전트가 커밋했어도 잡힌다). 빌드 산출물(target/ 등) 제외. diff 텍스트도 반환."""
     sh(["git", "-C", str(ws), "add", "-A"])
     names = sh(["git", "-C", str(ws), "-c", "core.quotepath=false", "diff", "--cached", "--name-only", "-z", base])
     diff = sh(["git", "-C", str(ws), "diff", "--cached", "--binary", base])
-    return sorted(p for p in names.split("\0") if p and not is_build_output(p)), diff
+    return sorted(p for p in names.split("\0") if p and not is_build_output(p, build_outputs)), diff
 
 
 def mvn(ws, args, log_path, network="none", timeout=MVN_TIMEOUT):
@@ -391,13 +472,35 @@ def mvn(ws, args, log_path, network="none", timeout=MVN_TIMEOUT):
             return None
 
 
+def gradle(ws, profile, args, log_path, network="none", timeout=MVN_TIMEOUT):
+    """원본 gradlew 를 bash 로 돌린다(chmod +x 는 체크아웃의 파일 모드를 바꿔 바뀐 파일로 잡힌다).
+    테스트 실패는 빌드를 멈추지 않는다(GRADLE_INIT_SCRIPT). exit 가 0이 아니면 컴파일 등 빌드 실패다."""
+    GRADLE_INIT.mkdir(parents=True, exist_ok=True)
+    (GRADLE_INIT / "ignore-test-failures.gradle").write_text(GRADLE_INIT_SCRIPT, encoding="utf-8")
+    cmd = ["docker", "run", "--rm", "--network", network, "-v", f"{profile['volume']}:/root/.gradle", "-v", f"{ws}:/ws",
+           "-v", f"{GRADLE_INIT}:/harness:ro", "-w", f"/ws/{profile['subdir']}", profile["image"],
+           "bash", "gradlew", "--no-daemon", "--init-script", "/harness/ignore-test-failures.gradle", *args]
+    with open(log_path, "w", encoding="utf-8") as log:
+        try:
+            return subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            log.write(f"\n[harness] gradle timeout {timeout}s\n")
+            return None
+
+
 # mybatis-parent 의 rewrite:run(미사용 import 제거)은 -o 를 따르지 않고 POM 을 내려받으려다 실패한다. 테스트 결과와 무관한 정리 단계라 끈다.
 REWRITE_SKIP = "-Drewrite.skip=true"
 OFFLINE_MISSING = re.compile(r"offline mode|has not been downloaded from it before", re.I)
 
 
-def build_and_test(ws, log_path, extra=()):
-    """mvn -o test (테스트 실패는 빌드를 멈추지 않음). (exit, surefire 결과)."""
+def build_and_test(ws, log_path, extra=(), profile=None):
+    """mvn -o test / gradlew test --offline (테스트 실패는 빌드를 멈추지 않음). (exit, JUnit XML 결과)."""
+    profile = profile or PROFILES["jpetstore"]
+    if profile["build"] == "gradle":
+        reports = ws / profile["subdir"] / "build" / "test-results" / "test"
+        shutil.rmtree(reports, ignore_errors=True)
+        code = gradle(ws, profile, ["test", "--offline", *extra], log_path)
+        return code, parse_gradle_results(reports / "harness-results.tsv")
     reports = ws / "target" / "surefire-reports"
     shutil.rmtree(reports, ignore_errors=True)
     code = mvn(ws, ["-o", "-Dmaven.test.failure.ignore=true", REWRITE_SKIP, *extra, "test"], log_path)
@@ -464,7 +567,67 @@ def run_codex(ws, prompt, events_path, stderr_path):
 
 # ---------- 명령 ----------
 
+PREPARE_TESTS = {  # MES prepare 용 임시 테스트. 테스트 의존성을 볼륨에 받고 오프라인 실행을 확인한 뒤 지운다
+    "PrepareDependencyTest": "class PrepareDependencyTest {\n    @Test\n    void runs() {}\n}\n",
+    "PrepareContextTest": "@SpringBootTest\nclass PrepareContextTest {\n    @Test\n    void contextLoads() {}\n}\n",
+}
+PREPARE_PACKAGE = "com.mes.harnessprepare"
+
+
+def write_prepare_tests(ws, profile):
+    root = ws / profile["subdir"] / "src" / "test" / "java" / PREPARE_PACKAGE.replace(".", "/")
+    root.mkdir(parents=True)
+    imports = ("import org.junit.jupiter.api.Test;\n"
+               "import org.springframework.boot.test.context.SpringBootTest;\n\n")
+    for name, body in PREPARE_TESTS.items():
+        (root / f"{name}.java").write_text(f"package {PREPARE_PACKAGE};\n\n{imports}{body}", encoding="utf-8")
+
+
+def prepare_gradle(args, profile):
+    """MES: 임시 테스트로 온라인 test(테스트 의존성까지 볼륨에) → 같은 임시 테스트로 오프라인 test 확인 →
+    원본 그대로 오프라인 기준선(테스트 없음, 빈 결과)."""
+    commit = commit_of_task(profile["pilot"])
+    ensure_cache(commit, profile["cache"], profile["repo_url"])
+    logs = profile["research"] / "prepare-logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    sh(["docker", "volume", "create", profile["volume"]])
+    checks = {}
+    for label, network in (("online", "bridge"), ("offline-check", "none")):
+        ws, _ = make_workspace(commit, args.work_root, profile["cache"])
+        try:
+            write_prepare_tests(ws, profile)
+            reports = ws / profile["subdir"] / "build" / "test-results" / "test"
+            extra = [] if network == "bridge" else ["--offline"]
+            code = gradle(ws, profile, ["test", *extra], logs / f"{label}.log", network=network)
+            results = parse_gradle_results(reports / "harness-results.tsv")
+        finally:
+            shutil.rmtree(ws, ignore_errors=True)
+        checks[label] = {"exit": code, "tests": results}
+        dependency = [s for t, s in results.items() if t.startswith(f"{PREPARE_PACKAGE}.PrepareDependencyTest#runs")]
+        if code != 0 or dependency != ["pass"]:
+            raise Refused(f"{label} 준비 실패(exit {code}, {results}). {logs / (label + '.log')}")
+    ws, _ = make_workspace(commit, args.work_root, profile["cache"])
+    try:  # 실제 실행과 같은 조건(--network none, --offline). 원본에는 테스트가 없다(사전 등록 §2)
+        started = time.monotonic()
+        code, results = build_and_test(ws, logs / "baseline-offline.log", profile=profile)
+        if code != 0:
+            raise Refused(f"오프라인 기준선 빌드 실패(exit {code}). {logs / 'baseline-offline.log'}")
+    finally:
+        shutil.rmtree(ws, ignore_errors=True)
+    counts = {s: sum(v == s for v in results.values()) for s in WORST}
+    baseline = {"target": profile["name"], "commit": commit, "image": profile["image"], "volume": profile["volume"],
+                "created_at": now(), "seconds": round(time.monotonic() - started, 1), "counts": counts,
+                "total": len(results), "tests": results, "prepare_checks": checks}
+    write_json(profile["baseline"], baseline)
+    print(f"baseline {len(results)} tests {counts}; prepare checks "
+          f"{ {k: v['tests'] for k, v in checks.items()} } -> {profile['baseline']}")
+    return 0
+
+
 def prepare(args):
+    profile = PROFILES[getattr(args, "target", "jpetstore")]
+    if profile["build"] == "gradle":
+        return prepare_gradle(args, profile)
     commit = commit_of_task(PILOT)
     ensure_cache(commit)
     RESEARCH.mkdir(parents=True, exist_ok=True)
@@ -497,6 +660,7 @@ def prepare(args):
 
 def run(args):
     task, arm, rep = args.task, args.arm, args.repeat
+    profile = profile_of(task)
     out_root = Path(args.out_root)
     rec_path = out_root / task / f"{arm}-r{rep}.json"
     marker = rec_path.with_suffix(".started")
@@ -522,44 +686,46 @@ def run(args):
     elif marker.exists():
         raise Refused(f"{marker} 가 있습니다(이전 실행이 중간에 멈춤). 하네스 결함이면 --rerun-harness-fault 사유 로 다시 실행합니다.")
 
-    acceptance_dir = Path(args.acceptance_root) / task
+    acceptance_dir = Path(args.acceptance_root or profile["acceptance_root"]) / task
     if not (acceptance_dir / "files").is_dir() or not (acceptance_dir / "allowed_paths.txt").exists():
         raise Refused(f"{acceptance_dir} 에 files/ 와 allowed_paths.txt 가 필요합니다.")
     expected = expected_acceptance(acceptance_dir / "files")
     if not expected:
         raise Refused(f"{acceptance_dir}/files 에 *AcceptanceTest 의 @Test 가 없습니다.")
-    if not BASELINE.exists():
-        raise Refused("baseline-tests.json 이 없습니다. prepare 를 먼저 실행하세요.")
-    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    if not profile["baseline"].exists():
+        raise Refused(f"{profile['baseline']} 이 없습니다. prepare --target {profile['name']} 를 먼저 실행하세요.")
+    baseline = json.loads(profile["baseline"].read_text(encoding="utf-8"))
     commit = commit_of_task(task)
     if baseline["commit"] != commit:
         raise Refused("기준선 커밋이 과제 커밋과 다릅니다.")
-    sh(["docker", "volume", "inspect", M2_VOLUME])
+    sh(["docker", "volume", "inspect", profile["volume"]])
     doc = Path(args.doc).read_text(encoding="utf-8")
 
     rec_path.parent.mkdir(parents=True, exist_ok=True)
     stem = rec_path.with_suffix("")
     started_at, started = now(), time.monotonic()
     write_json(marker, {"started_at": started_at, "pid": os.getpid()})
-    ws, base = make_workspace(commit, args.work_root)
+    ws, base = make_workspace(commit, args.work_root, profile["cache"])
     try:
         if args.agent == "codex":
             agent, contaminated = run_codex(ws, INSTRUCTION + "\n\n" + doc, f"{stem}.events.jsonl", f"{stem}.stderr.log")
         else:
             agent, contaminated = {"mode": "noop", "exit": 0, "timed_out": False, "error": None, "model": None,
                                    "effort": None, "tokens": {}, "model_rejected": False}, []
-        changed, diff = changed_files(ws, base)
+        changed, diff = changed_files(ws, base, profile["build_outputs"])
         Path(f"{stem}.diff").write_text(diff, encoding="utf-8")
-        scope = out_of_scope(changed, read_allowed(acceptance_dir / "allowed_paths.txt"))
+        scope = out_of_scope(changed, read_allowed(acceptance_dir / "allowed_paths.txt"), profile["build_outputs"])
 
-        build_exit, existing = build_and_test(ws, f"{stem}.mvn-build.log")
+        tool = "mvn" if profile["build"] == "maven" else "gradle"
+        build_exit, existing = build_and_test(ws, f"{stem}.{tool}-build.log", profile=profile)
         build_ok = build_exit == 0
-        build_log = Path(f"{stem}.mvn-build.log").read_text(encoding="utf-8", errors="replace")
+        build_log = Path(f"{stem}.{tool}-build.log").read_text(encoding="utf-8", errors="replace")
         shutil.copytree(acceptance_dir / "files", ws, dirs_exist_ok=True)
-        acc_exit, acc_results = build_and_test(
-            ws, f"{stem}.mvn-acceptance.log",
-            ["-Dtest=" + ACCEPTANCE_PACKAGE.replace(".", "/") + "/*", "-Dsurefire.failIfNoSpecifiedTests=false"])
-        acceptance = acceptance_results(expected, acc_results)
+        package = profile["acceptance_package"]
+        only_acceptance = (["--tests", package + ".*"] if tool == "gradle" else
+                           ["-Dtest=" + package.replace(".", "/") + "/*", "-Dsurefire.failIfNoSpecifiedTests=false"])
+        acc_exit, acc_results = build_and_test(ws, f"{stem}.{tool}-acceptance.log", only_acceptance, profile)
+        acceptance = acceptance_results(expected, acc_results, package)
         conflicts = read_conflicts(acceptance_dir / "request_conflicts.txt")
         regressed, missing = regressions(baseline["tests"], existing, conflicts) if build_ok else ([], [])
         conflict_results = {t: existing.get(t, "missing") for t in conflicts} if build_ok else {}
@@ -568,14 +734,16 @@ def run(args):
             "task": task, "arm": arm, "repeat": rep, "doc": str(args.doc),
             "doc_sha256": hashlib.sha256(doc.encode("utf-8")).hexdigest(), "doc_chars": len(doc),
             "started_at": started_at, "wall_seconds": None, "workspace": ws.name, "base_commit": commit,
-            "agent": agent, "changed_files": changed, "out_of_scope_files": scope,
+            "agent": agent, "changed_files": changed, "changed_file_count": len(changed), "out_of_scope_files": scope,
             "build_ok": build_ok, "build_exit": build_exit,
             "build_offline_missing": bool(OFFLINE_MISSING.search(build_log)) if not build_ok else False,
             "acceptance_build_exit": acc_exit, "acceptance": acceptance,
             "acceptance_all_pass": bool(acceptance) and all(v == "pass" for v in acceptance.values()),
             "regressions": regressed, "request_conflict_results": conflict_results, "baseline_tests_missing": missing, "regressions_measurable": build_ok,
             "pass": passed, "failure_reason": reason, "contamination": contaminated, "rerun": rerun,
-            "harness": {"instruction": INSTRUCTION, "image": IMAGE, "m2_volume": M2_VOLUME, "agent_timeout": AGENT_TIMEOUT},
+            "harness": {"instruction": INSTRUCTION, "image": profile["image"],
+                        ("m2_volume" if tool == "mvn" else "gradle_volume"): profile["volume"], "agent_timeout": AGENT_TIMEOUT,
+                        "target": profile["name"]},
         }
         record["wall_seconds"] = round(time.monotonic() - started, 1)
         write_json(rec_path, record)
@@ -614,7 +782,7 @@ def record_doc_failure(args):
 
 def summarize_cmd(args):
     out_root = Path(args.out_root)
-    summary = summarize(load_records(out_root), args.repeats)
+    summary = summarize(load_records(out_root), args.repeats, PROFILES[args.target])
     write_json(out_root / "summary.json", summary)
     (out_root / "summary.md").write_text(to_markdown(summary), encoding="utf-8")
     a = summary["arms"]
@@ -638,24 +806,26 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prepare")
+    p.add_argument("--target", choices=sorted(PROFILES), default="jpetstore")
     p.add_argument("--work-root", default=tempfile.gettempdir())
     p = sub.add_parser("run")
-    p.add_argument("--task", required=True, choices=TASKS)
+    p.add_argument("--task", required=True, choices=ALL_TASKS)
     p.add_argument("--arm", required=True, choices=ARMS)
     p.add_argument("--repeat", required=True, type=int, choices=range(1, REPEATS + 1))
     p.add_argument("--doc", required=True, help="코딩 에이전트에 줄 Markdown 문서")
     p.add_argument("--out-root", required=True)
     p.add_argument("--agent", choices=["codex", "noop"], default="codex", help="noop: 에이전트 단계를 건너뛰고 채점 경로만 확인")
-    p.add_argument("--acceptance-root", default=str(ACCEPTANCE_ROOT))
+    p.add_argument("--acceptance-root", help="기본: 프로필의 합격 테스트 루트(acceptance/ 또는 acceptance_mes/)")
     p.add_argument("--work-root", default=tempfile.gettempdir(), help="체크아웃을 만들 위치(평가를 드러내지 않는 경로)")
     p.add_argument("--keep-workspace", action="store_true")
     p.add_argument("--rerun-harness-fault", metavar="사유", help="하네스 결함으로 무효가 된 실행을 한 번만 다시 실행")
     p = sub.add_parser("record-doc-failure", help="문서 생성 실패 과제를 불합격 기록으로 남긴다")
-    p.add_argument("--task", required=True, choices=TASKS)
+    p.add_argument("--task", required=True, choices=ALL_TASKS)
     p.add_argument("--arm", required=True, choices=ARMS)
     p.add_argument("--calls", required=True, help="실패한 생성 호출 기록(.calls.json / .call.json)")
     p.add_argument("--out-root", required=True)
     p = sub.add_parser("summarize")
+    p.add_argument("--target", choices=sorted(PROFILES), default="jpetstore")
     p.add_argument("--out-root", required=True)
     p.add_argument("--repeats", type=int, default=REPEATS)
     args = parser.parse_args(argv)

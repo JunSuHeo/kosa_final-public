@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [MES 하위 코딩 평가](2026-12-09-mes-downstream-eval/README.md)
 - [유료 지표 4묶음 측정(수정 보존·역할 검토 토큰·끝까지 시간·PDF 분석)](2026-12-09-paid-metrics/README.md)
 - [게시 업무 대화 시작의 게시 모델 일치 검사 제거](2026-12-09-drop-publication-model-check/README.md)
 - [동결본 야간 검증(회귀·검색 재현·하위 코딩 평가·인용 recall)](2026-12-09-overnight-eval/README.md)
@@ -53,4 +54,5 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [재정렬 후보 40개 측정](2026-12-08-retrieval-rerank-top40/README.md)
 - [재정렬 2회 합치기 측정](2026-12-08-retrieval-rerank-twice/README.md)
 - [검토 근거 Playwright 테스트 기대값 갱신](2026-12-09-fix-role-review-evidence-tests/README.md)
+- [무료 지표 5종 측정](2026-12-09-free-metrics/README.md)
 - [현업 페르소나 사용성 테스트(시뮬레이션)](2026-12-09-persona-usability-test/README.md)
