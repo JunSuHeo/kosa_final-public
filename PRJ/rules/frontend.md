@@ -209,7 +209,7 @@ Wireframes의 상세 시안은 연결된 요소로 화면을 이동한다. 동�
 
 ## MES 원본 UI
 
-MES `ui_runtime.required=true, protocol=2`는 썸네일·상세·직접 편집에서 같은 원본을 사용한다. `SourceUiFrame`은 오류·8초 무응답을 재시도 안내로 표시하며 이 모드에서는 WirePage로 대체하지 않는다. `SourceSettings`가 ui_preparation을 폴링하고 준비 전 게시를 차단하며 BusinessHome/Intake도 새 대화를 차단한다. 원본 라벨 직접 편집은 선언된 요소만 선택한다. [계약](../docs/spec/native-ui.md) 참조.
+MES `ui_runtime.required=true, protocol=2`는 썸네일·상세·직접 편집에서 같은 원본을 사용한다. `SourceUiFrame`은 오류·8초 무응답을 재시도 안내로 표시하며 이 모드에서는 WirePage로 대체하지 않는다. `SourceSettings`가 ui_preparation을 폴링하고 준비 전 게시를 차단하며 BusinessHome/Intake도 새 대화를 차단한다. 홈의 `sourceAvailable`은 게시 여부와 원본 UI 준비만 보며 게시본 모델과 현재 AI 설정의 일치는 비교하지 않는다. 원본 라벨 직접 편집은 선언된 요소만 선택한다. [계약](../docs/spec/native-ui.md) 참조.
 
 
 ## 저장소 공통 원본 UI 활성화
