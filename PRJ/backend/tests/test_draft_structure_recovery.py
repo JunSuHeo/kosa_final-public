@@ -114,3 +114,21 @@ def test_display_grid_recovers_missing_text_fields_and_explicit_policy_successor
     assert [(f["id"], f["label"], f["type"]) for f in sim["fields"]] == [("pick", "", "text"), ("date", "예정일", "text")]
     assert sim["tables"][0]["policy_ids"] == ["new"]
     assert not draft_structure.repair_display_tables(plan, screens)
+
+
+def test_scenario_table_reference_by_block_id_is_relinked_only_when_unique():
+    sim = dict(tables=[dict(id="sim-plan-list-table", block_id="table-plan-list-fixture", field_ids=[], rows=[], select_when={"mode": "all", "conditions": []})])
+    case = dict(id="case", status="unsupported", reason="", tables=[dict(table_id="table-plan-list-fixture", rows=[])],
+                expected_tables=[dict(table_id="table-plan-list-fixture", rows=[]), dict(table_id="sim-plan-list-table", rows=[])])
+    snapshot = {"flow": {"nodes": [{"id": "s", "type": "start", "x": 0, "y": 0}, {"id": "e", "type": "end", "x": 1, "y": 0}],
+                         "edges": [{"id": "a", "source": "s", "target": "e", "label": ""}]}, "screens": [],
+                "planning": {"policies": [], "scenarios": [case], "simulation": sim}}
+    fixed, notes = draft_structure.repair_structure(snapshot)
+    assert notes == ["검수 시나리오의 모의 표 연결"]
+    fixed_case = fixed["planning"]["scenarios"][0]
+    assert fixed_case["tables"][0]["table_id"] == "sim-plan-list-table"
+    assert [t["table_id"] for t in fixed_case["expected_tables"]] == ["sim-plan-list-table"] * 2
+    assert case["tables"][0]["table_id"] == "table-plan-list-fixture"
+    assert draft_structure.repair_structure(fixed) == (fixed, [])
+    sim["tables"].append(dict(id="other", block_id="table-plan-list-fixture", field_ids=[], rows=[], select_when={"mode": "all", "conditions": []}))
+    assert draft_structure.repair_structure(snapshot) == (snapshot, [])

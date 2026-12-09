@@ -264,7 +264,13 @@ def semantic_issues(candidate, findings):
             "확정된 기준을 검수할 수 있는 시나리오 단계와 기대 조건이 필요합니다.",
         }
 
-    return [finding for finding in findings if not (representation_only(finding) or missing_mock_steps_only(finding))]
+    def pack_reference_only(finding):
+        # source_review.source_issues verifies these against base + implementation pack evidence, which this review cannot see.
+        return bool(candidate.get("implementation") and re.search(r"task|implementation|scope", finding["target"], re.I)
+                    and re.search(r"evidence_ids|existing_targets|source_context\.evidence|근거\s*ID|발췌|심볼", finding["message"]))
+
+    return [finding for finding in findings
+            if not (representation_only(finding) or missing_mock_steps_only(finding) or pack_reference_only(finding))]
 
 
 def checklist_findings(result):

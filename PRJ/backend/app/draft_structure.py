@@ -184,6 +184,18 @@ def repair_structure(snapshot, catalog=None):
             table["block_id"] = matches[0]["id"]
             bound.add(table["block_id"])
             notes.append("그리드 변경 시안과 모의 표 연결")
+    table_ids = {t["id"] for t in sim.get("tables", [])}
+    by_block = {}
+    for t in sim.get("tables", []):
+        by_block.setdefault(t["block_id"], []).append(t["id"])
+    relinked = False
+    for case in plan.get("scenarios", []):
+        for ref in [*case.get("tables", []), *case.get("expected_tables", [])]:
+            if ref.get("table_id") not in table_ids and len(by_block.get(ref.get("table_id"), [])) == 1:
+                ref["table_id"] = by_block[ref["table_id"]][0]
+                relinked = True
+    if relinked:
+        notes.append("검수 시나리오의 모의 표 연결")
     for case in plan.get("scenarios",[]):
         if case.get("status","ready") != "ready":
             if case.get("reason","").strip() and any(case.get(k) for k in ("initial","tables","steps","expected_tables")):
