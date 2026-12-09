@@ -47,6 +47,8 @@ def result(stage, ctx):
 
 
 def apply_review_answers(result, ctx):
+    from .business_review import VALIDATE_RULE
+
     planning = ctx["snapshot"].get("planning")
     if planning:
         result["planning"] = copy.deepcopy(planning)
@@ -56,8 +58,12 @@ def apply_review_answers(result, ctx):
         policy = next((p for p in (result.get("planning") or {}).get("policies", [])
                        if p["id"] == row["target"]), None)
         if policy:
+            if answer == VALIDATE_RULE:
+                continue
             policy.update(statement=answer, origin="user", evidence=[{"kind": "message",
                           "id": ctx["request_message_id"], "quote": answer}])
+            if policy["status"] == "unresolved":
+                policy["status"] = "confirmed"
         elif planning and question in result["planning"]["gaps"]:
             result["planning"]["gaps"].remove(question)
             result["prd"]["sections"][0]["content"] += "\n" + answer

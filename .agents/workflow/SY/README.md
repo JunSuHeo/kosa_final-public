@@ -7,6 +7,8 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - 공동 작업은 대표 담당자의 기록과 서로 링크하고 담당 범위를 명시한다.
 
 ## 작업 목록
+- [기획자용 결정 카드와 업무 대화](2026-12-08-planner-decision-copy/README.md)
+- [초안 검토의 중복 결정과 선택형 답변](2026-12-08-checklist-decisions/README.md)
 - [PR #100 E2E 실패 조사와 회귀 수정](2026-12-08-pr100-e2e-regressions/README.md)
 
 - [기획자 IT 상세 검토 탭 숨김](2026-12-08-it-review-visibility/README.md)
@@ -113,3 +115,11 @@ SY가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [기존 그리드 컬럼 추가 시안](2026-12-08-grid-column-preview/README.md)
 
 - [업무대화 필수 결정과 원본 화면 비교](2026-12-08-required-planning-decisions/README.md)
+
+- [결정 카드 모델 연결 오류](2026-12-09-review-model-retry/README.md)
+
+- [날짜 입력 시안의 잘못된 검증 차단](2026-12-09-date-preview-validation/README.md)
+
+- [생산완료예정일을 원본 등록 양식 안에 배치](2026-12-09-inline-completion-date/README.md)
+
+- [결정 카드 배치와 초안 보완](2026-12-09-checklist-follow-up/README.md)

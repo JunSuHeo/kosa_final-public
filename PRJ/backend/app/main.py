@@ -425,7 +425,7 @@ def create_project(inp: ProjectInput, owner: User):
                 context, publication = published_basis(c, inp.source_id, inp.source_publication_id, owner, idea, vector, picks, cached_rerank(idea))
                 if str(inp.code_snapshot_id) != context["snapshot_id"]:
                     raise HTTPException(409, "선택한 업무 기준이 다릅니다. 업무를 다시 선택해 주세요.")
-                consent, scope = publication["consent"], publication["consent_scope"]
+                consent, scope = model_consent(), publication["consent_scope"]
                 initial["design_profile"] = publication["design_profile"]
             else:
                 source, _ = ready_snapshot(c, inp.source_id, inp.code_snapshot_id, owner)
@@ -901,10 +901,17 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
         ).fetchone()
 
 
+class ReviewSelection(Input):
+    part_id: str = Field(min_length=1, max_length=50)
+    option_index: int = Field(ge=0, lt=4, strict=True)
+    detail: str = Field(default="", max_length=1000)
+
+
 class ReviewAnswerInput(Input):
     token: str = Field(pattern=r"^[0-9a-f]{64}$")
-    action: Literal["confirm", "change"]
+    action: Literal["confirm", "change", "select", "defer"]
     answer: str = Field(default="", max_length=1000)
+    selections: list[ReviewSelection] = Field(default_factory=list, max_length=4)
 
 
 class ReviewApplyInput(Input):
@@ -917,14 +924,21 @@ from . import planning_pipeline, simulation_recovery
 
 def needs_business_review(row):
     plan = row["review_answers"].get(business_review.PLAN_KEY, {})
+    has_conflict = row.get("job_id") and any(issue["target"] == "planning-semantic" and issue["severity"] == "blocking"
+                                             for issue in row["issues"])
     return ((not plan.get("simulation_reviewed") and next(simulation_recovery.edit_fields(row["candidate"]), None) is not None) or
-            (settings().ai_mode == "live" and "groups" not in plan) or
+            ("groups" not in plan and (settings().ai_mode == "live" or has_conflict)) or
+            business_review.card_upgrade(row) is not None or
             ("screen_checks" not in plan and bool(screen_review.candidates(row["candidate"]))))
 
 
 def public_review_items(row):
-    return [{key: value for key, value in item.items() if key != "members"}
-            for item in draft_checklist.items(row)]
+    items = []
+    for item in draft_checklist.items(row):
+        parts = [{**part, "options": [{key: value for key, value in option.items() if key != "answer"}
+                                      for option in part["options"]]} for part in item.get("parts", [])]
+        items.append({**{key: value for key, value in item.items() if key != "members"}, "parts": parts})
+    return items
 
 
 @app.post("/api/projects/{project_id}/proposals/{proposal_id}/review/prepare")
@@ -956,6 +970,9 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
             if previous and previous["partial"].get("checklist_token"):
                 rules.extend(a["answer"] for a in (previous["review_answers"] or {}).values()
                              if a.get("status") == "queued" and a.get("answer"))
+                partial = previous["partial"]
+                if partial.get("semantic_validation", {}).get("candidate_hash") == draft_checklist.digest(row["candidate"]):
+                    row["review_conflicts"] = partial.get("checklist_semantic", {}).get("conflicts", [])
         row["semantic_findings"] = planning_pipeline.saved_semantic_issues(c, row) if row.get("job_id") else []
 
     import logging
@@ -984,6 +1001,15 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
         require_code_consent(p)
         if any(current[key] != row[key] for key in ("candidate", "issues", "review_answers")):
             raise HTTPException(409, "초안의 검토 내용이 변경됐어요. 다시 열어 주세요.")
+        upgrade = business_review.card_upgrade(current)
+        if upgrade:
+            if c.execute("SELECT 1 FROM studio_jobs WHERE project_id=%s AND status=ANY(%s)",
+                         (project_id, job_queue.IN_PROGRESS)).fetchone():
+                raise HTTPException(409, "진행 중인 작업이 끝나면 새 검토 목록을 열 수 있어요.")
+        if upgrade == "merge":
+            previous_answers = current["review_answers"]
+            row["review_answers"] = {key: value for key, value in previous_answers.items() if key.startswith("_")}
+            row["review_answers"][draft_checklist.PREVIOUS_REVIEW_ANSWERS] = previous_answers
         if row["candidate"].get("native_ui"):
             catalog = native_ui.catalog_for(c, row["candidate"]["native_ui"])
             for edit in screen_review.optional_field_edits(row["candidate"], catalog):
@@ -1049,8 +1075,9 @@ def revalidate_review(project_id: UUID, proposal_id: UUID, inp: ReviewApplyInput
         row = current_checklist(c, project_id, proposal_id, inp.token)
         latest = c.execute("SELECT base_proposal_id,partial,status,error FROM studio_jobs WHERE project_id=%s "
                            "ORDER BY created_at DESC,id DESC LIMIT 1", (project_id,)).fetchone()
+        validation = draft_checklist.validation_status(row, latest)
         if (any(item["status"] != "confirmed" for item in draft_checklist.items(row))
-                or draft_checklist.validation_status(row, latest)["state"] != "blocked"):
+                or validation["state"] != "blocked" or validation.get("repair_exhausted")):
             raise HTTPException(409, "현재 검토 상태를 다시 확인해 주세요.")
         return start_validation(c, p, row, inp.id, revalidate=True)
 
@@ -1082,13 +1109,36 @@ def save_review_answer(project_id: UUID, proposal_id: UUID, item_id: str, inp: R
         item = next((x for x in draft_checklist.items(row) if x["id"] == item_id), None)
         if not item:
             raise HTTPException(404, "검토 항목을 찾을 수 없습니다.")
+        if inp.action != "select" and inp.selections:
+            raise HTTPException(422, "선택한 업무 기준만 전달해 주세요.")
         if inp.action == "confirm" and (item["blocking"] or inp.answer):
             raise HTTPException(422, "수정이 필요한 항목에 답을 입력해 주세요.")
-        if inp.action == "change" and not inp.answer.strip():
+        answer = inp.answer.strip()
+        if inp.action == "change" and not answer:
             raise HTTPException(422, "반영할 업무 기준을 입력해 주세요.")
+        if inp.action == "defer" and (not item["blocking"] or answer):
+            raise HTTPException(422, "결정이 필요한 항목만 보류할 수 있어요.")
+        if inp.action == "select":
+            parts = item.get("parts", [])
+            selected = {choice.part_id: choice for choice in inp.selections}
+            if answer or not parts or len(parts) != len(inp.selections) or selected.keys() != {part["id"] for part in parts}:
+                raise HTTPException(422, "각 항목의 업무 기준을 선택해 주세요.")
+            sentences = []
+            for part in parts:
+                choice = selected[part["id"]]
+                if choice.option_index >= len(part["options"]):
+                    raise HTTPException(422, "목록에 표시된 보기에서 선택해 주세요.")
+                option = part["options"][choice.option_index]
+                detail = choice.detail.strip()
+                if bool(detail) != bool(option.get("requires_detail")):
+                    raise HTTPException(422, "추가 제한을 지정할 때만 상세 기준을 입력해 주세요.")
+                sentences.append(f"{option['answer']}: {detail}" if detail else option["answer"])
+            answer = "\n".join(sentences)
+            if len(answer) > 1000:
+                raise HTTPException(422, "반영할 업무 기준은 1,000자까지 입력할 수 있어요.")
+        status = {"confirm": "confirmed", "change": "queued", "select": "queued", "defer": "deferred"}[inp.action]
         for member in item.get("members", [item]):
-            row["review_answers"][member["id"]] = {"status": "confirmed" if inp.action == "confirm" else "queued",
-                "answer": inp.answer.strip(), "fingerprint": member["fingerprint"]}
+            row["review_answers"][member["id"]] = {"status": status, "answer": answer, "fingerprint": member["fingerprint"]}
         c.execute("UPDATE studio_proposals SET review_answers=%s WHERE id=%s", (Jsonb(row["review_answers"]), proposal_id))
         return {"items": public_review_items(row), "token": draft_checklist.digest(row["review_answers"])}
 
@@ -1103,7 +1153,10 @@ def apply_review_answers(project_id: UUID, proposal_id: UUID, inp: ReviewApplyIn
                 raise HTTPException(409, "같은 실행 ID가 다른 요청에 사용되었습니다.")
             return job_queue.public_job(previous)
         row = current_checklist(c, project_id, proposal_id, inp.token)
-        answers = draft_checklist.batch(draft_checklist.items(row))
+        items = draft_checklist.items(row)
+        if any(item.get("validation_question") and item["status"] not in {"queued", "confirmed"} for item in items):
+            raise HTTPException(422, "초안 보완에 필요한 답을 모두 저장해 주세요.")
+        answers = draft_checklist.batch(items)
         if not answers:
             raise HTTPException(422, "반영할 변경 사항이 없습니다.")
         request = checklist_evidence.APPLY_PREFIX + "\n\n".join(

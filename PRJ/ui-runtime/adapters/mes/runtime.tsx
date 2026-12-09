@@ -11,6 +11,8 @@ import '../src/styles/index.css';
 let root=createRoot(document.getElementById('root')!);
 let instance=0,renderedEntry:any=null,pendingNavigation:string|null=null,movedAway=false;
 const post=(value:any)=>parent.postMessage(value,'*');
+const completionDateLabel='생산완료예정일';
+const completionDateScreens=catalog.screens.filter(s=>s.kind==='page'&&s.path.endsWith('/ProductionPlanEntryPage.tsx')).map(s=>s.id);
 class Boundary extends React.Component<any,{error:string|null}>{state={error:null};static getDerivedStateFromError(e:any){return{error:String(e.message)}};componentDidCatch(e:any){post({type:'studio-error',message:String(e.message)});}render(){return this.state.error?<p role="alert">원본 화면 오류: {this.state.error}</p>:this.props.children;}}
 const user={staffSq:1,staffNo:'DEMO',staffName:'합성 관리자',userId:'preview',role:'ROLE_ADMIN'};
 function Screen({entry,screen,all}:any){
@@ -49,13 +51,15 @@ function render(id:string,changes:any[],screen:any,all:any,preserve=false){
   }
   const planned=target&&all.find((s:any)=>s.source_screen_id===target.id);
   if(planned&&planned.id!==screen.id){pendingNavigation=planned.id;post({type:'studio-navigate',screenId:planned.id});}
-  if(target&&!planned){movedAway=true;(window as any).__studioChanges=[];(window as any).__studioPlannedPath=null;}
+  if(target&&!planned){movedAway=true;(window as any).__studioChanges=[];(window as any).__studioPlannedPath=null;(window as any).__studioCompletionDate=false;}
  };
  const keep=(!movedAway&&renderedEntry?.id===entry.id)||(preserve&&renderedEntry?.render_app&&entry.render_app);
  if(!keep){instance++;(window as any).__studioConsumed=new Set();}
  renderedEntry=entry;movedAway=false;
  (window as any).__studioPlannedPath=entry.path.slice("mes_fe/src/".length);
  (window as any).__studioChanges=changes;
+ (window as any).__studioCompletionDate=completionDateScreens.includes(id)&&
+  Array.isArray(screen.preview_inputs)&&screen.preview_inputs.includes(completionDateLabel);
  (window as any).__studioHosts=entry.host?.chain||(entry.host?[entry.host]:[]);
  const group=MENU_STRUCTURE.find(menu=>menu.subItems?.some(item=>entry.route===item.id||entry.route?.startsWith(item.id+"-")))?.id;
  (window as any).__studioStates={"app/components/layout/Sidebar.tsx":{expandedItems:["sales",...(group&&group!=="sales"?[group]:[])]},"app/App.tsx":{currentPage:entry.route,selectedOrderId:1,selectedShippingInspectionId:"1",selectedCollectionId:1,selectedNonConformanceItem:{ncrSq:1,occurType:"INCOMING",occurDate:"2026-12-06",occurPlace:"합성 장소",finderNm:"합성 담당",badQty:1,defectType:"합성 불량",lotNo:"DEMO-LOT",actionDate:"2026-12-06",itemCode:"DEMO-001",itemName:"합성 품목"}}};
@@ -81,4 +85,5 @@ window.addEventListener('message',event=>{
 // The validator uses exactly the same public message protocol as Studio.
 (window as any).__studioCatalog=catalog;
 (window as any).__studioMenus=MENU_STRUCTURE.flatMap(menu=>menu.subItems||[]).map(item=>({id:item.id,label:item.label}));
-post({type:'studio-ready',version:2});
+post({type:'studio-ready',version:2,inlinePreviewInputs:Object.fromEntries(
+ completionDateScreens.map(id=>[id,[completionDateLabel]]))});

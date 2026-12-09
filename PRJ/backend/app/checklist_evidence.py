@@ -27,7 +27,14 @@ def _saved_batches(c, job, proposal, messages):
         mid = str(row["partial"]["history_cutoff"])
         if user_messages.get(mid) != row["request"]:
             continue
-        answers = [answer for answer in draft_checklist.batch(draft_checklist.items(row))
+        previous = row["review_answers"].get(draft_checklist.PREVIOUS_REVIEW_ANSWERS)
+        checklist = row
+        while previous is not None:
+            if draft_checklist.digest(previous) == row["partial"]["checklist_token"]:
+                checklist = {**row, "review_answers": previous}
+                break
+            previous = previous.get(draft_checklist.PREVIOUS_REVIEW_ANSWERS)
+        answers = [answer for answer in draft_checklist.batch(draft_checklist.items(checklist))
                    if f"{answer['question']}\n선택한 답 · {answer['answer']}" in row["request"]]
         yield row, mid, answers
 

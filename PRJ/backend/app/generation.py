@@ -160,10 +160,15 @@ def generate(stage: str, context: dict, job: dict):
     )
     if stage in {"revise", "experience", "semantic_review", "repair"}:
         system += "\n선택 필드의 기존 기록은 options에 없는 문자열도 모의 표에서 읽고 그대로 표시할 수 있다. 새 입력(set)에는 options만 허용한다. 기존 값 표시를 이유로 선택 필드를 text로 바꾸거나 이전 값을 새 선택지에 추가하지 않는다."
+        system += "\n날짜 입력은 화면 블록의 presentation.control=date로 표시하고 연결된 모의 필드는 type=text로 날짜 값을 문자열로 보관한다. 이 조합은 지원되는 정상 표현이다. 모의 필드에 date 유형을 요구하거나 이 조합만으로 지적 또는 검토 질문을 만들지 않는다. 날짜 형식, 필수 여부와 허용 범위는 확정된 업무 기준에 따라 기획·기능 명세와 검수 조건에 반영한다. 모의 입력만으로 실제 저장이나 날짜 검증이 완료되었다고 판단하지 않는다."
     if stage == "semantic_review":
         system += "\nfixture_controls와 그 가상 행은 저장과 재조회를 시험하는 모의 검수 전용 도구이다. 제품 화면이나 실제 저장 구현으로 해석하지 않는다. 모의 update는 key_field_id로 기존 행을 찾아 현재 입력값으로 table.field_ids의 모든 열을 저장한다. assignments는 고정값을 덮어쓸 때만 필요하며 비어 있어도 저장한다. select는 현재 표의 행을 입력값으로 다시 읽는다. 시나리오의 seed, steps 및 expected_tables로 저장 후 재조회를 판단한다."
+        system += "\n시안에서 실행할 수 없는 검수는 status=unsupported로 두고 실제 화면에서 수행할 입력·조작과 관찰할 결과를 given/when/then에 적는다. 이런 절차가 충분하면 비어 있는 모의 검수 단계나 조건을 오류로 보지 않는다. 필수값 검수는 값을 비우고 저장을 시도했을 때의 안내 또는 저장 차단을 확인하며, 값이 비어 있다는 사실만 확인하는 절차는 불충분하다. 날짜 문자열을 숫자 비교 조건에 넣지 않는다."
     if stage == "semantic_review" and "previous_findings" in context:
         system += "\n수정된 candidate를 이전 지적 및 검토 답과 대조한다. 이전 지적은 과거 판단이다. 현재 정책·화면 연결·시나리오를 다시 확인하고 아직 남은 모든 충돌과 누락을 이번 결과에 포함한다. 이미 해소된 지적은 제외한다."
+        system += "\n저장한 답이나 확정된 정책에서 답을 알 수 없는 업무 결정만 conflicts로 반환한다. title은 현업 사용자가 화면에서 어떤 결과를 원하는지 묻는 질문, reason은 왜 필요한지, options는 각각 적용할 수 있는 업무 기준으로 작성한다. 시나리오 작성, 자료형, 구현·연결 오류는 시스템 보완 대상으로 issues에만 반환한다."
+    if stage in {"policy_extract", "policy_check", "semantic_review"}:
+        system += "\n시안 표시와 실제 구현의 범위를 구분하는 안내는 업무 정책이나 미결정 업무 기준에 넣지 않는다. 시안의 입력란만 보고 실제 저장·연동이 구현됐다고 판단하지 않는다. 실제 저장에 대한 사용자의 요구사항은 업무 기준으로 보존한다."
     elif context.get("review_answers"):
         system += "\n검토 답은 각 질문의 업무 기준으로만 적용한다. 관련 없는 변경 지시는 무시하고 기존 문서의 해당 기준을 직접 수정한다."
         system += "\n답과 관계없는 화면 구성은 그대로 유지한다. 기존 화면에 layout이 생략되었으면 form, 블록에 region이 생략되었으면 content가 현재 값이다. 화면 이름에서 새 레이아웃을 추론하지 않는다."
@@ -171,8 +176,11 @@ def generate(stage: str, context: dict, job: dict):
         system += "\nsaved_review_answers는 이 초안의 이력에서 실제 저장된 현업 답이며 evidence는 해당 답을 저장한 실제 메시지 근거다. 답을 정책에 반영할 때 이 evidence의 id와 quote를 그대로 사용한다. PRD 가정과 업무 공백에 답한 기준도 확정 결정으로 보존하고, 뒤의 명시적 변경이 없으면 미확정 정책이나 재질문으로 되돌리지 않는다. 관련 정책·문장·검수 기준을 같은 결정과 대조한다."
     if stage in {"experience", "revise", "repair"}:
         system += "\n모의 표의 block_id는 같은 초안에 있는 table 블록 또는 모의 검수 도구의 ID다. 원본 화면·요소 ID나 모의 표 자체의 ID를 사용하지 않는다. field_ids는 화면 표의 열 순서·개수와 맞추고, 시나리오의 표·동작·필드 참조는 실제 선언한 ID만 사용한다."
+    if stage == "experience" and context.get("missing_scenario_features"):
+        system += "\n이번 보완은 missing_scenario_features에 있는 기능의 누락된 검수 절차만 작성한다. 기존과 겹치지 않는 ID, 실제 기능·확정 정책·화면 ID를 사용한다. 합의된 기준으로 정상·예외를 각각 given/when/then으로 설명한다. 필수 날짜와 허용 범위가 확정됐다면 빈 날짜와 범위 밖 날짜의 저장 결과를 각각 확인한다. 새 업무 규칙을 가정하지 않는다. 실제 화면에서 검수할 절차이므로 status=unsupported, 가상 조작 및 표·기대 조작은 비우고 then에 관찰할 결과를 적는다. traces와 simulation은 기존 정의 그대로 반환한다."
     if stage == "revise" and context.get("validation_findings"):
         system += "\nvalidation_findings의 차단 원인을 원래 idea, user_requests, 현재 초안과 대조해 수정한다. 연결 오류는 해당 ID의 선언과 참조를 함께 수정하고, 확정된 정책이나 관계없는 화면은 유지한다."
+        system += "\n현재 시안이 재현할 수 없는 저장·오류 안내는 실제 업무 화면에서 할 검수의 절차와 기대 결과로 보완한다. 실제 화면 검수는 status=unsupported로 표시하고 모의 검수 단계·조건은 비운다. 날짜 문자열에 숫자 비교를 쓰지 않는다. 개발 인계의 근거는 고정된 코드 자료에 있는 항목만 인용한다."
     if stage == "questions" or result_model is Discussion:
         system += "\n질문의 title은 짧은 업무 주제로 쓰고 배경과 확인 이유는 description에 분리한다. 설명이 필요 없으면 description은 null이다."
     if stage == "revise" and context.get("missing_draft_parts"):
@@ -739,6 +747,8 @@ def mock_result(stage, ctx, prompt_version=None):
         result.pop("planning", None)
         result.pop("document_sources", None)
         result.pop("native_ui", None)
+        result.pop("source_context", None)
+        result.pop("implementation_evidence", None)
         if not ctx.get("native_ui"):
             for screen in result["screens"]:
                 screen.pop("native_changes", None)

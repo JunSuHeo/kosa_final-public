@@ -199,12 +199,15 @@ export type Change = {
 export type ReviewItem = {
   prompt: string;
   choices: string[];
+  assumption?: string;
+  validation_question?: boolean;
+  parts?: { id: string; prompt: string; options: { label: string; requires_detail?: boolean }[] }[];
   id: string;
   title: string;
   question: string;
   answer: string;
   blocking: boolean;
-  status: "open" | "recheck" | "queued" | "confirmed";
+  status: "open" | "recheck" | "queued" | "confirmed" | "deferred";
 };
 export type ScreenOutcome = "passed" | "failed" | "unverified";
 export type ScreenAction = {id: string; screen: string; screen_id: string; rule: string; kind: "fix" | "check";
@@ -216,7 +219,7 @@ export type Proposal = {
   screen_actions?: ScreenAction[];
   review_needs_preparation?: boolean;
   review_correction_pending?: boolean;
-  validation?: { state: "running" | "blocked" | "ready"; reasons: string[] };
+  validation?: { state: "running" | "blocked" | "ready"; reasons: string[]; repair_exhausted?: boolean };
   review_items: ReviewItem[];
   review_token: string;
   review_changes: Change[];
@@ -510,7 +513,7 @@ export type StudioScreenMessage = {
 };
 // Frame -> Studio:
 export type SourceUiMessage =
-  | { type: "studio-ready" }
+  | { type: "studio-ready"; inlinePreviewInputs?: Record<string, string[]> }
   | { type: "studio-rendered"; screenId: string }
   | { type: "studio-navigate"; screenId: string }
   | { type: "studio-error"; message: string };

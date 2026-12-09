@@ -1,11 +1,12 @@
 """Checkpointed preparation and semantic validation for business draft jobs."""
 import copy
+import re
 import time
 import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
 from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSION
-from .planning import digest, validate_evidence
+from .planning import MISSING_SCENARIO, digest, planning_issues, validate_evidence
 from . import stage_evidence
 
 
@@ -185,7 +186,85 @@ def evaluate(candidate, context, job, persist, generate, key):
     ids = {p["id"] for p in context["planning_policies"]}
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("의미 검토의 정책 연결을 확인할 수 없습니다.")
-    return result
+    return {**result, "issues": semantic_issues(candidate, result["issues"])}
+
+
+def repair_missing_scenarios(candidate, job, persist, generate):
+    existing_issues = planning_issues(candidate)
+    targets = {issue["target"] for issue in existing_issues if issue["message"] == MISSING_SCENARIO}
+    if not targets:
+        return candidate
+    planning = candidate["planning"]
+    policies = [policy for policy in planning["policies"] if policy["status"] == "confirmed"]
+    if not policies:
+        return candidate
+    job["partial"]["checklist_scenario_features"] = sorted(targets)
+    result = call("experience", {"candidate": model_candidate(candidate), "planning_policies": policies,
+                  "missing_scenario_features": sorted(targets)}, job, job["partial"], job["usage"],
+                  persist, generate, "checklist_scenarios")
+    repaired = copy.deepcopy(candidate)
+    scenarios = repaired["planning"]["scenarios"]
+    known_ids = {case["id"] for case in scenarios}
+    policy_ids = {policy["id"] for policy in policies}
+    for case in result["scenarios"]:
+        if (case["id"] in known_ids or not set(case["feature_ids"]) <= targets
+                or not set(case["policy_ids"]) <= policy_ids or len(scenarios) == 100
+                or case["status"] == "needs_confirmation"):
+            continue
+        # This repair adds the acceptance procedure without asserting that the current simulator can run it.
+        scenarios.append({**case, "status": "unsupported", "reason": "실제 업무 화면에서 이 절차를 확인해 주세요.",
+                          "initial": [], "tables": [], "steps": [], "expected_tables": [],
+                          "expected": {"mode": "all", "conditions": []}, "expected_screen_id": None,
+                          "expected_message": None})
+        known_ids.add(case["id"])
+    if any(issue["severity"] == "blocking" and issue not in existing_issues
+           for issue in planning_issues(repaired)):
+        return candidate
+    return repaired
+
+
+def semantic_issues(candidate, findings):
+    from .simulation_recovery import manual_date_cases
+    manual_dates = {case["id"] for case, expected in manual_date_cases(candidate) if case == expected}
+    sim = (candidate.get("planning") or {}).get("simulation") or {}
+    date_blocks = {b["id"]: b["label"] for screen in candidate["screens"] for b in screen["blocks"]
+                   if b["type"] == "input" and (b.get("presentation") or {}).get("control") == "date"}
+    fields = {f["id"] for f in sim.get("fields", []) if f["type"] == "text"}
+    dates = {b["field_id"]: date_blocks[b["block_id"]] for b in sim.get("inputs", [])
+             if b["block_id"] in date_blocks and b["field_id"] in fields}
+
+    def representation_only(finding):
+        target = re.fullmatch(r"(?:planning\.)?simulation\.fields\[([^\]]+)\]", finding["target"])
+        if not target or target[1] not in dates:
+            return False
+        # Older reviews described a supported date control backed by a string as a type mismatch.
+        # Match only that diagnosis and its repair advice, not date-rule or persistence findings.
+        label = re.escape(dates[target[1]])
+        return bool(re.fullmatch(
+            rf"(?:{label} 입력 블록은 날짜 입력으로 (?:정의|표현)되어 있지만 모의 필드(?:의)? "
+            r"type은 (?:여전히 )?text입니다\.(?: 저장된 검토 답변에 따라 모의 필드도 날짜 타입과 일치시켜야 합니다\."
+            r"| 날짜 입력 요구와 시안·모의 검수 정의가 일치하도록 지원되는 필드 유형을 확인해 맞춰 주세요\."
+            r"(?: 실제 저장·재조회는 unsupported로 둔 현재 검수 범위를 유지해야 합니다\.)?)?"
+            r"|연결된 화면 블록은 날짜 입력\(`control: date`\)인데 모의 필드 유형은 `text`입니다\."
+            r" 모의 입력의 유형을 날짜 입력과 일치시켜 주세요\.)", finding["message"]))
+
+    def missing_mock_steps_only(finding):
+        # Only retire known legacy findings about absent simulator steps on the exact repaired cases.
+        target = re.fullmatch(r"(?:candidate\.)?planning\.scenarios / (scenario-[\w-]+(?:, scenario-[\w-]+)*)",
+                              finding["target"])
+        if not target or not set(target[1].split(", ")) <= manual_dates:
+            return False
+        return finding["message"] in {
+            "필수 입력 시나리오가 여전히 검수 가능한 형태가 아닙니다. steps와 expected.conditions가 비어 있어 모의 검수에서 어떤 입력 상태를 확인하는지 판정할 수 없습니다. "
+            "모의 동작만으로 실제 오류 안내나 저장 차단을 확인했다고 주장하지 않으면서도 확정 기준을 판정할 수 있도록 입력 단계와 기대 조건을 연결해야 합니다.",
+            "같음·이전·이후 날짜 시나리오의 steps와 expected.conditions가 비어 있습니다. 설명만으로는 날짜 문자열이 설정됐는지조차 모의 검수에서 판정할 수 없습니다. "
+            "날짜 필드를 text로 유지하면서 입력값 표시 여부를 검수하고, 실제 날짜 순서 검증은 별도 확인 대상으로 구분해야 합니다.",
+            "필수 입력 검수 시나리오가 여전히 판정 가능한 형태가 아닙니다. steps가 비어 있고 expected 조건은 값이 비어 있는지만 비교합니다. "
+            "이 조건만으로는 필수 입력 오류 안내나 저장 차단을 검수할 수 없습니다. 모의 입력으로 실제 검증 구현을 확인했다고 표현하지 않으면서도, "
+            "확정된 기준을 검수할 수 있는 시나리오 단계와 기대 조건이 필요합니다.",
+        }
+
+    return [finding for finding in findings if not (representation_only(finding) or missing_mock_steps_only(finding))]
 
 
 def checklist_findings(result):
@@ -208,8 +287,8 @@ def semantic_results(c, proposal):
     archived = validation["issues"]
     latest = partial.get("checklist_semantic")
     if partial.get("checklist_token") and latest is not None:
-        return archived, checklist_findings(latest)
-    return archived, archived
+        return archived, semantic_issues(proposal["candidate"], checklist_findings(latest))
+    return archived, semantic_issues(proposal["candidate"], archived)
 
 
 def saved_semantic_issues(c, proposal):

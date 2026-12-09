@@ -1,7 +1,31 @@
 """Planner-facing checklist derived from the current proposal's validated issues."""
+import re
+
 from .business_review import PLAN_KEY, VALIDATE_RULE
-from .planning import digest
+from .decision_cards import existing_date_gap
+from .planning import digest, MISSING_SCENARIO
 from .schema import review_screen
+
+
+PREVIOUS_REVIEW_ANSWERS = "_previous_review_answers"
+PREVIEW_SCOPE_NOTE = re.compile(
+    r"(?:(?:신규|새|추가)\s*입력란(?:은|을)\s+시안에\s+반영하되,?\s*)?"
+    r"실제\s+저장(?:이나|과|·|/|\s+및)\s*연동(?:이|은)\s+이미\s+"
+    r"구현(?:됐|되었)다고\s+(?:단정하지 않는다|쓰지 않는다|표시하지 않는다)"
+)
+
+
+def missing_scenario_targets(proposal):
+    return {issue["target"] for issue in proposal["issues"] if issue["message"] == MISSING_SCENARIO}
+
+
+def scenario_repair_issue(target, message, targets):
+    return target in targets and (message == MISSING_SCENARIO or "연결된 검수 시나리오가 없" in message)
+
+
+def preview_scope_note(question):
+    text = question.removeprefix("초안 가정:").strip().removesuffix(" (확인 필요)").rstrip(".").strip()
+    return bool(PREVIEW_SCOPE_NOTE.fullmatch(text))
 
 
 def source_items(proposal):
@@ -13,6 +37,7 @@ def source_items(proposal):
     objects = {item["id"]: item for group in groups for item in group}
     objects.update({b["id"]: b for screen in snapshot["screens"] for b in screen["blocks"]})
     result = {}
+    missing_scenarios = missing_scenario_targets(proposal)
     canonical = {}
     for screen in snapshot["screens"]:
         normalized = review_screen(screen)
@@ -20,6 +45,8 @@ def source_items(proposal):
         canonical.update({block["id"]: block for block in normalized["blocks"]})
     for issue in proposal["issues"]:
         target, message = issue["target"], issue["message"]
+        if scenario_repair_issue(target, message, missing_scenarios):
+            continue
         subject = objects.get(target)
         texts = [message]
         if target == "prd" and message == "확인이 필요한 가정이 포함되어 있습니다.":
@@ -39,14 +66,18 @@ def source_items(proposal):
             choices = ["이동 연결 해제"] + [s["title"] + " (" + s["id"] + ")" for s in snapshot["screens"]]
         for question in texts:
             blocking = issue["severity"] == "blocking"
+            if not blocking and preview_scope_note(question):
+                continue
             key = digest([target, question, blocking])
-            basis = subject
+            date_gap = existing_date_gap(target, question)
+            basis = question if date_gap else subject
             if isinstance(subject, dict) and message in {"예외 동작을 보강해 주세요.", "검수 조건이 비어 있습니다."}:
                 field = "exceptions" if message.startswith("예외") else "acceptance"
                 basis = [subject.get("title"), subject.get(field)]
             fingerprint = digest([key, canonical.get(target, basis)])
             answer = proposal.get("review_answers", {}).get(key, {})
-            matches = answer.get("fingerprint") in (fingerprint, digest([key, basis]))
+            matches = (answer.get("fingerprint") in (fingerprint, digest([key, basis]))
+                       or date_gap and answer.get("fingerprint") == digest([key, subject]))
             prompt = {
                 "이동 대상 와이어프레임이 없습니다.": "이 버튼을 누르면 어느 화면으로 이동해야 하나요?",
                 "예외 동작을 보강해 주세요.": "이 업무에서 예외가 생기면 어떻게 처리하나요?",
@@ -76,10 +107,14 @@ def items(proposal):
             continue
         # Old conflicting answers have no timestamp. Pin the same choice on every read.
         chosen = next((r for r in members if r["status"] == "queued"), None)
-        chosen = chosen or next((r for r in members if r["status"] == "confirmed"), members[0])
+        chosen = chosen or next((r for r in members if r["status"] in {"deferred", "confirmed"}), members[0])
+        blocking = any(r["blocking"] for r in members) or bool(group["options"]) or bool(group.get("requires_answer"))
+        status = "recheck" if blocking and chosen["status"] == "confirmed" and not chosen["answer"] else chosen["status"]
         result.append({**members[0], "question": group["question"], "prompt": group["question"] if group["question"] != members[0]["question"] else members[0]["prompt"],
-                       "choices": members[0]["choices"] or group["options"], "title": "", "status": chosen["status"],
-                       "blocking": any(r["blocking"] for r in members) or bool(group["options"]) or bool(group.get("requires_answer")), "answer": chosen["answer"],
+                       "choices": members[0]["choices"] or group["options"], "title": "", "status": status,
+                       "validation_question": any(r["blocking"] and r["target"] == "planning-semantic" for r in members),
+                       "blocking": blocking, "answer": chosen["answer"],
+                       "assumption": group.get("assumption", ""), "parts": group.get("parts", []),
                        "members": members})
     return result
 
@@ -102,11 +137,11 @@ def revision_answers(proposal):
 
 def carry_answers(previous, candidate, issues, diff, *, preserve_queued=False):
     old = {row["id"]: row for row in source_items(previous)}
-    answered_targets = {row["target"] for row in old.values() if row["status"] in {"confirmed", "queued", "recheck"}}
+    answered_targets = {row["target"] for row in old.values() if row["status"] in {"confirmed", "queued", "recheck", "deferred"}}
     result = {}
     for row in source_items({"candidate": candidate, "issues": issues, "diff": diff}):
         prior = old.get(row["id"])
-        if (prior and prior["status"] in ({"confirmed", "queued"} if preserve_queued else {"confirmed"})
+        if (prior and (prior["status"] in {"confirmed", "deferred"} or preserve_queued and prior["status"] == "queued")
                 and prior["fingerprint"] == row["fingerprint"]):
             result[row["id"]] = {**previous["review_answers"][row["id"]], "fingerprint": row["fingerprint"]}
         elif (prior and prior["status"] != "open") or (not prior and row["target"] in answered_targets):
@@ -134,16 +169,19 @@ def validation_status(proposal, job):
     from .screen_review import has_blocking_edits, remaining
     blockers = [issue for issue in remaining(proposal, proposal["issues"]) if issue["severity"] == "blocking"]
     related = job and job["base_proposal_id"] == proposal["id"] and job["partial"].get("business_correction")
-    if related and job["status"] in {"running", "running_v2", "queued", "queued_v2", "running_v3", "queued_v3"}:
+    if job and job["base_proposal_id"] == proposal["id"] and job["partial"].get("checklist_token") and job["status"] in {"running", "running_v2", "queued", "queued_v2", "running_v3", "queued_v3"}:
         return {"state": "running", "reasons": []}
     reasons = []
     if related and job["status"] == "failed" and (blockers or has_blocking_edits(proposal) or not plan.get("screen_checks")):
         reasons.append("초안의 자동 점검을 마치지 못했어요.")
     implementation = proposal["candidate"].get("implementation") or {}
     tasks = {task["id"] for task in implementation.get("tasks", [])}
+    missing_scenarios = missing_scenario_targets(proposal)
     for issue in blockers:
         target = issue["target"]
-        if target.startswith("planning.policies[") and target.endswith("].evidence"):
+        if scenario_repair_issue(target, issue["message"], missing_scenarios):
+            reason = "정해진 업무 기준대로 동작하는지 확인할 절차가 빠져 있어요."
+        elif target.startswith("planning.policies[") and target.endswith("].evidence"):
             reason = "저장한 답변과 확정 업무 기준을 다시 연결해야 해요."
         elif target == "flow" and "시작과 종료" in issue["message"]:
             reason = "다시 검증하면 업무 흐름의 시작과 끝을 연결해요."
@@ -151,10 +189,10 @@ def validation_status(proposal, job):
             reason = "시안에 해당하는 기존 화면을 찾아 연결해야 해요."
         elif "미지원 사례는 사유만" in issue["message"]:
             reason = "실행할 수 없는 검수 항목에 남은 모의 조작을 정리해야 해요."
-        elif target.startswith("scenario-"):
-            reason = "일부 업무 시나리오에서 예상한 결과를 확인할 수 없어요."
+        elif target.startswith(("scenario-", "candidate.planning.scenarios", "planning.scenarios")):
+            reason = "어떤 입력을 하고 어떤 결과를 확인할지 절차를 보완해야 해요. 시안에서 확인하기 어려운 동작은 실제 업무 화면의 확인 항목으로 남겨요."
         elif target in tasks or target == "implementation":
-            reason = "초안에 적힌 변경 사항과 기존 시스템의 근거가 일치하지 않아요."
+            reason = "개발 담당자에게 전달할 변경 내용에서 기존 시스템의 근거를 다시 확인해야 해요."
         elif target in {"planning", "planning-semantic"}:
             reason = "업무 기준과 초안의 동작이 일치하는지 확인이 필요해요."
         else:
@@ -163,4 +201,8 @@ def validation_status(proposal, job):
             reasons.append(reason)
     if has_blocking_edits(proposal):
         reasons.append("이미 정한 업무 기준과 다른 문장이 초안에 남아 있어요.")
-    return {"state": "blocked" if reasons else "ready", "reasons": reasons}
+    attempted = (job or {}).get("partial", {}).get("checklist_scenario_features", [])
+    exhausted = bool(job and job["status"] == "waiting_review" and missing_scenarios
+                     and missing_scenarios <= set(attempted))
+    return {"state": "blocked" if reasons else "ready", "reasons": reasons,
+            **({"repair_exhausted": True} if exhausted else {})}

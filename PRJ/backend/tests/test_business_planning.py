@@ -237,11 +237,24 @@ def test_background_check_throttles_and_keeps_project_basis(client, repos, monke
     assert len(calls) == 2
 
 
-def test_model_scope_must_be_republished_and_safe_design_contract(client, repos, monkeypatch):
+def test_publication_model_change_still_starts_conversation_with_current_model(client, repos, monkeypatch):
     pid, source, snapshot, body = setup_business(client, repos)
+    with connect() as c:
+        assert c.execute("SELECT consent FROM studio_source_publications WHERE source_id=%s", (source,)).fetchone()["consent"] is None
     monkeypatch.setattr(settings(), "ai_mode", "live")
-    assert client.post("/api/projects", json={**body, "id": str(uuid4())}).status_code == 409
+    monkeypatch.setattr(settings(), "llm_provider", "openrouter")
+    current = {"provider": "openrouter", "model": settings().model}
+    new_id = str(uuid4())
+    result = client.post("/api/projects", json={**body, "id": new_id})
+    assert result.status_code == 201, result.text
+    with connect() as c:
+        row = c.execute("SELECT code_model_consent, code_consent_scope FROM studio_projects WHERE id=%s", (new_id,)).fetchone()
+    assert row["code_model_consent"] == current and row["code_consent_scope"] == source_api.CONSENT_SCOPE
+    # The first project stays pinned to its creation-time (mock) model and cannot continue under the live one.
     assert client.post(f"/api/projects/{pid}/jobs", json={"base_version": 0, "kind": "discuss", "request": "추가 설명"}).status_code == 409
+
+
+def test_safe_design_contract():
     with pytest.raises(ValueError):
         DesignProfile(primary="url(https://invalid.example)")
     with pytest.raises(ValueError):
