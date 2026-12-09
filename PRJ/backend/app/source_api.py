@@ -195,11 +195,6 @@ def published_snapshot(c, source_id, publication_id, owner, *, lock=False):
     return source, publication, code_snapshot(c, source_id, publication["snapshot_id"])
 
 
-def published_basis(c, source_id, publication_id, owner, idea, vector=EMBED, picks=None, rerank=None):
-    source, publication, snapshot = published_snapshot(c, source_id, publication_id, owner, lock=True)
-    return planning_context(source, snapshot, idea, c, vector, picks, rerank), publication
-
-
 @router.get("")
 def list_sources(owner: User):
     with connect() as c:
