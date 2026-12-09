@@ -2,6 +2,7 @@ import { businessNames, businessText, plannerRequestErrorText } from "./business
 import { ScreenActions } from "./ScreenActions";
 import type { ScreenAction } from "./types";
 import HandoffReview from "./HandoffReview";
+import PlannerHandoffQuestions from "./PlannerHandoffQuestions";
 import { useEffect, useState } from "react";
 import DraftChecklist from "./DraftChecklist";
 import { CheckCheck } from "lucide-react";
@@ -450,11 +451,17 @@ export default function Review(
         )}
       </div>
       {!showItReview ? (
-        <ChangeReview
-          key={props.proposal?.id || "confirmed"}
-          {...props}
-          working={props.working || props.busy || !!props.disabled}
-        />
+        <>
+          <ChangeReview
+            key={props.proposal?.id || "confirmed"}
+            {...props}
+            working={props.working || props.busy || !!props.disabled}
+          />
+          {confirmed && !props.proposal && props.canEdit !== false && props.version === props.currentVersion && (
+            <PlannerHandoffQuestions key={`${props.projectId}:${props.version}`} projectId={props.projectId} version={props.version}
+              names={businessNames(props.confirmed)} onProposal={props.onHandoffProposal} />
+          )}
+        </>
       ) : (
         <div className="it-review-scroll">
           <RoleReview

@@ -222,7 +222,7 @@ MES `ui_runtime.required=true, protocol=2`는 썸네일·상세·직접 편집�
 
 신규 화면 시안은 고정 원본 카탈로그의 화면을 `reference_screen_ids`로 인용하고 독립된 블록으로 표시한다. 기존 화면 개선은 `source_screen_id`와 원본 요소 변경을 사용한다.
 
-작성자 화면의 IT 상세 검토 탭은 ADMINISTRATOR와 DEVELOPER에게 표시하며, 확정본에서 개발 인계를 진행한다. 기획자 역할(USER1·USER2)은 업무 내용 확인을 이용한다. `HandoffReview.tsx`는 보완 질문·수정안 생성과 완료본 Markdown을, 상단 다운로드 메뉴는 기획서 PDF와 발행된 개발명세 Markdown을 각각 제공한다. 개발자는 공유 프로젝트에서 선택한 버전이 완료되면 Markdown을 받는다.
+작성자 화면의 IT 상세 검토 탭은 ADMINISTRATOR와 DEVELOPER에게 표시하며, 확정본에서 개발 인계를 진행한다. 기획자 역할(USER1·USER2)은 업무 내용 확인을 이용하며, 최신 확정본에서 IT가 남긴 질문과 현업 판단 대기 조치는 `PlannerHandoffQuestions.tsx` 카드로 답하거나 기존 기준 유지를 기록하고 답변은 수정안으로 이어진다. `HandoffReview.tsx`는 보완 질문·수정안 생성과 완료본 Markdown을, 상단 다운로드 메뉴는 기획서 PDF와 발행된 개발명세 Markdown을 각각 제공한다. 개발자는 공유 프로젝트에서 선택한 버전이 완료되면 Markdown을 받는다.
 
 ## 초안 검토 목록
 
