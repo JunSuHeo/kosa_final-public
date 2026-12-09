@@ -26,3 +26,16 @@ for (const target of ["Board", "Entry"]) {
     await expect(other.locator("td")).toHaveAttribute("colspan", "2");
   });
 }
+
+test("단위 없이 적은 기존 열은 다시 붙이지 않는다", async ({ page }) => {
+  await page.setContent('<section data-help="production-plan-table"><table><thead><tr><th>품명</th><th>재고량(m)</th><th>생산속도(m/m)</th><th>비고</th></tr></thead></table></section>');
+  await page.evaluate(() => {
+    const path = "app/pages/production/plan/ProductionPlanBoardPage.tsx";
+    Object.assign(window, { __studioPlannedPath: path, __studioCatalog: { screens: [{id: "plan", path: "mes_fe/src/" + path}] } });
+  });
+  await page.addScriptTag({ path: resolve("../ui-runtime/mes-grid-preview.js") });
+  const screen = { source_screen_id: "plan", grid_preview_block_id: "grid",
+    blocks: [{id: "grid", type: "table", columns: ["품명", "재고량", "생산속도", "비고", "등록자", "등록자 이메일"]}] };
+  await page.evaluate(screen => window.postMessage({type: "studio-screen", version: 2, screen}, "*"), screen);
+  await expect(page.locator("th")).toHaveText(["품명", "재고량(m)", "생산속도(m/m)", "비고", "등록자", "등록자 이메일"]);
+});

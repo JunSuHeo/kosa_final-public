@@ -60,3 +60,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [기획 worker 여러 개 실행과 역할 검토 동시 실행](2026-12-09-worker-replicas/README.md)
 - [API 명세 탭을 다른 기획 탭과 같은 문서 형태로 정리](2026-12-09-api-spec-layout/README.md)
 - [현업 화면에 IT 질문 답변 카드 추가](2026-12-09-planner-handoff-questions/README.md)
+- [원본 UI 화면 로딩 지연 개선](2026-12-09-native-ui-load-speed/README.md)

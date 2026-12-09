@@ -220,7 +220,7 @@ Environment="OLLAMA_HOST=172.17.0.1:11434"
 
 ## MES 원본 UI 실행 구성
 
-`infra/native-ui.compose.yaml`은 ui-builder(단일 빌드 lane·4GB·2 CPU·15분 제한), 별도 origin의 native-ui nginx와 `studio-native-ui` 영속 볼륨을 추가한다. API와 기획 worker는 같은 주소로 같은 번들을 읽기 전용으로 사용한다. ui-builder는 번들을 쓴다. Makefile의 Supabase 개발 실행에 포함되며 legacy UI_RUNTIME_HOST_DIR와 독립이다. migration 014를 명시적으로 적용한 뒤 실행한다. [원본 UI 계약](../docs/spec/native-ui.md)과 [README](../README.md)의 적용·백업 안내를 따른다.
+`infra/native-ui.compose.yaml`은 ui-builder(단일 빌드 lane·4GB·2 CPU·15분 제한), 별도 origin의 native-ui nginx와 `studio-native-ui` 영속 볼륨을 추가한다. API와 기획 worker는 같은 주소로 같은 번들을 읽기 전용으로 사용한다. ui-builder는 번들을 쓴다. native-ui nginx는 auth_request 허용 결과를 60초 캐시하고 해시 자산에 1시간 immutable 캐시와 gzip을 적용한다(템플릿 변경은 native-ui 컨테이너를 다시 만들어야 반영된다). Makefile의 Supabase 개발 실행에 포함되며 legacy UI_RUNTIME_HOST_DIR와 독립이다. migration 014를 명시적으로 적용한 뒤 실행한다. [원본 UI 계약](../docs/spec/native-ui.md)과 [README](../README.md)의 적용·백업 안내를 따른다.
 
 팀원 간 번들 공유: 커밋된 `infra/native-ui-bundles.tgz`를 `make up`이 스택 기동 후 자동으로 가져오고, 실패(exit 1)는 경고만 출력하며 `make up`을 막지 않는다. 새 승인 후 `make ui-bundles-export`(기본 `FILE`이 같은 경로)로 갱신해 커밋한다. 저장소가 공개이므로 공개 소스 저장소의 번들만 담는다. 다른 파일은 `FILE=...`로 지정한다. 내보내기 대상은 현재·지난 게시본(프로젝트가 고정한 게시본) 모두의 ready 번들이다. 로컬 번들이 없거나(missing) 해시가 DB와 다른(invalid) 대상은 넣지 않고 stderr에 표시하며(지난 게시본은 `(past)`), 현재 게시본의 missing·invalid나 지난 게시본의 invalid가 있으면 exit 1로 끝나 `FILE.part`만 남긴다. 지난 게시본의 missing은 다른 컴퓨터에만 있을 수 있어 통과한다. 실행 중인 `ui-builder`에서 `app.manage export-ui-bundles`/`import-ui-bundles`(`app/ui_bundles.py`)를 stdout/stdin으로 실행한다. DB 행(ready·같은 bundle_hash)과 해시가 맞는 게시본 번들만 설치하고 기존 디렉터리는 덮어쓰지 않으므로 다시 빌드하거나 모델을 호출하지 않는다.
 

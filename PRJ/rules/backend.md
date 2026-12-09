@@ -61,7 +61,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 업무대화는 상세 기획에 필요한 질문을 묶어 반환한다. 첫 상세 생성은 `business_readiness.py`에서 업무 결정과 원본 화면 기준을 확인한다. `readiness` 질문 대기에서는 현재 회차 키의 일부를 답할 수 있다. 전체 회차 답은 `partial.decisions`를 거쳐 같은 job의 생성과 보정에 전달한다. 고정 원본과 원본 요소 변경을 검증한다. 이전 버전의 질문과 승인 검증은 기존 계약을 따른다.
 
-새 업무대화와 상세 기획 생성은 각각 `business.v11`과 `business.v12`로 분리한다. 기존 `business.v9`와 `business.v10` 작업도 처리하며, 이전 worker는 새 버전을 처리하지 않는다. 기존 화면의 표에 열을 추가하는 업무대화는 `grid_preview_columns`로 준비한다. 생산계획 등록의 변경 후 시안은 고정된 원본의 열 정의를 읽어 빈 선택 열, 이름, 단위, 순서를 보존한 뒤 새 열을 붙인다. 상세 기획 검증에서 지정된 새 열이 연결된 표에 한 번씩 들어갔는지 확인한다.
+새 업무대화와 상세 기획 생성은 각각 `business.v11`과 `business.v12`로 분리한다. 기존 `business.v9`와 `business.v10` 작업도 처리하며, 이전 worker는 새 버전을 처리하지 않는다. 기존 화면의 표에 열을 추가하는 업무대화는 `grid_preview_columns`로 준비한다. 생산계획 등록·생산계획 목록의 변경 후 시안은 고정된 원본의 열 정의를 읽어 빈 선택 열, 이름, 단위, 순서를 보존한 뒤 새 열을 붙인다. AI 수정안처럼 이 보존을 거치지 않는 경로에서는 단위 없이 적은 기존 열 이름(`재고량`)을 원본 열 이름(`재고량(m)`)으로 바꾼다(`mes_grid_preview.align_headers`). 상세 기획 검증에서 지정된 새 열이 연결된 표에 한 번씩 들어갔는지 확인한다.
 
 연결된 기존 대화의 공급자·모델이 바뀌어도 `POST /api/projects/{project_id}/jobs`는 `generation_model_consent_required`를 반환하지 않고 현재 설정으로 작업을 만든다(`confirm_generation_model`은 받아도 쓰지 않음). 프로젝트의 `code_model_consent`와 이전 작업의 공급자는 생성 당시 기록으로만 보존한다.
 

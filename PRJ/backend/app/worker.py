@@ -271,10 +271,10 @@ def _process(job_id):
         context["screen_decisions"] = readiness["screens"]
         selected_ids = {screen["source_screen_id"] for screen in readiness["screens"]}
         native_context = context["native_ui"]
-        if job["prompt_version"] == READINESS_DRAFT_VERSION:
+        if job["prompt_version"] in READINESS_DRAFT_VERSIONS:
             from . import mes_grid_preview
             plan_entries = {screen["id"] for screen in native_context["screens"]
-                            if screen["path"] == mes_grid_preview.PLAN_ENTRY}
+                            if screen["path"] in mes_grid_preview.PLAN_GRIDS}
             for decision in readiness["screens"]:
                 screen_id = decision["source_screen_id"]
                 if screen_id not in plan_entries or not decision["grid_preview_columns"]:
@@ -287,7 +287,7 @@ def _process(job_id):
                 if any(name in headers for name in added) or len(headers) + len(added) > 40:
                     raise RuntimeError("생산계획 품목 표에 추가할 열 이름을 다시 확인해 주세요.")
                 original_grids[screen_id] = (headers, added)
-            if original_grids:
+            if original_grids and job["prompt_version"] == READINESS_DRAFT_VERSION:
                 context["original_grid_columns"] = {screen_id: headers for screen_id, (headers, _) in original_grids.items()}
         context["native_ui"] = {
             "basis": native_context["basis"],
@@ -515,6 +515,8 @@ def _process(job_id):
         }
         if basis:
             candidate["implementation"] = partial["implementation"]
+    if not strict_draft and revision.get("native_ui"):
+        align_grid_headers(project, revision["native_ui"], candidate["screens"])
     if strict_draft:
         if original_grids:
             mes_grid_preview.preserve_headers(candidate["screens"], original_grids)
@@ -704,6 +706,23 @@ def _process(job_id):
                 else "기획 내용·기능 상세·업무 흐름·화면 시안을 준비했어요. 내용 확인에서 초안을 확인해 주세요.",
             ),
         )
+
+
+def align_grid_headers(project, fixed, screens):
+    """Give production plan grid columns written without a unit (AI revisions) the original header."""
+    from . import mes_grid_preview
+    with connect() as c:
+        try:
+            catalog = native_ui.catalog_for(c, fixed)
+        except ValueError:
+            return
+    plans = {screen["id"] for screen in catalog["screens"] if screen["path"] in mes_grid_preview.PLAN_GRIDS}
+    targets = [screen for screen in screens
+               if screen.get("grid_preview_block_id") and screen.get("source_screen_id") in plans]
+    code = code_snapshot(project) if targets else None
+    headers = mes_grid_preview.original_headers((code["analysis"] or {}).get("files", {})) if code else None
+    if headers:
+        mes_grid_preview.align_headers(targets, {screen["source_screen_id"]: headers for screen in targets})
 
 
 def code_snapshot(project):
