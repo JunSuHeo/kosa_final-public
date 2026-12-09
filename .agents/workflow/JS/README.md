@@ -55,3 +55,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [재정렬 2회 합치기 측정](2026-12-08-retrieval-rerank-twice/README.md)
 - [검토 근거 Playwright 테스트 기대값 갱신](2026-12-09-fix-role-review-evidence-tests/README.md)
 - [무료 지표 5종 측정](2026-12-09-free-metrics/README.md)
+- [현업 페르소나 사용성 테스트(시뮬레이션)](2026-12-09-persona-usability-test/README.md)
