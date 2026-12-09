@@ -80,6 +80,6 @@ test("change 질문은 대기 조치와 한 블록으로 합쳐 같은 문장을
 
 test("질문이 없으면 카드를 표시하지 않는다", async ({ page }) => {
   await setup(page, base);
-  await expect(page.getByRole("button", { name: "업무 내용 확인", exact: true })).toBeVisible();
+  await expect(page.locator(".panel-heading").getByText("내용 확인", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "IT에서 온 질문" })).toHaveCount(0);
 });

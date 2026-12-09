@@ -648,7 +648,7 @@ export default function Chat({
           <Sparkles size={16} />
           상세 기획 만들기
         </button>}
-        {!afterDraft && draftBlocker && <p className="composer-unsent" role="status">{draftBlocker}</p>}
+        {!afterDraft && draftBlocker && <p className="composer-unsent composer-blocker" role="status">{draftBlocker}</p>}
         {canCompose && (unsentSaveFailed || (!afterDraft && stepsSaveFailed)) && <p className="composer-unsent" role="alert">{DRAFT_SAVE_FAILED}</p>}
         {!afterDraft && unsent && <p className="composer-unsent" role="status">입력한 내용을 먼저 보내면 초안에 반영할 수 있어요.</p>}
       </div>

@@ -1275,13 +1275,19 @@ export default function App() {
                       </button>
                     ))}
                     {basis && (
-                      <button onClick={() => changeTab("implementation")}>
-                        <Settings2 size={16} /> IT 전달자료
+                      <button className={tab === "implementation" ? "active" : ""} onClick={() => changeTab("implementation")}>
+                        <FileText size={16} />
+                        IT 전달자료
+                        <ChevronRight size={14} />
                       </button>
                     )}
-                    <button onClick={() => openPage("settings")}>
-                      <Settings2 size={16} /> 업무 연결 설정
-                    </button>
+                    {allowed("sources.manage") && (
+                      <button onClick={() => openPage("settings")}>
+                        <Settings2 size={16} />
+                        업무 연결 설정
+                        <ChevronRight size={14} />
+                      </button>
+                    )}
                     <div className="eyebrow">기획 내용</div>
                     {snapshot.prd.sections.map((s) => (
                       <button
@@ -1616,7 +1622,7 @@ export default function App() {
                         상세 기획 만들기 <ArrowRight size={16} />
                       </button>
                     )}
-                    {draftBlocker && <p role="status">{draftBlocker}</p>}
+                    {draftBlocker && !(sideOpen && panel === "chat") && <p role="status">{draftBlocker}</p>}
                   </>
                 )}
                 <div className="output-path">

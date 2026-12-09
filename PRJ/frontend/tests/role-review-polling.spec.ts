@@ -91,7 +91,8 @@ async function setup(page: Page, initial: string, expiresIn = 3600, role: Role =
 for (const role of ["USER1", "USER2"] as const) {
   test(`${role} 기획자에게 IT 상세 검토 탭을 숨긴다`, async ({ page }) => {
     const state = await setup(page, "completed", undefined, role);
-    await expect(page.getByRole("button", { name: "업무 내용 확인", exact: true })).toBeVisible();
+    await expect(page.locator(".panel-heading").getByText("내용 확인", { exact: true })).toBeVisible();
+    await expect(page.getByRole("group", { name: "확인 방식" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "IT 상세 검토", exact: true })).toHaveCount(0);
     expect(state.gets).toBe(0);
   });

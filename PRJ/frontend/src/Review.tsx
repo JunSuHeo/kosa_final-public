@@ -432,14 +432,14 @@ export default function Review(
   const showItReview = props.canViewItReview && confirmed && view === "roles";
   return (
     <>
-      <div className="review-mode" role="group" aria-label="확인 방식">
-        <button
-          className={showItReview ? "" : "active"}
-          onClick={() => setView("changes")}
-        >
-          업무 내용 확인
-        </button>
-        {props.canViewItReview && (
+      {props.canViewItReview && (
+        <div className="review-mode" role="group" aria-label="확인 방식">
+          <button
+            className={showItReview ? "" : "active"}
+            onClick={() => setView("changes")}
+          >
+            업무 내용 확인
+          </button>
           <button
             className={showItReview ? "active" : ""}
             disabled={!confirmed}
@@ -448,8 +448,8 @@ export default function Review(
           >
             IT 상세 검토
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {!showItReview ? (
         <>
           <ChangeReview
