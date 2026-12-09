@@ -3223,3 +3223,89 @@ textarea::placeholder {
   border-color: #e2e8f0;
   color: #94a3b8;
 }
+
+/* Side panels (대화·내용 확인·자료·기록): replace leftovers of the old dark theme. */
+.document-nav > button > svg:first-child:last-child {
+  margin-left: 0;
+}
+.nav-dot {
+  background: #94a3b8;
+}
+.version-line > strong {
+  color: #1e293b;
+  font-size: 14px;
+}
+.versions-list > button > span {
+  color: #475569;
+  font-size: 12px;
+}
+.versions-list > button.selected .version-line > strong {
+  color: #1d4ed8;
+}
+.checklist-progress {
+  background: #f5f8fd;
+  border-color: #d6e2f4;
+}
+.checklist-progress h4 {
+  color: #1e293b;
+  font-size: 15px;
+}
+.checklist-item,
+.draft-checklist > section:not(.review-changed) {
+  border-color: var(--line);
+}
+.checklist-item > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #334155;
+  font-weight: 600;
+  list-style: none;
+}
+.checklist-item > summary::-webkit-details-marker {
+  display: none;
+}
+.checklist-item > summary::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid #64748b;
+  border-bottom: 1.5px solid #64748b;
+  transform: rotate(-45deg);
+  transition: transform .15s;
+}
+.checklist-item[open] > summary::before {
+  transform: rotate(45deg);
+}
+.checklist-item > button {
+  margin: 4px 6px 0 0;
+}
+.checklist-item > button[aria-pressed="true"] {
+  background: #eaf2ff;
+  border-color: #2563eb;
+  color: #1d4ed8;
+  opacity: 1;
+}
+.review-changed ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+.review-changed li + li {
+  margin-top: 12px;
+}
+.review-changed li::marker {
+  color: #94a3b8;
+}
+.review-changed > h4,
+.review-changed > summary {
+  margin: 0;
+}
+.composer-unsent.composer-blocker {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f5f8fd;
+  color: #475569;
+}

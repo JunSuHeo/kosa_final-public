@@ -207,7 +207,7 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
         <p>{check.rule}</p><p>{check.procedure}</p>
         <button className="secondary small" onClick={() => onScreen(check.screen_id)}>시안 열기</button>
         {([["passed", "기준대로 동작함"], ["failed", "기준과 다르게 동작함"], ["unverified", "확인하지 못함"]] as const).map(([value, label]) =>
-          <button key={value} aria-pressed={check.outcome === value} disabled={disabled || !canEdit || check.outcome === value}
+          <button key={value} className="secondary small" aria-pressed={check.outcome === value} disabled={disabled || !canEdit || check.outcome === value}
             onClick={() => void run(() => api(path + "/screens/" + check.id, {token: proposal.review_token, outcome: value}, "PUT"))}>
             {label}</button>)}
       </details>)}
