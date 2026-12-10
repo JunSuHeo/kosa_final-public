@@ -31,7 +31,7 @@ def conversation(client, mes, monkeypatch, idea, **preparation):
 def test_partial_answer_rounds_never_generate_before_every_required_decision(client, mes, monkeypatch):
     pid = conversation(client, mes, monkeypatch, "생산계획 등록 화면의 비고 라벨을 특이사항으로 바꿉니다.")
     initial = bundle(client, pid)
-    assert initial["job"]["prompt_version"] == "business.v11"
+    assert initial["job"]["prompt_version"] == "business.v13"
     assert initial["job"]["partial"]["discussion"]["questions"] == []
     assert initial["proposal"] is None
     generate = worker.generate
@@ -53,7 +53,7 @@ def test_partial_answer_rounds_never_generate_before_every_required_decision(cli
     monkeypatch.setattr(worker, "generate", generate_after_answers)
     current = job(client, pid, "generate")
     jid = current["job"]["id"]
-    assert current["job"]["prompt_version"] == "business.v12"
+    assert current["job"]["prompt_version"] == "business.v14"
     url = f"/api/projects/{pid}/jobs/{jid}/answers"
     previous = None
     for index in range(len(questions)):
@@ -190,6 +190,29 @@ def test_existing_table_column_request_recovers_in_same_conversation(client, mes
     table = next(block for block in screen["blocks"] if block["id"] == screen["grid_preview_block_id"])
     assert table["type"] == "table"
     assert table["columns"] == ["", "품목", "생산완료 예정일"]
+
+    generate = worker.generate
+    def unlinked_revision(stage, context, model_job):
+        result, usage = generate(stage, context, model_job)
+        if stage == "revise":
+            from copy import deepcopy
+            entry = deepcopy(screen)
+            entry["grid_preview_block_id"] = None
+            entry["preview_inputs"] = ["등록일"]
+            entry["blocks"] = [{**table, "columns": ["등록일"], "column_widths": [], "rows": []}]
+            result["screens"] = [entry]
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", unlinked_revision)
+    revised = job(client, pid, "revise", "생산계획 등록 화면 하단 표에 등록일 열을 추가", draft["proposal"]["id"])
+    assert revised["job"]["status"] == "waiting_review", revised["job"]["error"]
+    proposal = revised["proposal"]
+    entry, = proposal["candidate"]["screens"]
+    assert entry["grid_preview_block_id"] == table["id"]
+    assert entry["preview_inputs"] == ["등록일"]
+    assert entry["blocks"][0]["columns"] == ["", "품목", "생산완료 예정일", "등록일"]
+    assert proposal["preview_omissions"] == []
+    assert not any(issue["target"] == "screens" and issue["severity"] == "blocking" for issue in proposal["issues"])
 
 
 def test_mapped_mes_headers_keep_original_order_and_unit():
@@ -530,3 +553,113 @@ def test_pdf_before_of_a_grid_and_input_screen_hides_both_additions(tmp_path, mo
     assert pair["before"]["screen"]["preview_inputs"] == [] and not pair["before"]["screen"]["grid_preview_block_id"]
     assert pair["after"]["screen"]["preview_inputs"] == ["생산완료예정일"]
     assert pair["after"]["screen"]["grid_preview_block_id"] == "items"
+
+
+def test_revised_entry_grid_recovers_from_one_unlinked_column():
+    from app import revision_preview
+    from app.mes_grid_preview import PLAN_ENTRY, PLAN_BOARD
+    from copy import deepcopy
+
+    before = {"native_ui": {"app": "mes"}, "screens": [
+        {"id": "entry", "title": "생산계획 등록", "source_screen_id": "original-entry", "blocks": []},
+        {"id": "board", "title": "생산계획", "source_screen_id": "original-board", "blocks": []},
+    ]}
+    after = deepcopy(before)
+    table = {"id": "items", "type": "table", "label": "등록 품목", "columns": ["생산완료예정일"], "rows": [["12월 12일"]]}
+    after["screens"][0]["blocks"].append(table)
+    paths = {"original-entry": PLAN_ENTRY, "original-board": PLAN_BOARD}
+    request = "생산 계획 등록 화면의 아래 생산계획 품목 리스트 컬럼에도 생산완료 예정일 컬럼이 추가됐으면 좋겠어"
+    expected = revision_preview.expectations([], before, request, [], None, paths)
+    assert len(revision_preview.omissions(before, after, expected, paths)) == 1
+    for _ in range(2):
+        revision_preview.restore_grids(before, after, expected, paths, ["", "품번", "비고"])
+        assert after["screens"][0]["grid_preview_block_id"] == "items"
+        assert table["columns"] == ["", "품번", "비고", "생산완료예정일"]
+        assert table["rows"] == [["", "", "", "12월 12일"]]
+        assert after["screens"][1] == before["screens"][1]
+        assert revision_preview.omissions(before, after, expected, paths) == []
+
+
+def test_revision_checks_input_and_navigation_in_target_screen():
+    from app import revision_preview
+    screen = {"id": "start", "title": "신청", "blocks": [
+        {"id": "date", "type": "input", "label": "검수일", "target_screen_id": None},
+        {"id": "next", "type": "button", "label": "계속", "target_screen_id": "end"},
+    ]}
+    snapshot = {"screens": [screen, {"id": "end", "blocks": []}]}
+    expected = [{"kind": "input", "screen_id": "start", "label": "검수일"},
+                {"kind": "navigation", "screen_id": "start", "label": "계속", "target_screen_id": "end"}]
+    assert revision_preview.omissions(snapshot, snapshot, expected, {}) == []
+    screen["blocks"][1]["target_screen_id"] = None
+    assert revision_preview.omissions(snapshot, snapshot, expected, {})[0]["item"] == "신청 · 계속"
+
+
+def test_revision_connects_new_input_and_unique_navigation_target():
+    from app import revision_preview
+    from copy import deepcopy
+
+    before = {"native_ui": {"app": "mes"}, "screens": [
+        {"id": "entry", "source_screen_id": "native", "blocks": []},
+        {"id": "next", "blocks": []},
+    ]}
+    candidate = deepcopy(before)
+    candidate["screens"][0]["blocks"].append({"id": "date", "type": "input", "label": "검수일"})
+    candidate["screens"][1]["blocks"].append({"id": "back", "type": "button", "label": "돌아가기", "target_screen_id": None})
+    items = [{"kind": "input", "screen_id": "entry", "label": "검수일"},
+             {"kind": "navigation", "screen_id": "next", "label": "돌아가기", "target_screen_id": "entry"}]
+    assert revision_preview.edited_expectations(before, candidate)[0]["label"] == "검수일"
+    for _ in range(2):
+        revision_preview.connect_controls(before, candidate, items, [{"id": "native"}])
+        assert candidate["screens"][0]["preview_inputs"] == ["검수일"]
+        assert candidate["screens"][1]["blocks"][0]["target_screen_id"] == "entry"
+        assert revision_preview.omissions(before, candidate, items, {}) == []
+
+
+@pytest.mark.parametrize("bad_responses", [1, 2])
+def test_readiness_retries_only_format_errors(client, mes, monkeypatch, bad_responses):
+    from app import generation
+
+    pid = conversation(client, mes, monkeypatch, "생산계획 등록 화면에 '검수일' 입력란을 추가해 주세요.")
+    default_generate = worker.generate
+    live = generation.settings().model_copy(update={"ai_mode": "live", "llm_provider": "openai"})
+    calls = []
+
+    def respond(request):
+        payload = json.loads(request.content)
+        context = json.loads(payload["input"])
+        result = generation.mock_result("readiness", context)
+        assert result["screens"], result
+        if calls:
+            assert context.pop("readiness_format_issues") == [
+                "response: Value error, 필수 질문, 준비된 화면, 원본 준비 사유 중 하나가 필요합니다."
+            ]
+            assert context == calls[0]
+        calls.append(context)
+        if len(calls) <= bad_responses:
+            result["source_blocker"] = "시안 준비가 필요합니다."
+        return httpx.Response(200, json={"status": "completed", "output": [{"content": [
+            {"type": "output_text", "text": json.dumps(result)}
+        ]}]})
+
+    def generate(stage, context, model_job):
+        if stage != "readiness":
+            return default_generate(stage, context, model_job)
+        with monkeypatch.context() as patch:
+            patch.setattr(generation, "settings", lambda: live)
+            patch.setattr(generation, "httpx", SimpleNamespace(
+                Client=lambda **kw: httpx.Client(transport=httpx.MockTransport(respond))))
+            return generation.generate(stage, context, {**model_job, "ai_mode": "live"})
+
+    monkeypatch.setattr(worker, "generate", generate)
+    result = job(client, pid, "generate")
+    status = result["job"]["status"]
+    assert len(calls) == 2
+    assert result["job"]["prompt_version"] == "business.v14"
+    assert result["job"]["usage"][0]["readiness_checkpoint"] == "readiness_0"
+    assert result["job"]["usage"][0]["readiness_format_issues"]
+    if bad_responses == 2:
+        assert status == "failed" and result["proposal"] is None
+        assert result["job"]["usage"][1]["readiness_checkpoint"] == "readiness_0_format_retry"
+    else:
+        assert status == "waiting_review", result["job"]["error"]
+        assert result["proposal"]["candidate"]["screens"][0]["preview_inputs"] == ["검수일"]

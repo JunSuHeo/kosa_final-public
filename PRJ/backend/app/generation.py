@@ -4,10 +4,11 @@ import json
 import time
 from pathlib import Path
 import httpx
-from pydantic import ValidationError
+from pydantic import Field, ValidationError, create_model
 from .config import settings
 from .schema import StrictModel, NativeDraft, NativeDraftV2, NativeWireframes, NativeWireframesV2, Questions, Prd, Features, Flow, Wireframes, DraftSnapshot, SourceDraft, RevisionDraft, SourceRevisionDraft, DocumentRevisionDraft, SourceDocumentRevisionDraft, ImplementationPlan, Discussion, DiscussionV1
 from .draft_revision import CHECKLIST_VERSIONS, PROMPT_VERSION as REVISION_PROMPT_VERSION
+from .schema import PreviewExpectation
 
 from .planning_schema import PolicyAnalysis, PolicyAnalysisV2, Experience, SemanticReview
 from .business_readiness import Readiness, ReadinessDiscussion
@@ -23,10 +24,10 @@ class ModelError(RuntimeError):
 PROMPT_VERSION = "studio.v1"
 DISCUSSION_VERSION = "business.v7"
 BUSINESS_DRAFT_VERSION = "business.v8"
-READINESS_DISCUSSION_VERSION = "business.v11"
-READINESS_DRAFT_VERSION = "business.v12"
-READINESS_DISCUSSION_VERSIONS = {"business.v9", READINESS_DISCUSSION_VERSION}
-READINESS_DRAFT_VERSIONS = {"business.v10", READINESS_DRAFT_VERSION}
+READINESS_DISCUSSION_VERSION = "business.v13"
+READINESS_DRAFT_VERSION = "business.v14"
+READINESS_DISCUSSION_VERSIONS = {"business.v9", "business.v11", READINESS_DISCUSSION_VERSION}
+READINESS_DRAFT_VERSIONS = {"business.v10", "business.v12", READINESS_DRAFT_VERSION}
 ASSUMPTION_DRAFT_VERSIONS = {BUSINESS_DRAFT_VERSION, *READINESS_DRAFT_VERSIONS}
 SHORT_DISCUSSION_VERSIONS = {"business.v4", "business.v5", DISCUSSION_VERSION}
 QUESTION_DISCUSSION_VERSIONS = {"business.v2", *READINESS_DISCUSSION_VERSIONS, *SHORT_DISCUSSION_VERSIONS}
@@ -125,6 +126,11 @@ def generate(stage: str, context: dict, job: dict):
             result_model = NativeDraftV2 if native_protocol == "native.source.v2" else NativeDraft
     if version not in SUPPORTED_PROMPT_VERSIONS:
         raise ModelError("지원되지 않는 기획 지침 버전입니다. 새 대화를 시작해 주세요.")
+    if stage == "revise" and version in {REVISION_PROMPT_VERSION, "revision.v2"}:
+        result_model = create_model(
+            f"{result_model.__name__}WithPreview", __base__=result_model,
+            preview_expectations=(list[PreviewExpectation], Field(default_factory=list, max_length=24)),
+        )
     answers = context.get("review_answers")
     if stage == "revise" and pinned_version in CHECKLIST_VERSIONS and answers and all(
         row["target"] == "prd" and row["question"] in context["snapshot"]["prd"]["assumptions"] for row in answers
@@ -167,7 +173,8 @@ def generate(stage: str, context: dict, job: dict):
         if stage == "discuss" and version not in QUESTION_DISCUSSION_VERSIONS:
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
-    template = {READINESS_DISCUSSION_VERSION: "business.v9", READINESS_DRAFT_VERSION: "business.v10"}.get(version, version)
+    template = {"business.v11": "business.v9", READINESS_DISCUSSION_VERSION: "business.v9",
+                "business.v12": "business.v10", READINESS_DRAFT_VERSION: "business.v10"}.get(version, version)
     prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{template}.md"
     prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name
     if not prompt_file.exists():
@@ -210,6 +217,19 @@ def generate(stage: str, context: dict, job: dict):
         system += "\n종류:ID 항목은 다른 산출물이 아직 참조하는 기존 ID다. 기존 항목과 ID를 보존하거나 실제로 제거할 항목의 모든 참조를 함께 수정한다."
     if stage == "revise" and context.get("missing_policy_ids"):
         system += "\n이전 결과에서 빠진 정책 ID는 missing_policy_ids다. 기존 정책을 모두 보존하고, 명시적으로 바뀐 정책은 이전 ID를 삭제하지 말고 대체 관계를 기록한다. 전체 수정안을 다시 반환한다."
+    if stage == "revise" and "preview_expectations" in result_model.model_fields:
+        system += (
+            "\n수정 결과와 별도로, request 또는 검토 답변에서 사용자가 화면에서 확인해야 한다고 요청한 결과를 "
+            "preview_expectations에 빠짐없이 적는다. 시안에 표현하지 못한 요청도 적는다. "
+            "화면에 영향이 없는 수정은 빈 배열을 쓴다. quote는 해당 요청 또는 답변의 정확한 원문 일부다. "
+            "screen_id는 대상 시안 ID다. 기존 화면에는 기준 기획의 ID를 사용한다. "
+            "element_id에는 대상 블록 또는 원본 요소 ID를 알고 있을 때 넣는다. "
+            "kind는 표에 보일 열(column), 입력란(input), 표시 문구(label), 버튼의 화면 이동(navigation), "
+            "추가 화면(screen), 현재 시안으로 표현할 수 없는 화면 동작(unsupported)이다. "
+            "입력란의 필수 여부나 검증 규칙처럼 요소가 존재하는 것만으로 확인할 수 없는 결과는 unsupported로 쓴다. "
+            "label은 화면에서 보일 정확한 이름 또는 사용자가 확인하려는 동작의 짧은 이름이다. "
+            "navigation의 target_screen_id는 이동할 화면 ID이고 그 외에는 null이다."
+        )
     if source:
         source_prompt = prompt_file.with_name("source.v1.md")
         system += "\n" + source_prompt.read_text(encoding="utf-8")
@@ -239,6 +259,14 @@ def generate(stage: str, context: dict, job: dict):
     if result_model is ReadinessDiscussion and context.get("discussion_format_issues"):
         system += "\n지금은 업무 대화 단계다. 화면 시안 지침에서 변경 대상과 요청한 열·입력란을 확인하되, blocks, grid_preview_block_id, reference_screen_ids 같은 시안 출력 필드는 작성하지 않는다. readiness에는 질문, 결정된 화면, 준비 사유, 생산계획 전체 비고의 새 이름 중 하나만 채우고 사용하지 않는 목록은 [], 사유가 없으면 null을 쓴다. 한 화면의 변경은 결정 하나에 모은다(입력란과 표 열을 같은 결정에 둘 수 있다)."
         system += "\ndiscussion_format_issues는 직전 응답의 검증 오류다. 원래 업무 요청과 확정된 결정을 유지하고 해당 형식을 고친 전체 대화 응답을 반환한다."
+    if stage == "readiness" and context.get("readiness_format_issues"):
+        system += (
+            "\nreadiness_format_issues는 직전 응답의 서버 검증 오류다. 원래 요청과 답을 유지하면서 전체 응답 형식을 고친다. "
+            "필수 질문이 남으면 questions만 채우고 screens는 []로 반환한다. 준비된 경우 screens만 채운다. "
+            "관리자 준비 사유와 전체 비고 이름은 해당하는 경우에만 각각 단독으로 채운다. "
+            "사용하지 않는 목록은 [], 사용하지 않는 문자열은 null로 반환한다. "
+            "같은 화면에 별도 입력란과 표 열을 추가하는 경우 한 화면 결정에 두 목록을 함께 채운다."
+        )
     return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 
 
@@ -341,7 +369,7 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
     try:
         return result_model.model_validate_json(content).model_dump(), usage
     except ValidationError as exc:
-        if result_model is ReadinessDiscussion:
+        if result_model in {ReadinessDiscussion, Readiness}:
             issues = []
             for error in exc.errors(include_input=False, include_context=False, include_url=False)[:8]:
                 # An unexpected field name can contain model output. Keep only its parent path.
@@ -349,7 +377,8 @@ def structured_completion(stage, context, job, system, result_model, prompt_vers
                 path = ".".join(map(str, loc)) or "response"
                 reason = error["msg"] if error["type"] == "value_error" else error["type"]
                 issues.append(f"{path}: {reason}")
-            usage["discussion_format_issues"] = issues
+            key = "discussion_format_issues" if result_model is ReadinessDiscussion else "readiness_format_issues"
+            usage[key] = issues
         raise ModelError("모델 결과가 지정된 응답 형식과 일치하지 않습니다.", usage=usage) from None
 
 

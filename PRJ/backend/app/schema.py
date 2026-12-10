@@ -289,6 +289,15 @@ class SourceDraft(DraftSnapshot):
     implementation: ImplementationPlan
 
 
+class PreviewExpectation(StrictModel):
+    screen_id: str = Field(min_length=1, max_length=80)
+    element_id: str | None = Field(default=None, max_length=160)
+    kind: Literal["column", "input", "label", "navigation", "screen", "unsupported"]
+    label: str = Field(min_length=1, max_length=120)
+    target_screen_id: str | None = Field(default=None, max_length=80)
+    quote: str = Field(min_length=1, max_length=500)
+
+
 class RevisionDraft(DraftSnapshot):
     planning: Planning | None = None
 

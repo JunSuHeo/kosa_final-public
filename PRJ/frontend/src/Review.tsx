@@ -245,6 +245,16 @@ function ChangeReview({
           {itQuestions}
           {!proposal && <ScreenActions actions={confirmedActions} />}
           {proposal && applyError && <p role="alert">{plannerRequestErrorText(applyError)} 저장한 답은 남아 있어요.</p>}
+          {!!proposal?.preview_omissions?.length && (
+            <section className="review-changed">
+              <h4>시안에 반영되지 않은 항목</h4>
+              <ul>
+                {proposal.preview_omissions.map(({ item, reason }) => (
+                  <li key={JSON.stringify([item, reason])}><strong>{item}</strong><p>{reason}</p></li>
+                ))}
+              </ul>
+            </section>
+          )}
           {proposal && <DraftChecklist projectId={projectId} proposal={proposal} working={working}
             canEdit={canEdit} canConfirm={canConfirm} refresh={refresh} onDecide={onDecide} onScreen={id => onView("wireframes", id)} />}
           {proposal && proposal.review_changes?.length > 0 && <section className="review-changed" id="review-results" tabIndex={-1}>

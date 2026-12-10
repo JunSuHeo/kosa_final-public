@@ -226,6 +226,7 @@ export type Proposal = {
   review_token: string;
   review_changes: Change[];
   simulation_repairs?: string[];
+  preview_omissions?: { item: string; reason: string }[];
   id: string;
   base_version: number;
   candidate: Snapshot;

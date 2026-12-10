@@ -653,6 +653,7 @@ def get_project(project_id: UUID, owner: User):
             proposal["screen_checks"] = screen_review.checks(proposal)
             proposal["screen_actions"] = screen_review.actions(proposal)
             proposal["simulation_repairs"] = proposal["review_answers"].get("_simulation_repairs", {}).get("notes", [])
+            proposal["preview_omissions"] = proposal["review_answers"].get("_preview_omissions", {}).get("items", [])
             proposal["validation"] = draft_checklist.validation_status(proposal, job)
             proposal["review_needs_preparation"] = needs_business_review(proposal)
             proposal["review_correction_pending"] = screen_review.has_blocking_edits(proposal)
@@ -1019,6 +1020,15 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
             raise HTTPException(422, "업무에 고정된 디자인 설정을 변경할 수 없습니다.")
         if not diff:
             raise HTTPException(422, "변경된 내용이 없습니다.")
+        from . import revision_preview
+        edits = revision_preview.edited_expectations(basis, candidate)
+        notes = {}
+        if edits:
+            catalog = native_ui.catalog_for(c, basis["native_ui"])
+            paths = {screen["id"]: screen["path"] for screen in catalog["screens"]}
+            missing = revision_preview.omissions(basis, candidate, edits, paths)
+            if missing:
+                notes["_preview_omissions"] = {"items": missing}
         c.execute(
             "UPDATE studio_jobs SET status='completed',updated_at=now() WHERE project_id=%s AND status='waiting_review'",
             (project_id,),
@@ -1028,7 +1038,7 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
             (project_id,),
         )
         return c.execute(
-            "INSERT INTO studio_proposals(id,project_id,base_version,candidate,summary,issues,diff) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+            "INSERT INTO studio_proposals(id,project_id,base_version,candidate,summary,issues,diff,review_answers) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
             (
                 uuid4(),
                 project_id,
@@ -1037,6 +1047,7 @@ def manual_edit(project_id: UUID, inp: ManualInput, owner: User):
                 inp.summary,
                 Jsonb(issues),
                 Jsonb(diff),
+                Jsonb(notes),
             ),
         ).fetchone()
 

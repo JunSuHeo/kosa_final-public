@@ -523,3 +523,26 @@ def test_unexpected_start_failure_hides_details(client, repos, monkeypatch, capl
     status = client.get(f"/api/projects/starts/{body['id']}").json()
     assert status["status"] == "failed" and status["error"] == main.START_FAILED
     assert "secret provider detail" not in caplog.text and "type=RuntimeError" in caplog.text
+
+
+def test_missing_preview_is_advisory_and_can_be_approved(client, repos, monkeypatch):
+    pid, _, _, _ = setup_business(client, repos)
+    process(bundle(client, pid)["job"]["id"])
+    draft = job(client, pid, "generate")["proposal"]
+    assert draft["preview_omissions"] == []
+    request = "검수일 입력란을 추가해 주세요."
+    generate = worker.generate
+
+    def missing_input(stage, context, model_job):
+        result, usage = generate(stage, context, model_job)
+        if stage == "revise":
+            result["preview_expectations"] = [{"kind": "input", "screen_id": result["screens"][0]["id"],
+                                                "label": "검수일", "quote": request}]
+        return result, usage
+
+    monkeypatch.setattr(worker, "generate", missing_input)
+    proposal = job(client, pid, "revise", request, draft["id"])["proposal"]
+    assert len(proposal["preview_omissions"]) == 1
+    assert proposal["preview_omissions"][0]["item"].endswith(" · 검수일")
+    assert "preview_expectations" not in proposal["candidate"]
+    assert approve(client, pid, proposal).status_code == 200

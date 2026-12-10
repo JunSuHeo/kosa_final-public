@@ -5,7 +5,7 @@ import time
 import uuid
 from psycopg.types.json import Jsonb
 from .db import connect
-from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSIONS
+from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSIONS, ModelError
 from .planning import MISSING_SCENARIO, digest, planning_issues, validate_evidence
 from . import stage_evidence
 
@@ -34,6 +34,23 @@ def call_revision(context, job, partial, usage, persist, generate, check):
                     persist, generate, "revise_policy_retry", check)
 
 
+def call_readiness(context, job, partial, usage, persist, generate, key):
+    retry = f"{key}_format_retry"
+    if retry in partial:
+        return partial[retry]
+    issues = next((item["readiness_format_issues"] for item in reversed(usage)
+                   if item.get("readiness_checkpoint") == key), None)
+    if issues is None:
+        try:
+            return call("readiness", context, job, partial, usage, persist, generate, key)
+        except ModelError as exc:
+            issues = (exc.usage or {}).get("readiness_format_issues")
+            if not issues:
+                raise
+    return call("readiness", {**context, "readiness_format_issues": issues},
+                job, partial, usage, persist, generate, retry)
+
+
 def messages_for(job):
     with connect() as c:
         return c.execute(
@@ -56,9 +73,12 @@ def call(stage, context, job, partial, usage, persist, generate, key=None, check
     try:
         result, tokens = generate(stage, context, job)
     except Exception as exc:
+        details = getattr(exc, "usage", None) or {}
         usage.append({"stage": stage, "provider": job["provider"], "model": job["model"], "mode": job["ai_mode"],
                       "prompt_version": job["prompt_version"], "elapsed_seconds": round(time.monotonic() - started, 3),
-                      "failed": True, "tokens": (getattr(exc, "usage", None) or {}).get("tokens", {})})
+                      "failed": True, "tokens": details.get("tokens", {})})
+        if stage == "readiness" and details.get("readiness_format_issues"):
+            usage[-1].update(readiness_checkpoint=key, readiness_format_issues=details["readiness_format_issues"])
         persist(job["id"], usage=usage, partial=partial)
         raise
     tokens["elapsed_seconds"] = round(time.monotonic() - started, 3)
