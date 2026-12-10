@@ -162,11 +162,9 @@ test("모바일 대화·산출물 전환과 화면 요소 선택이 가능하다
   await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
   await page.locator(".wire-thumbnail").first().click();
   await expect(page.locator(".wire-inspector")).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "화면 속성 패널", exact: true })
-    .click();
-  await expect(page.locator(".wire-inspector")).toBeVisible();
-  await page.getByRole("button", { name: "속성 패널 닫기" }).click();
+  await expect(
+    page.getByRole("button", { name: "화면 속성 패널", exact: true }),
+  ).toHaveCount(0);
   await page.locator(".wire-page .wire-heading").click();
   await page.getByRole("button", { name: "대화", exact: true }).click();
   await expect(page.locator(".mention")).toContainText("선택한 항목 수정하기");

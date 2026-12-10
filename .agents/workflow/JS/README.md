@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [보기 모드 화면 속성 패널 제거](2026-12-10-remove-view-inspector/README.md)
 - [첫 초안의 불필요한 repair 줄이기(의미 검토 범위 조정)](2026-12-10-semantic-review-scope/README.md)
 - [화면 질문 반복 줄이기(서버 화면 확정·같은 질문 1회 재질문)](2026-12-10-dedupe-screen-questions/README.md)
 - [초안 이후 AI 수정 요청 횟수 제한 제거](2026-12-09-repeatable-ai-revision/README.md)
