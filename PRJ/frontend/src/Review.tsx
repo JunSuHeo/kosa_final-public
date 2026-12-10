@@ -1,6 +1,4 @@
 import { businessNames, businessText, plannerRequestErrorText } from "./businessDisplay";
-import { ScreenActions } from "./ScreenActions";
-import type { ScreenAction } from "./types";
 import HandoffReview from "./HandoffReview";
 import PlannerHandoffQuestions from "./PlannerHandoffQuestions";
 import { useEffect, useState, type ReactNode } from "react";
@@ -144,7 +142,6 @@ type BusinessProps = {
   refresh: () => Promise<void>;
   proposal: Proposal | null;
   confirmed: Snapshot;
-  confirmedActions?: ScreenAction[];
   currentVersion: number;
   onView: (tab: Tab, id?: string) => void;
   onDiscuss: (id?: string) => void;
@@ -157,7 +154,7 @@ type BusinessProps = {
 function ChangeReview({
   projectId, refresh, applyError,
   proposal,
-  confirmed, confirmedActions,
+  confirmed,
   currentVersion,
   onView,
   onDiscuss,
@@ -243,7 +240,6 @@ function ChangeReview({
               : "저장된 확인본은 그대로 보관됩니다. 변경이 필요하면 대화로 새 수정안을 만들어 주세요."}
           </p>
           {itQuestions}
-          {!proposal && <ScreenActions actions={confirmedActions} />}
           {proposal && applyError && <p role="alert">{plannerRequestErrorText(applyError)} 저장한 답은 남아 있어요.</p>}
           {!!proposal?.preview_omissions?.length && (
             <section className="review-changed">
