@@ -1212,8 +1212,7 @@ textarea::placeholder {
 }
 .wire-inspector h2,
 .property-label,
-.property-tip,
-.editing-hint {
+.property-tip {
   color: #475569;
 }
 .property-label {

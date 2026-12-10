@@ -638,7 +638,7 @@ export default function Wireframes({
                 <MousePointer2 size={13} />
                 {preview ? "미리보기 종료" : "미리보기"}
               </button>}
-              {!preview && (
+              {editing && !preview && (
                 <button
                   className="icon-button"
                   aria-label="화면 속성 패널"
@@ -778,7 +778,7 @@ export default function Wireframes({
             </>
           )}
         </div>
-        {screen && !displayingSource && !preview && properties && (
+        {screen && editing && !displayingSource && !preview && properties && (
           <aside className="wire-inspector">
             <div className="panel-heading">
               <strong>{block ? "요소 속성" : "화면 속성"}</strong>
@@ -1010,11 +1010,6 @@ export default function Wireframes({
                     </p>
                   </div>}
                 </>
-              )}
-              {!editing && !readOnly && (
-                <p className="editing-hint">
-                  상단의 직접 편집을 누르면 수정할 수 있어요.
-                </p>
               )}
             </div>
             {editing && uiRuntime?.required && screen && <section className="native-edit" aria-label="원본 UI 직접 편집">

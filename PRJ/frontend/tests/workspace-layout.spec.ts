@@ -143,6 +143,7 @@ async function expectCentered(page: Page) {
 test("상세 시안은 확대·축소와 속성 패널 전환 후에도 캔버스 중앙에 놓인다", async ({ page }) => {
   await page.setViewportSize({ width: 1800, height: 1000 });
   await setup(page, { documents: true });
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
   await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
   await page.locator(".wire-thumbnail").first().click();
   await expect(page.locator(".zoom-value")).toHaveText("65%");
@@ -175,6 +176,7 @@ test("좁은 화면의 속성 패널도 시안을 덮지 않고 캔버스 너비
   await page.setViewportSize({ width: 700, height: 1000 });
   await setup(page, { documents: true });
   await page.getByRole("button", { name: "산출물", exact: true }).click();
+  await page.getByRole("button", { name: "직접 편집", exact: true }).click();
   await page.getByRole("tab", { name: "화면 시안", exact: true }).click();
   await page.locator(".wire-thumbnail").nth(1).click();
   await page.getByRole("button", { name: "화면 속성 패널" }).click();

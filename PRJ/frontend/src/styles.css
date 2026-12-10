@@ -2792,12 +2792,6 @@ a {
   line-height: 1.9;
   margin: 0;
 }
-.editing-hint {
-  font-size: 8px;
-  line-height: 1.8;
-  color: #80558f;
-  margin-top: 25px;
-}
 @media (min-width: 1700px) {
   .side-panel {
     width: 370px;
