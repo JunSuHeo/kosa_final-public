@@ -382,7 +382,7 @@ export function Intake({
         }
         onError(error);
       }
-      timer = window.setTimeout(poll, 1300);
+      timer = window.setTimeout(poll, 500);
     }
     void poll();
     return () => {

@@ -1,6 +1,7 @@
 """Read-only Git access and bounded, commit-specific source analysis."""
 
 from contextlib import contextmanager
+import copy
 import hashlib
 import json
 import logging
@@ -464,6 +465,34 @@ def process_analysis(snapshot_id):
                           (Jsonb(result), snapshot_id))
 
 
+# A ready snapshot's analysis never changes: studio_code_snapshot_guard rejects every UPDATE and DELETE of a ready
+# row, and process_analysis writes the analysis only with the move to ready. So a ready analysis (up to a few MB of
+# jsonb, a slow read from a remote database) is kept per snapshot id, newest used last. Each caller gets its own
+# deep copy (file texts are immutable strings, so this copies only the dict and list structure).
+ANALYSES = {}
+MAX_ANALYSES = 8
+ANALYSIS_LOCK = threading.Lock()
+
+
+def cached_analysis(snapshot_id):
+    with ANALYSIS_LOCK:
+        analysis = ANALYSES.pop(str(snapshot_id), None)
+        if analysis is not None:
+            ANALYSES[str(snapshot_id)] = analysis
+    return copy.deepcopy(analysis)
+
+
+def keep_analysis(row):
+    """Cache the analysis of a row read whole; only a ready row qualifies."""
+    if row["status"] != "ready":
+        return
+    with ANALYSIS_LOCK:
+        ANALYSES.pop(str(row["id"]), None)
+        ANALYSES[str(row["id"])] = copy.deepcopy(row["analysis"])
+        while len(ANALYSES) > MAX_ANALYSES:
+            ANALYSES.pop(next(iter(ANALYSES)), None)
+
+
 RRF_K = 60
 GRAPH_WEIGHT = 0.5  # graph neighbours are indirect evidence; let direct matches lead
 RRF_DEPTH = 20  # only each retriever's top paths vote; long noisy tails would otherwise outvote strong single hits
@@ -710,6 +739,9 @@ def planning_rerank(snapshot, request, candidates, call=True):
         log.warning("planning_content_rerank_failed type=%s", type(error).__name__)  # the fused order stays
         return None
     with RERANK_LOCK:
+        cached = RERANKS.get(key)
+        if cached and cached[0] == candidates:  # a concurrent call stored first: keep one ranking per key
+            return cached[1]
         RERANKS[key] = (list(candidates), ranking)
         while len(RERANKS) > MAX_RERANKS:
             RERANKS.pop(next(iter(RERANKS)), None)
@@ -718,22 +750,27 @@ def planning_rerank(snapshot, request, candidates, call=True):
 
 def cached_rerank(request):
     """planning_context's rerank argument that only reads the cache: project creation inside its lock."""
-    return lambda snapshot, candidates: planning_rerank(snapshot, request, candidates, call=False)
+    return lambda snapshot, candidates, finish=None: planning_rerank(snapshot, request, candidates, call=False)
 
 
 def reranked(compute, request):
     """compute(rerank) runs planning_context in its own connection and returns its result. When the candidates it
-    met have no cached ranking, the model is called after that connection closed and compute runs once more."""
+    met have no cached ranking, the model is called after that connection closed and the evidence is finished
+    again in memory with the new order (hybrid_evidence's finish): the rerank changes only the evidence order, so
+    the snapshot read, index lookup and vector search of the first pass are not repeated. A stand-in compute that
+    hands over no finish runs once more."""
     seen = {}
 
-    def rerank(snapshot, candidates):
-        seen.update(snapshot=snapshot, candidates=candidates,
+    def rerank(snapshot, candidates, finish=None):
+        seen.update(snapshot=snapshot, candidates=candidates, finish=finish,
                     ranking=planning_rerank(snapshot, request, candidates, call=False))
         return seen["ranking"]
 
     result = compute(rerank)
-    if seen and seen["ranking"] is None and planning_rerank(seen["snapshot"], request, seen["candidates"]) is not None:
-        result = compute(rerank)
+    if seen and seen["ranking"] is None:
+        ranking = planning_rerank(seen["snapshot"], request, seen["candidates"])
+        if ranking is not None:  # the cached ranking: planning_rerank keeps the first one stored for the key
+            result = {**result, "evidence": seen["finish"](ranking)} if seen["finish"] else compute(rerank)
     return result
 
 
@@ -771,12 +808,6 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
         graph = [path for path in sorted(reach, key=lambda path: (-reach[path], path))
                  if path in files and path not in rule]
         ranked = fuse(voting, semantic, graph, *pick, weights=[keyword_weight, 1, GRAPH_WEIGHT, *pick_weight])
-    if semantic and rerank:  # the model's order of the final fusion's first candidates, then the rest as fused
-        ranking = rerank(snapshot, rerank_candidates(ranked, snapshot["analysis"]["files"], RERANK_CANDIDATES))
-        log.info("planning_content_rerank applied=%s", bool(ranking))
-        if ranking:
-            ranked = [*ranking, *(path for path in ranked if path not in set(ranking))]
-    order = {path: rank for rank, path in enumerate(ranked)}
     # Within a file: the window holding the best vector chunk, then keyword matches, then file order.
     lines_before = {}
     for path, offset in hits.items():
@@ -785,21 +816,35 @@ def hybrid_evidence(snapshot, chunks, seed_paths, request, index, c, vector=EMBE
             lines_before[path] = content[:offset].count("\n") // 16 * 16
     # Tests follow production code unless the request asks about tests.
     demote = DEMOTE_TESTS and not TEST_REQUEST.search(request)
-    def rank(chunk):
-        path, offset, _, _, score = chunk
-        return (demote and is_test(path), order.get(path, len(order)), lines_before.get(path) != offset,
-                -score, offset, path)
     first = {}
     for chunk in chunks:  # each rule file's first usable window (an empty or oversized top window is skipped)
         if chunk[0] in rule:
             first.setdefault(chunk[0], chunk)
     rules = sorted(first.values(), key=lambda chunk: (-chunk[4], chunk[0].count("/"), chunk[0]))[:MAX_RULE_FILES]
     reserved, reserved_bytes = take_evidence(snapshot, [chunk[:4] for chunk in rules])
-    ordered = sorted((chunk for chunk in chunks if chunk[0] not in rule), key=rank)
-    evidence, _ = take_evidence(snapshot, [chunk[:4] for chunk in ordered],
-                                MAX_MODEL_BYTES - reserved_bytes, 40 - len(reserved))
-    # Rule files are always-on project context, so they follow the ranked evidence instead of competing.
-    return evidence + reserved, retrieval
+
+    def finish(ranking):
+        """The evidence with the rerank order (None: the fused order) leading; reranked calls it again in memory
+        once the model answered, so no snapshot read, index lookup or vector search repeats."""
+        if semantic and rerank:
+            log.info("planning_content_rerank applied=%s", bool(ranking))
+        final = [*ranking, *(path for path in ranked if path not in set(ranking))] if ranking else ranked
+        order = {path: rank for rank, path in enumerate(final)}
+
+        def rank(chunk):
+            path, offset, _, _, score = chunk
+            return (demote and is_test(path), order.get(path, len(order)), lines_before.get(path) != offset,
+                    -score, offset, path)
+        ordered = sorted((chunk for chunk in chunks if chunk[0] not in rule), key=rank)
+        evidence, _ = take_evidence(snapshot, [chunk[:4] for chunk in ordered],
+                                    MAX_MODEL_BYTES - reserved_bytes, 40 - len(reserved))
+        # Rule files are always-on project context, so they follow the ranked evidence instead of competing.
+        return evidence + reserved
+
+    ranking = None
+    if semantic and rerank:  # the model's order of the final fusion's first candidates, then the rest as fused
+        ranking = rerank(snapshot, rerank_candidates(ranked, snapshot["analysis"]["files"], RERANK_CANDIDATES), finish)
+    return finish(ranking), retrieval
 
 
 SECRET_EXCERPTS = {}  # snapshot -> (path, offset) of excerpts the SECRET filter drops; the scan is request independent

@@ -887,7 +887,7 @@ def test_content_rerank_reorders_only_the_hybrid_mix(monkeypatch):
     asked = []
 
     def rerank(ranking):
-        return lambda snap, candidates: asked.append(candidates) or (ranking(candidates) if ranking else None)
+        return lambda snap, candidates, finish=None: asked.append(candidates) or (ranking(candidates) if ranking else None)
 
     plain = repositories.planning_context(source, snapshot, "order", FakeConnection(graph), "[1,0]")
     # The final fusion's analysed, non-rule paths are the candidates; the model's order leads the evidence.
@@ -907,6 +907,103 @@ def test_content_rerank_reorders_only_the_hybrid_mix(monkeypatch):
                                          rerank(lambda candidates: candidates[::-1])) == fallback
     repositories.planning_context(source, snapshot, "order", None, None, None, rerank(lambda candidates: candidates[::-1]))
     assert asked == []
+
+
+def test_reranked_finishes_in_memory_without_a_second_basis(monkeypatch):
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    for name, value in (("ai_mode", "live"), ("source_hybrid_retrieval", True),
+                        ("source_embedding_url", "http://embedding.invalid"), ("source_content_rerank", True)):
+        monkeypatch.setattr(config, name, value)
+    vector_calls = []
+    monkeypatch.setattr(source_knowledge, "vector_paths",
+                        lambda c, snapshot_id, vector, excluded=(): vector_calls.append(1) or {"src/other.py": 0})
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls")])
+    prompts = []
+
+    def completion(system, user, max_tokens, timeout):
+        prompts.append(user)
+        return json.dumps({"paths": re.findall(r"^### \d+\. (.+)$", user, re.M)[::-1]})
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    computes = []
+
+    def compute(rerank):  # the snapshot read, index lookup and vector search of one basis
+        computes.append(1)
+        return repositories.planning_context(source, snapshot, "order finish", FakeConnection(graph), "[1,0]", None, rerank)
+
+    result = repositories.reranked(compute, "order finish")
+    assert len(prompts) == 1 and len(computes) == 1 and len(vector_calls) == 1
+    # The same evidence a second full pass with the cached ranking builds; the order differs from the fused one.
+    again = repositories.planning_context(source, snapshot, "order finish", FakeConnection(graph), "[1,0]", None,
+                                          repositories.cached_rerank("order finish"))
+    plain = repositories.planning_context(source, snapshot, "order finish", FakeConnection(graph), "[1,0]")
+    assert result == again and result != plain and result["retrieval"] == "hybrid"
+    assert repositories.reranked(compute, "order finish") == result and len(computes) == 2 and len(prompts) == 1
+
+
+def live_rerank_fixture(monkeypatch, graph):
+    """hybrid_snapshot with a vector hit, live rerank settings, fresh rerank and graph caches; compute(request)."""
+    source, snapshot = hybrid_snapshot()
+    config = settings()
+    for name, value in (("ai_mode", "live"), ("source_hybrid_retrieval", True),
+                        ("source_embedding_url", "http://embedding.invalid"), ("source_content_rerank", True)):
+        monkeypatch.setattr(config, name, value)
+    monkeypatch.setattr(repositories, "RERANKS", {})
+    monkeypatch.setattr(source_knowledge, "DERIVED", {})
+    monkeypatch.setattr(source_knowledge, "vector_paths", lambda c, snapshot_id, vector, excluded=(): {"src/other.py": 0})
+
+    def compute(request, rerank=None):
+        return repositories.planning_context(source, snapshot, request, FakeConnection(graph), "[1,0]", None, rerank)
+    return compute
+
+
+def test_concurrent_previews_finish_with_the_one_cached_ranking(monkeypatch):
+    compute = live_rerank_fixture(monkeypatch, graph_of([("src/order.py", "src/mapper.py", "calls")]))
+    request, results, calls = "order race", {}, []
+
+    def completion(system, user, max_tokens, timeout):
+        listed = re.findall(r"^### \d+\. (.+)$", user, re.M)
+        calls.append(listed)
+        if len(calls) == 1:  # while A waits for the model, B misses the cache too, calls it and stores first
+            results["B"] = repositories.reranked(lambda rerank: compute(request, rerank), request)
+            return json.dumps({"paths": listed[::-1]})  # A's own, different answer arrives later
+        return json.dumps({"paths": listed[1:] + listed[:1]})
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    results["A"] = repositories.reranked(lambda rerank: compute(request, rerank), request)
+    created = compute(request, repositories.cached_rerank(request))  # direct creation reads the cache only
+    consent = source_api.model_consent()
+    assert len(calls) == 2 and len(calls[0]) >= 3
+    assert results["A"] == results["B"] == created
+    assert {source_api.source_fingerprint(results[key], consent, request) for key in "AB"} == {
+        source_api.source_fingerprint(created, consent, request)}
+
+
+def test_preview_and_creation_fingerprints_match_through_finish(monkeypatch):
+    graph = graph_of([("src/order.py", "src/mapper.py", "calls"), ("src/mapper.py", "src/other.py", "calls")],
+                     {"src/order.py": 0, "src/mapper.py": 0, "src/other.py": 1})
+    compute = live_rerank_fixture(monkeypatch, graph)
+    request, prompts, computes = "order fingerprint", [], []
+
+    def completion(system, user, max_tokens, timeout):
+        prompts.append(user)
+        return json.dumps({"paths": re.findall(r"^### \d+\. (.+)$", user, re.M)[::-1]})
+
+    def preview_basis(rerank):  # the preview's compute: the real planning_context hands hybrid_evidence's finish over
+        computes.append(1)
+        return compute(request, rerank)
+
+    monkeypatch.setattr(generation, "json_completion", completion)
+    preview = repositories.reranked(preview_basis, request)
+    created = compute(request, repositories.cached_rerank(request))
+    plain = compute(request)
+    consent = source_api.model_consent()
+    assert len(prompts) == 1 and len(computes) == 1  # finished in memory, no second basis
+    assert preview["retrieval"] == "hybrid" and preview["modules"] and preview == created
+    fingerprint = source_api.source_fingerprint(preview, consent, request)
+    assert fingerprint == source_api.source_fingerprint(created, consent, request)
+    assert fingerprint != source_api.source_fingerprint(plain, consent, request)  # the rerank changed the evidence
 
 
 def test_planning_rerank_is_live_only_cached_and_falls_back_on_failure(monkeypatch, caplog):

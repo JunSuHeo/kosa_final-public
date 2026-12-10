@@ -12,7 +12,7 @@ from . import source_knowledge, native_ui
 from .auth import current_user
 from .config import settings
 from .db import connect
-from .repositories import EMBED, RepositoryError, analysis_version, github_url, local_path, planning_context, planning_picks, planning_vector, reranked, resolve, schedule
+from .repositories import EMBED, RepositoryError, analysis_version, cached_analysis, keep_analysis, github_url, local_path, planning_context, planning_picks, planning_vector, reranked, resolve, schedule
 from .role_reviews import snapshot_hash
 from .schema import StrictModel, DesignProfile
 from .design import extract_design
@@ -72,13 +72,23 @@ def assignable_source(c, source_id: UUID, actor: str, *, lock: bool = False) -> 
     return source
 
 
+# Every column of studio_code_snapshots in table order, the analysis left to the cache.
+SNAPSHOT_COLUMNS = "id,source_id,commit_sha,analysis_version,dirty,status,NULL::jsonb AS analysis,error,created_at"
+
+
 def code_snapshot(c, source_id, snapshot_id):
+    """The snapshot row; a ready snapshot's analysis comes from the process cache after its first read."""
+    analysis = cached_analysis(snapshot_id)
     result = c.execute(
-        "SELECT * FROM studio_code_snapshots WHERE id=%s AND source_id=%s",
+        f"SELECT {SNAPSHOT_COLUMNS if analysis is not None else '*'} FROM studio_code_snapshots WHERE id=%s AND source_id=%s",
         (snapshot_id, source_id),
     ).fetchone()
     if not result:
         raise HTTPException(404, "코드 스냅샷을 찾을 수 없습니다.")
+    if analysis is not None:
+        result["analysis"] = analysis
+    else:
+        keep_analysis(result)
     return result
 
 

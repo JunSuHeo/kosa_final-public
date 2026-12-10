@@ -323,3 +323,47 @@ def test_generation_repair_that_drops_items_is_not_used(client, repos, monkeypat
     assert len(before["prd"]["sections"]) > 1
     assert candidate["prd"] == before["prd"] and candidate["screens"] == before["screens"]
     assert [i for i in proposal["issues"] if i["severity"] == "blocking"]
+
+
+def test_ready_snapshot_analysis_is_cached_per_process(client, repos, monkeypatch):
+    from app import source_api
+
+    class Spy:  # the statements code_snapshot sends
+        def __init__(self, c):
+            self.c, self.sql = c, []
+
+        def execute(self, sql, *args):
+            self.sql.append(sql)
+            return self.c.execute(sql, *args)
+
+    source = register(client, "alpha")
+    snapshot = queue(client, source)
+    repositories.ANALYSES.clear()
+    with connect() as c:
+        assert source_api.code_snapshot(c, source, snapshot["id"])["status"] == "queued"
+    assert not repositories.ANALYSES  # only a ready analysis is cached
+    process_analysis(snapshot["id"])
+    with connect() as c:
+        full = c.execute("SELECT * FROM studio_code_snapshots WHERE id=%s", (snapshot["id"],)).fetchone()
+        first, second = Spy(c), Spy(c)
+        read = source_api.code_snapshot(first, source, snapshot["id"])
+        cached = source_api.code_snapshot(second, source, snapshot["id"])
+    assert "SELECT *" in first.sql[0] and "SELECT *" not in second.sql[0] and "NULL::jsonb AS analysis" in second.sql[0]
+    assert read == cached == full and list(cached) == list(full)  # same row, same column order
+    # Callers get copies: a change to one never reaches the cache.
+    cached["analysis"]["files"].clear()
+    with connect() as c:
+        assert source_api.code_snapshot(c, source, snapshot["id"])["analysis"] == full["analysis"]
+        # Another source's id still finds nothing.
+        with pytest.raises(Exception) as missing:
+            source_api.code_snapshot(c, uuid4(), snapshot["id"])
+        assert missing.value.status_code == 404
+    # The worker reads the same cache without a connection.
+    monkeypatch.setattr(worker, "connect", lambda: pytest.fail("a cached analysis needs no query"))
+    assert worker.code_snapshot({"code_snapshot_id": full["id"]}) == {"id": full["id"], "analysis": full["analysis"]}
+    # Nothing invalidates an entry: a ready row cannot change (studio_code_snapshot_guard). Old entries are evicted.
+    with pytest.raises(psycopg.Error), connect() as c:
+        c.execute("UPDATE studio_code_snapshots SET analysis=%s WHERE id=%s", (psycopg.types.json.Jsonb({}), full["id"]))
+    for _ in range(repositories.MAX_ANALYSES):
+        repositories.keep_analysis({"id": uuid4(), "status": "ready", "analysis": {}})
+    assert len(repositories.ANALYSES) == repositories.MAX_ANALYSES and str(full["id"]) not in repositories.ANALYSES
