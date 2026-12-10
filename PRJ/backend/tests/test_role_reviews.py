@@ -316,9 +316,15 @@ def test_live_roles_use_distinct_calls_and_prompts_with_same_snapshot(
     for stage, _, system in calls:
         role = stage.removeprefix("review_")
         assert system.startswith(common)
-        assert (root / f"review.{role}.v1.md").read_text(encoding="utf-8") in system
+        used = "v2" if role == "security" else "v1"
+        assert (root / f"review.{role}.{used}.md").read_text(encoding="utf-8") in system
+        assert ("review.security.v1.md" in system) is False
         for other in set(ROLES) - {role}:
-            assert (root / f"review.{other}.v1.md").read_text(encoding="utf-8") not in system
+            other_used = "v2" if other == "security" else "v1"
+            assert (root / f"review.{other}.{other_used}.md").read_text(encoding="utf-8") not in system
+    security_system = next(s for st, _, s in calls if st == "review_security")
+    assert (root / "review.security.v1.md").read_text(encoding="utf-8") not in security_system
+    assert "[A01 접근 제어 실패]" in security_system and "마스킹" in security_system
 
 
 @pytest.mark.parametrize("source", [False, True])
@@ -357,12 +363,58 @@ def test_live_review_uses_pinned_common_and_role_versions(client, monkeypatch, s
     else:
         expected = (root / "review.v2.md").read_text(encoding="utf-8") + "\n\n" + (
             root / "review.qa.v1.md").read_text(encoding="utf-8")
+        assert version.endswith("+roles.v2")
         assert system.startswith(expected)
     if source:
         assert "기준 커밋에서 검증된 정적 발췌" in system
         assert "evidence" not in context["snapshot"]["source_context"]
     else:
         assert system == expected
+
+
+@pytest.mark.parametrize("source", [False, True])
+def test_roles_v1_review_keeps_v1_security_file(client, monkeypatch, source):
+    from app import role_reviews as module
+    from app.config import settings
+
+    _, result = generated(client)
+    snapshot = copy.deepcopy(result["proposal"]["candidate"])
+    if source:
+        snapshot["source_context"] = {"snapshot_id": str(uuid4()), "evidence": []}
+    s = settings()
+    old = module.review_prompt_version(snapshot).replace("+roles.v2", "+roles.v1")
+    assert old in module.LEGACY_ROLES_VERSIONS
+    report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "mock", "prompt_version": old, "snapshot": snapshot}
+    valid, _ = module.run_agent("security", report)
+    monkeypatch.setattr(s, "ai_mode", "live")
+    report["ai_mode"] = "live"
+    calls = []
+
+    def capture(stage, context, pinned, system, schema, prompt_version, **kwargs):
+        calls.append((system, prompt_version))
+        return valid, {}
+
+    monkeypatch.setattr(module, "structured_completion", capture)
+    module.run_agent("security", report)
+    root = Path(module.__file__).resolve().parents[2] / "prompts"
+    system, sent = calls[0]
+    assert sent == old
+    assert (root / "review.security.v1.md").read_text(encoding="utf-8") in system
+    assert (root / "review.security.v2.md").read_text(encoding="utf-8") not in system
+
+
+def test_worker_resumes_roles_v1_review(client):
+    from app import role_reviews as module
+
+    pid, result = generated(client)
+    report = start(client, pid, result["proposal"])
+    old = module.review_prompt_version(result["proposal"]["candidate"]).replace("+roles.v2", "+roles.v1")
+    with connect() as c:
+        c.execute("UPDATE studio_reviews SET prompt_version=%s WHERE id=%s", (old, report["id"]))
+    process_review(report["id"])
+    final = get_review(client, pid, result["proposal"])
+    assert final["prompt_version"] == old
+    assert final["status"] == "completed"
 
 
 @pytest.mark.parametrize("version", ["review.v1", "review.unsupported.v1"])
@@ -392,7 +444,7 @@ def test_missing_role_prompt_fails_before_model_call(client, monkeypatch):
     original = Path.read_text
 
     def missing(path, *args, **kwargs):
-        if path.name == "review.security.v1.md":
+        if path.name == "review.security.v2.md":
             raise FileNotFoundError("private-deployment-path")
         return original(path, *args, **kwargs)
 

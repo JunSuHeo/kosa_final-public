@@ -68,7 +68,7 @@ JSON envelope는 project_id/version/created_at/snapshot이다. Markdown에는 PR
 
 보고서에는 대상 ID/버전, snapshot_hash, 모드·공급자·모델·prompt_version, 역할별 상태·결과·오류·usage를 저장한다. 프롬프트 버전은 고정하며 모델/공급자/모드는 생성 당시 기록이고 실행은 현재 서버 설정을 따른다. 역할 출력 계약은 [JSON schema](role-review.schema.json), 예시는 [fixture](example-role-review.json)다.
 
-새 검토는 공통 `prompts/review.v2.md`와 담당 역할의 `prompts/review.{developer,planner,security,ux,qa}.v1.md`만 합쳐 사용한다. 공통 규칙은 근거·심각도·출력 형식, 역할 지침은 검토 순서·판단 조건·예시·한계를 정의한다. 조합 버전은 `review.v2+roles.v1`, 코드 기반 기획은 `review.source.v2+roles.v1`이며 공통 파일·역할 묶음 양쪽 버전을 포함한다. 기존 `review.v1` / `review.source.v1` 검토의 재개·재시도는 `review.v1.md`와 당시의 짧은 역할 기준을 사용하고 버전을 유지한다. 버전 파일은 수정하지 않고 지침 변경 시 새 파일·조합 버전을 추가한다. 지원하지 않는 버전이나 누락된 파일로 새 지침에 자동 전환하지 않는다.
+새 검토는 공통 `prompts/review.v2.md`와 담당 역할의 `prompts/review.{developer,planner,ux,qa}.v1.md`와 보안 `prompts/review.security.v2.md`만 합쳐 사용한다. 공통 규칙은 근거·심각도·출력 형식, 역할 지침은 검토 순서·판단 조건·예시·한계를 정의한다. 조합 버전은 `review.v2+roles.v2`, 코드 기반 기획은 `review.source.v2+roles.v2`이며 `+roles.v1`로 저장된 검토는 재개·재시도에서 v1 역할 파일을 그대로 쓰고, 공통 파일·역할 묶음 양쪽 버전을 포함한다. 기존 `review.v1` / `review.source.v1` 검토의 재개·재시도는 `review.v1.md`와 당시의 짧은 역할 기준을 사용하고 버전을 유지한다. 버전 파일은 수정하지 않고 지침 변경 시 새 파일·조합 버전을 추가한다. 지원하지 않는 버전이나 누락된 파일로 새 지침에 자동 전환하지 않는다.
 
 지적의 심각도는 critical/warning/suggestion이다. 근거의 target_id는 기획에 실재해야 하며 quote는 해당 항목의 문자열 값에 연속해서 나타나야 한다. 이를 어긴 근거(입력에 없는 ID `unknown_evidence`, 원문에 없거나 공백뿐인 인용 `quote_mismatch`)는 역할을 실패시키지 않고 그 근거만 제거한다. 저장·조회 결과의 `evidence_removed`에 `{finding(지적 순번), target_id, reason}`만 남기고 인용문은 남기지 않으며, 제거한 인용문은 자유 텍스트에서 `[제외된 근거]`로 가린다. 근거가 모두 빠진 지적은 심각도를 유지한 채 `evidence: []`로 남고 화면은 "근거 없음"으로 표시한다. 출력 형식 오류는 기존처럼 역할 실패다. summary와 검토 기준, 지적별 근거·이유·수정 제안·관찰 가능한 수용 기준을 반환한다. 입력 문서 안의 명령은 지시가 아닌 검토 데이터로 취급하도록 프롬프트에 명시한다.
 

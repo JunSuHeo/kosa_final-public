@@ -23,11 +23,17 @@ class ReviewError(RuntimeError):
 
 
 PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 재시도하면 이 기록을 남기고 새 검토를 시작합니다."
-REVIEW_PROMPT_VERSION = "review.v2+roles.v1"
-SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v1"
-NATIVE_REVIEW_PROMPT_VERSION = "review.native.v1+roles.v1"
-REFERENCE_REVIEW_PROMPT_VERSION = "review.native.reference.v1+roles.v1"
-GENERIC_NATIVE_REVIEW_PROMPT_VERSION = "review.native.source.v1+roles.v1"
+REVIEW_PROMPT_VERSION = "review.v2+roles.v2"
+SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v2"
+NATIVE_REVIEW_PROMPT_VERSION = "review.native.v1+roles.v2"
+REFERENCE_REVIEW_PROMPT_VERSION = "review.native.reference.v1+roles.v2"
+GENERIC_NATIVE_REVIEW_PROMPT_VERSION = "review.native.source.v1+roles.v2"
+# roles.v1 reviews keep resuming and retrying with the v1 role files; roles.v2 only replaces the security file.
+LEGACY_ROLES_VERSIONS = frozenset({
+    "review.v2+roles.v1", "review.source.v2+roles.v1", "review.native.v1+roles.v1",
+    "review.native.reference.v1+roles.v1", "review.native.source.v1+roles.v1",
+})
+ROLE_FILE_VERSIONS = {"security": "v2"}
 Role = Literal["developer", "planner", "security", "ux", "qa"]
 ROLES = {
     "developer": (
@@ -107,6 +113,11 @@ def review_prompt_version(snapshot, *, legacy=False):
             return REFERENCE_REVIEW_PROMPT_VERSION
         return NATIVE_REVIEW_PROMPT_VERSION if snapshot["native_ui"]["adapter_version"].startswith("mes.admin.v1+") else GENERIC_NATIVE_REVIEW_PROMPT_VERSION
     return SOURCE_REVIEW_PROMPT_VERSION if snapshot.get("source_context") else REVIEW_PROMPT_VERSION
+
+
+def pinned_version_allowed(version, snapshot):
+    current = review_prompt_version(snapshot)
+    return version in (current, review_prompt_version(snapshot, legacy=True), current.replace("+roles.v2", "+roles.v1"))
 
 
 def snapshot_hash(snapshot):
@@ -216,11 +227,12 @@ def previous_review(c, report):
 def run_agent(role, report):
     version = report.get("prompt_version", review_prompt_version(report["snapshot"]))
     legacy = version == review_prompt_version(report["snapshot"], legacy=True)
-    if not legacy and version != review_prompt_version(report["snapshot"]):
+    if not pinned_version_allowed(version, report["snapshot"]):
         raise ReviewError("검토 프롬프트 버전이 변경되었습니다. 서버 설정을 확인해 주세요.")
     name, checks = ROLES[role]
     native = None
-    if version in {NATIVE_REVIEW_PROMPT_VERSION, GENERIC_NATIVE_REVIEW_PROMPT_VERSION, REFERENCE_REVIEW_PROMPT_VERSION}:
+    base_version = version.replace("+roles.v1", "+roles.v2")
+    if base_version in {NATIVE_REVIEW_PROMPT_VERSION, GENERIC_NATIVE_REVIEW_PROMPT_VERSION, REFERENCE_REVIEW_PROMPT_VERSION}:
         from . import native_ui
         if report.get("consent_scope") != native_ui.CONSENT_SCOPE:
             raise ReviewError("원본 UI 근거 전송 범위를 확인한 검토가 필요합니다.")
@@ -262,11 +274,12 @@ def run_agent(role, report):
             "mode": "mock",
             "role": role,
         }
-    filenames = ("review.v1.md",) if legacy else ("review.v2.md", f"review.{role}.v1.md")
-    if version == REFERENCE_REVIEW_PROMPT_VERSION:
+    role_file = ROLE_FILE_VERSIONS.get(role, "v1") if version not in LEGACY_ROLES_VERSIONS else "v1"
+    filenames = ("review.v1.md",) if legacy else ("review.v2.md", f"review.{role}.{role_file}.md")
+    if base_version == REFERENCE_REVIEW_PROMPT_VERSION:
         filenames += ("review.native.reference.v1.md",)
     elif native:
-        filenames += (("review.native.v1.md" if version == NATIVE_REVIEW_PROMPT_VERSION else "review.native.source.v1.md"),)
+        filenames += (("review.native.v1.md" if base_version == NATIVE_REVIEW_PROMPT_VERSION else "review.native.source.v1.md"),)
     parts = []
     for filename in filenames:
         prompt = Path(__file__).resolve().parents[2] / "prompts" / filename
@@ -401,10 +414,7 @@ def process_role(report, role):
         )
     usage, result, error = None, None, None
     try:
-        if report["prompt_version"] not in (
-            review_prompt_version(report["snapshot"]),
-            review_prompt_version(report["snapshot"], legacy=True),
-        ):
+        if not pinned_version_allowed(report["prompt_version"], report["snapshot"]):
             raise ReviewError(
                 "검토 프롬프트 버전이 변경되었습니다. 서버 설정을 확인해 주세요."
             )
