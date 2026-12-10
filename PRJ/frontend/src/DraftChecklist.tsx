@@ -1,7 +1,6 @@
 import { businessNames, plannerDiagnosticText, plannerRequestErrorText, validationText } from "./businessDisplay";
 import { useEffect, useId, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
-import { ScreenActions } from "./ScreenActions";
 import { api } from "./api";
 import type { Proposal, ReviewItem } from "./types";
 
@@ -122,11 +121,8 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   const repairExhausted = !!proposal.validation?.repair_exhausted;
   const complete = !validating && !blocked && confirmed === rows.length && !proposal.review_correction_pending && (proposal.validation ? proposal.validation.state === "ready" : !proposal.issues.some(issue => issue.severity === "blocking")) &&
     (!!proposal.review_items || !proposal.issues.length);
-  const actionCount = proposal.screen_actions?.length ?? 0;
-  const readyHeading = actionCount ? "업무 기준을 확정할 수 있어요" : rows.length ? "모든 업무 질문에 답했어요" : "추가로 검토할 항목이 없어요";
-  const readyMessage = actionCount
-    ? `아래에서 IT에 전달할 화면 조치 ${actionCount}건을 확인해 주세요. 현업 확인본을 확정하면 IT 담당자가 그 버전에서 확인할 수 있어요.`
-    : "반영된 내용을 확인한 뒤 현업 확인본으로 확정해 주세요.";
+  const readyHeading = rows.length ? "모든 업무 질문에 답했어요" : "추가로 검토할 항목이 없어요";
+  const readyMessage = "반영된 내용을 확인한 뒤 현업 확인본으로 확정해 주세요.";
   const disabled = working || saving || validating;
   const path = `/api/projects/${projectId}/proposals/${proposal.id}/review`;
   const [attempt, setAttempt] = useState(0);
@@ -201,9 +197,9 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     </section>}
     {!!proposal.screen_checks?.length && <section>
       <h4>화면 시안 확인</h4>
-      <p>시안 열기를 눌러 안내대로 해 본 뒤 결과를 선택해 주세요. 직접 확인하기 어려우면 IT 담당자에게 넘길 수 있어요.</p>
+      <p>시안 열기를 눌러 안내대로 해 본 뒤 결과를 선택해 주세요. 직접 확인하기 어려우면 '확인하지 못함'을 선택해 주세요.</p>
       {proposal.screen_checks.map(check => <details key={check.id} className="checklist-item">
-        <summary>{check.screen} · {check.outcome === "passed" ? "동작 확인 완료" : check.outcome === "failed" ? "IT 수정 필요" : "IT 확인 필요"}</summary>
+        <summary>{check.screen} · {check.outcome === "passed" ? "동작 확인 완료" : check.outcome === "failed" ? "기준과 다르게 동작함" : check.outcome === "unverified" ? "확인하지 못함" : "확인 전"}</summary>
         <p>{check.rule}</p><p>{check.procedure}</p>
         <button className="secondary small" onClick={() => onScreen(check.screen_id)}>시안 열기</button>
         {([["passed", "기준대로 동작함"], ["failed", "기준과 다르게 동작함"], ["unverified", "확인하지 못함"]] as const).map(([value, label]) =>
@@ -212,7 +208,6 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
             {label}</button>)}
       </details>)}
     </section>}
-    <ScreenActions actions={proposal.screen_actions} />
     {rows.map(item => <ReviewQuestion key={`${proposal.id}:${JSON.stringify(item)}`} item={item} screenChoices={screenChoices} disabled={disabled || !canEdit}
       save={answer => run(() => api(`${path}/items/${item.id}`, {token: proposal.review_token, ...answer}, "PUT"))} />)}
     {(queued > 0 || followUp.length > 0) && <button className="primary" disabled={disabled || !canEdit || needsAnswers || !queued} onClick={() => {
@@ -224,7 +219,7 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     <div className="review-item-actions">
       <button className="secondary small" disabled={disabled || !canEdit} onClick={() => onDecide("reject", false)}>이 초안 사용 안 함</button>
       <button className="primary" disabled={disabled || !canConfirm || !complete}
-        onClick={() => onDecide("approve", true)}>{proposal.screen_actions?.length ? `IT 조치 ${proposal.screen_actions.length}건을 남기고 현업 확인본 확정` : "현업 확인본으로 확정"}</button>
+        onClick={() => onDecide("approve", true)}>현업 확인본으로 확정</button>
     </div>
   </section>;
 }

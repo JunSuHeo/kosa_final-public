@@ -1172,7 +1172,6 @@ export default function App() {
                   }}
                   proposal={viewIsCandidate ? bundle.proposal : null}
                   confirmed={(historical ?? bundle.revision).snapshot}
-                  confirmedActions={(historical ?? bundle.revision).screen_actions}
                   currentVersion={historical?.version ?? bundle.project.current_version}
                   onView={viewReviewDocument}
                   onDiscuss={discussReviewItem}
