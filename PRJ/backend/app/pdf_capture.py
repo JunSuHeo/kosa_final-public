@@ -37,7 +37,7 @@ def capture(snapshot, previous, *, runtime=None, code_snapshot_id=None):
         before = _item(old, previous, legacy_bundle)
         after = _item(screen, snapshot, legacy_bundle)
         if screen.get("grid_preview_block_id") and not before:
-            before = _item({**screen, "native_changes": [], "grid_preview_block_id": None}, snapshot)
+            before = _item({**screen, "native_changes": [], "preview_inputs": [], "grid_preview_block_id": None}, snapshot)
         elif after["bundle"] and screen.get("source_screen_id") and not (
             old and before["bundle"] == after["bundle"] and old.get("source_screen_id") == screen["source_screen_id"]
         ):

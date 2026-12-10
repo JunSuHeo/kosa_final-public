@@ -225,6 +225,7 @@ def generate(stage: str, context: dict, job: dict):
             "기존 화면은 해당 source_screen_id, native_changes, preview_inputs를 그대로 사용한다. "
             "preview_inputs는 시안에 추가할 입력란 이름이다. grid_preview_columns가 있는 결정은 원본 화면 ID를 유지하고, "
             "근거에서 확인한 기존 표의 열을 원래 순서대로 유지한 뒤 지정된 새 열을 정확한 이름으로 한 번씩 넣는다. "
+            "같은 결정에 preview_inputs도 있으면 그 화면 시안에 입력란과 표의 새 열을 함께 반영한다. "
             "original_grid_columns가 제공되면 단위와 이름이 빈 첫 선택 열도 포함해 목록을 그대로 복사한다. "
             "변경 후 시안의 해당 table 블록 ID를 grid_preview_block_id에 기록한다. 다른 결정에는 이 ID를 넣지 않는다. "
             "기획서, 기능 상세, 업무 흐름 및 구현 계획에 추가 내용을 반영하고 실제 저장이나 연동이 이미 구현됐다고 쓰지 않는다. "
@@ -236,7 +237,7 @@ def generate(stage: str, context: dict, job: dict):
     if version in READINESS_DISCUSSION_VERSIONS | READINESS_DRAFT_VERSIONS and stage in {"discuss", "readiness"}:
         system += "\n" + prompt_file.with_name("business-readiness.md").read_text(encoding="utf-8")
     if result_model is ReadinessDiscussion and context.get("discussion_format_issues"):
-        system += "\n지금은 업무 대화 단계다. 화면 시안 지침에서 변경 대상과 요청한 열·입력란을 확인하되, blocks, grid_preview_block_id, reference_screen_ids 같은 시안 출력 필드는 작성하지 않는다. readiness에는 질문, 결정된 화면, 준비 사유, 생산계획 전체 비고의 새 이름 중 하나만 채우고 사용하지 않는 목록은 [], 사유가 없으면 null을 쓴다."
+        system += "\n지금은 업무 대화 단계다. 화면 시안 지침에서 변경 대상과 요청한 열·입력란을 확인하되, blocks, grid_preview_block_id, reference_screen_ids 같은 시안 출력 필드는 작성하지 않는다. readiness에는 질문, 결정된 화면, 준비 사유, 생산계획 전체 비고의 새 이름 중 하나만 채우고 사용하지 않는 목록은 [], 사유가 없으면 null을 쓴다. 한 화면의 변경은 결정 하나에 모은다(입력란과 표 열을 같은 결정에 둘 수 있다)."
         system += "\ndiscussion_format_issues는 직전 응답의 검증 오류다. 원래 업무 요청과 확정된 결정을 유지하고 해당 형식을 고친 전체 대화 응답을 반환한다."
     return structured_completion(stage, context, job, system, result_model, f"{version}+{native_protocol}" if native_protocol else version)
 

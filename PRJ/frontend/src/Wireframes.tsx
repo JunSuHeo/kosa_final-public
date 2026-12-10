@@ -66,6 +66,10 @@ export function WirePage({
     else onSelect?.(block.id);
   };
   const style = designStyle(designProfile, screen);
+  // A grid change preview is drawn from blocks; new inputs of the same decision are listed under it.
+  const gridInputs = screen.grid_preview_block_id ? (screen.preview_inputs ?? []).filter(
+    (label) => !screen.blocks.some((block) => block.type === "input" && block.label === label),
+  ) : [];
   const renderStatic = (block: Block) => (
     <div
       key={block.id}
@@ -206,6 +210,16 @@ export function WirePage({
           },
         )}
       </div>}
+      {!!gridInputs.length && (
+        <div className="source-preview-inputs" role="group" aria-label="시안에 추가한 입력란">
+          {gridInputs.map((label) => (
+            <div className="source-preview-field" key={label}>
+              <span>{label}</span>
+              <span className="source-preview-input" aria-hidden="true" />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
