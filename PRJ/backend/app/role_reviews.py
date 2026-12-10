@@ -23,12 +23,13 @@ class ReviewError(RuntimeError):
 
 
 PACK_MISMATCH = "검토 추가 근거가 고정된 코드 기준과 맞지 않아 검토하지 않았습니다. 재시도하면 이 기록을 남기고 새 검토를 시작합니다."
-REVIEW_PROMPT_VERSION = "review.v2+roles.v2"
-SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v2"
-NATIVE_REVIEW_PROMPT_VERSION = "review.native.v1+roles.v2"
-REFERENCE_REVIEW_PROMPT_VERSION = "review.native.reference.v1+roles.v2"
-GENERIC_NATIVE_REVIEW_PROMPT_VERSION = "review.native.source.v1+roles.v2"
-# roles.v1 reviews keep resuming and retrying with the v1 role files; roles.v2 only replaces the security file.
+REVIEW_PROMPT_VERSION = "review.v2+roles.v3"
+SOURCE_REVIEW_PROMPT_VERSION = "review.source.v2+roles.v3"
+NATIVE_REVIEW_PROMPT_VERSION = "review.native.v1+roles.v3"
+REFERENCE_REVIEW_PROMPT_VERSION = "review.native.reference.v1+roles.v3"
+GENERIC_NATIVE_REVIEW_PROMPT_VERSION = "review.native.source.v1+roles.v3"
+# roles.v1 reviews keep resuming and retrying with the v1 role files; roles.v2 only replaces the security file;
+# roles.v3 only replaces the common file (review.v3.md). Older roles versions keep review.v2.md.
 LEGACY_ROLES_VERSIONS = frozenset({
     "review.v2+roles.v1", "review.source.v2+roles.v1", "review.native.v1+roles.v1",
     "review.native.reference.v1+roles.v1", "review.native.source.v1+roles.v1",
@@ -117,7 +118,8 @@ def review_prompt_version(snapshot, *, legacy=False):
 
 def pinned_version_allowed(version, snapshot):
     current = review_prompt_version(snapshot)
-    return version in (current, review_prompt_version(snapshot, legacy=True), current.replace("+roles.v2", "+roles.v1"))
+    return version in (current, review_prompt_version(snapshot, legacy=True),
+                       current.replace("+roles.v3", "+roles.v2"), current.replace("+roles.v3", "+roles.v1"))
 
 
 def snapshot_hash(snapshot):
@@ -231,7 +233,7 @@ def run_agent(role, report):
         raise ReviewError("검토 프롬프트 버전이 변경되었습니다. 서버 설정을 확인해 주세요.")
     name, checks = ROLES[role]
     native = None
-    base_version = version.replace("+roles.v1", "+roles.v2")
+    base_version = version.replace("+roles.v1", "+roles.v3").replace("+roles.v2", "+roles.v3")
     if base_version in {NATIVE_REVIEW_PROMPT_VERSION, GENERIC_NATIVE_REVIEW_PROMPT_VERSION, REFERENCE_REVIEW_PROMPT_VERSION}:
         from . import native_ui
         if report.get("consent_scope") != native_ui.CONSENT_SCOPE:
@@ -275,7 +277,8 @@ def run_agent(role, report):
             "role": role,
         }
     role_file = ROLE_FILE_VERSIONS.get(role, "v1") if version not in LEGACY_ROLES_VERSIONS else "v1"
-    filenames = ("review.v1.md",) if legacy else ("review.v2.md", f"review.{role}.{role_file}.md")
+    common = "review.v3.md" if version.endswith("+roles.v3") else "review.v2.md"
+    filenames = ("review.v1.md",) if legacy else (common, f"review.{role}.{role_file}.md")
     if base_version == REFERENCE_REVIEW_PROMPT_VERSION:
         filenames += ("review.native.reference.v1.md",)
     elif native:

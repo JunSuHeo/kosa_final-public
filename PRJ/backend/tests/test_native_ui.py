@@ -300,7 +300,7 @@ def test_native_role_review_has_new_prompt_and_fixed_ui_context(client,mes,monke
     snapshot['native_ui']=native_ui.basis(row)
     snapshot['screens']=[{'id':'screen','node_id':'node','title':'생산계획 등록','device':'desktop','blocks':[],
                          'source_screen_id':'mes-plan','native_changes':[{'element_id':'remark-label','operation':'label','label':'특이사항'}]}]
-    assert role_reviews.review_prompt_version(snapshot)=='review.native.v1+roles.v2'
+    assert role_reviews.review_prompt_version(snapshot)=='review.native.v1+roles.v3'
     report={'snapshot':snapshot,'prompt_version':role_reviews.review_prompt_version(snapshot),'provider':settings().llm_provider,
             'model':settings().model,'ai_mode':'live','consent_scope':native_ui.CONSENT_SCOPE}
     monkeypatch.setattr(settings(),'ai_mode','live')
@@ -313,7 +313,7 @@ def test_native_role_review_has_new_prompt_and_fixed_ui_context(client,mes,monke
     assert captured['ctx']['native_ui']['basis']==native_ui.basis(row)
     assert captured['ctx']['native_ui']['screens'][0]['id']=='mes-plan'
     assert 'blocks에 없다는 이유로' in captured['system']
-    assert captured['version']=='review.native.v1+roles.v2'
+    assert captured['version']=='review.native.v1+roles.v3'
 
 
 def test_new_screen_cites_catalog_without_replacing_original(mes):
