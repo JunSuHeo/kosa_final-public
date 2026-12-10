@@ -187,7 +187,7 @@ def issues(before, candidate):
         references = screen.get("reference_screen_ids") or []
         grid_preview = screen.get("grid_preview_block_id")
         preview_inputs = screen.get("preview_inputs") or []
-        if preview_inputs and (not source or source.get("source_only") or references or grid_preview or len(set(preview_inputs)) != len(preview_inputs)):
+        if preview_inputs and (not source or source.get("source_only") or references or len(set(preview_inputs)) != len(preview_inputs)):
             messages.append("추가 입력란 시안은 확인된 기존 화면에 연결해야 하며 이름이 중복될 수 없습니다.")
         if grid_preview and (not source or source.get("source_only") or references or not any(
             block["id"] == grid_preview and block["type"] == "table" for block in screen["blocks"]

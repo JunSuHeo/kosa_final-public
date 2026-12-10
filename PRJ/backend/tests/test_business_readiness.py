@@ -404,3 +404,129 @@ def test_retry_all_production_plan_remark_labels(client, mes, monkeypatch):
                 ["production-plan.view.remark-caption"], ["text-3"]]
     assert changes == {f"plan-{i}": [(element, "label", "생산특이사항") for element in items] for i, items in enumerate(expected)}
     assert labels.rename_decisions(screens, "생산특이사항") == []
+
+
+
+def plan_decision(source, inputs=(), columns=(), changes=()):
+    return {"kind": "existing", "source_screen_id": source, "reference_quote": None, "native_changes": list(changes),
+            "preview_inputs": list(inputs), "grid_preview_columns": list(columns)}
+
+
+PLAN_CONTEXT = {"native_ui": {"screens": [
+    {"id": "entry", "title": "생산계획 등록", "path": "/production/plan/entry", "elements": []},
+    {"id": "board", "title": "생산계획", "path": "/production/plan", "elements": []},
+]}, "messages": [{"role": "user", "content": "생산계획등록 화면에 생산완료예정일 입력기능을 추가하고, "
+                  "생산계획등록 화면의 품목리스트가 나오는 표와 생산계획화면의 리스트에 컬럼을 추가해줘."}]}
+
+
+def test_one_screen_decision_can_add_an_input_and_a_grid_column():
+    from pydantic import ValidationError
+
+    # The shape of the failed business.v11 jobs (2026-12-09~10): input and column on the entry screen, column on the board.
+    readiness = {"questions": [], "source_blocker": None, "screens": [
+        plan_decision("entry", ["생산완료예정일"], ["생산완료예정일"]), plan_decision("board", columns=["생산완료예정일"]),
+    ]}
+    business_readiness.Readiness.model_validate(readiness)
+    assert business_readiness.check(readiness, PLAN_CONTEXT)["screens"] == readiness["screens"]
+    for duplicate in (plan_decision("entry", ["메모", "메모"]), plan_decision("entry", columns=["메모", "메모"])):
+        with pytest.raises(ValidationError):
+            business_readiness.Readiness.model_validate({"screens": [duplicate]})
+
+
+def test_split_decisions_for_one_existing_screen_are_merged():
+    from pydantic import ValidationError
+
+    derived = {**plan_decision("board"), "kind": "derived", "reference_quote": "생산계획"}
+    readiness = {"questions": [], "source_blocker": None, "screens": [
+        plan_decision("entry", ["생산완료예정일"]), plan_decision("board", columns=["생산완료예정일"]),
+        plan_decision("entry", columns=["생산완료예정일"]), derived, derived,
+    ]}
+    context = {**PLAN_CONTEXT, "messages": [*PLAN_CONTEXT["messages"], {"role": "user", "content": "생산계획 화면을 참고해요."}]}
+    assert business_readiness.check(readiness, context)["screens"] == [
+        plan_decision("entry", ["생산완료예정일"], ["생산완료예정일"]), plan_decision("board", columns=["생산완료예정일"]),
+        derived, derived,
+    ]
+    readiness["screens"] = [plan_decision("entry", ["생산완료예정일"]), plan_decision("entry", ["생산완료예정일"])]
+    with pytest.raises(ValidationError):
+        business_readiness.check(readiness, PLAN_CONTEXT)
+
+
+def test_detail_screen_with_inputs_and_grid_columns_passes_verification(mes):
+    from app import native_ui
+
+    decisions = [plan_decision("mes-plan", ["생산완료예정일"], ["생산완료예정일"])]
+    table = {"id": "items", "type": "table", "label": "생산계획 품목", "columns": ["", "품목", "생산완료예정일"], "rows": []}
+    screen = {"id": "entry", "node_id": "node", "title": "생산계획 등록", "device": "desktop", "blocks": [table],
+              "source_screen_id": "mes-plan", "native_changes": [], "preview_inputs": ["생산완료예정일"],
+              "grid_preview_block_id": "items"}
+    business_readiness.verify_screens([screen], decisions)
+    for broken in ({"preview_inputs": []}, {"grid_preview_block_id": None}):
+        with pytest.raises(RuntimeError):
+            business_readiness.verify_screens([{**screen, **broken}], decisions)
+    before = {"native_ui": native_ui.basis(ready(mes)), "screens": []}
+    assert native_ui.issues(before, {**before, "screens": [screen]}) == []
+    assert native_ui.issues(before, {**before, "screens": [{**screen, "preview_inputs": ["메모", "메모"]}]})
+
+
+def test_input_and_grid_column_on_one_screen_reach_the_draft(client, mes, monkeypatch):
+    from app.mes_grid_preview import PRODUCTION_COLUMNS, UNIT_LABELS
+
+    code_snapshot = worker.code_snapshot
+
+    def original_snapshot(project):
+        snapshot = code_snapshot(project)
+        snapshot["analysis"]["files"].update({
+            PRODUCTION_COLUMNS: 'export const productionPlanColumns = [col("item", "품목")];',
+            UNIT_LABELS: 'export const UNITS = {} as const;',
+        })
+        return snapshot
+
+    generate = worker.generate
+
+    def combined(stage, context, model_job):
+        if stage == "readiness":
+            return {"questions": [], "source_blocker": None, "screens": [
+                plan_decision("mes-plan", ["생산완료예정일"]), plan_decision("mes-plan", columns=["생산완료예정일"]),
+            ]}, {"stage": stage}
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "code_snapshot", original_snapshot)
+    pid = conversation(client, mes, monkeypatch, "생산계획 등록 화면에 생산완료예정일 입력란과 표 열을 추가해 주세요.")
+    monkeypatch.setattr(worker, "generate", combined)
+    draft = job(client, pid, "generate")
+    assert draft["job"]["status"] == "waiting_review", draft["job"]["error"]
+    screen, = draft["proposal"]["candidate"]["screens"]
+    assert screen["source_screen_id"] == "mes-plan" and screen["preview_inputs"] == ["생산완료예정일"]
+    table = next(block for block in screen["blocks"] if block["id"] == screen["grid_preview_block_id"])
+    assert table["columns"] == ["", "품목", "생산완료예정일"]
+    assert not [issue for issue in draft["proposal"]["issues"] if issue["target"] == "screens"]
+
+
+
+def test_pdf_before_of_a_grid_and_input_screen_hides_both_additions(tmp_path, monkeypatch):
+    import threading
+    from app import pdf_capture
+
+    monkeypatch.setenv("PDF_CAPTURE_DIR", str(tmp_path))
+    screen = {"id": "entry", "source_screen_id": "mes-plan", "native_changes": [], "preview_inputs": ["생산완료예정일"],
+              "grid_preview_block_id": "items", "blocks": []}
+    snapshot = {"native_ui": {"preparation_id": "prep"}, "screens": [screen], "flow": {"nodes": []}}
+    requests = []
+
+    def renderer():
+        while not (jobs := [path for path in tmp_path.iterdir() if not path.name.startswith(".")]):
+            threading.Event().wait(0.01)
+        requests.append(json.loads((jobs[0] / "request.json").read_text()))
+        for side in ("before", "after"):
+            (jobs[0] / f"screen-0-{side}.png").write_bytes(b"png")
+        (jobs[0] / "result.json").write_text('{"ok": true}')
+
+    thread = threading.Thread(target=renderer)
+    thread.start()
+    assert set(pdf_capture.capture(snapshot, None)) == {"screen-0-before", "screen-0-after"}
+    thread.join()
+    pair, = requests[0]["pairs"]
+    assert pair["before"]["bundle"] == "prep"
+    assert pair["before"]["screen"]["preview_inputs"] == [] and not pair["before"]["screen"]["grid_preview_block_id"]
+    assert pair["after"]["screen"]["preview_inputs"] == ["생산완료예정일"]
+    assert pair["after"]["screen"]["grid_preview_block_id"] == "items"

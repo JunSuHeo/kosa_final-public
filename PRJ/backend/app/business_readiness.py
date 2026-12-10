@@ -40,9 +40,8 @@ class ScreenDecision(StrictModel):
             raise ValueError("신규 화면은 사용자가 지정한 원본만 참조합니다.")
         if len(self.preview_inputs) != len(set(self.preview_inputs)):
             raise ValueError("시안에 추가할 입력란 이름이 중복되었습니다.")
-        if self.grid_preview_columns and (self.preview_inputs or self.native_changes
-                                         or len(self.grid_preview_columns) != len(set(self.grid_preview_columns))):
-            raise ValueError("표에 추가할 열은 다른 시안 변경과 구분하고 이름을 중복하지 않습니다.")
+        if len(self.grid_preview_columns) != len(set(self.grid_preview_columns)):
+            raise ValueError("표에 추가할 열 이름이 중복되었습니다.")
         return self
 
 
@@ -203,6 +202,21 @@ def screen_question(kind, answers, sources, references):
     )]).model_dump()
 
 
+def merge_existing(screens):
+    """Join split decisions for one existing screen; a name repeated in a joined list fails validation as before."""
+    merged = {}
+    for decision in screens:
+        if decision["kind"] != "existing":
+            merged[id(decision)] = decision
+        elif (first := merged.get(decision["source_screen_id"])) is None:
+            merged[decision["source_screen_id"]] = decision
+        else:
+            merged[decision["source_screen_id"]] = ScreenDecision.model_validate({
+                **first, **{key: first[key] + decision[key] for key in ("native_changes", "preview_inputs", "grid_preview_columns")},
+            }).model_dump()
+    return list(merged.values())
+
+
 def check(result, context):
     native_context = context.get("native_ui") or {}
     sources = {screen["id"]: screen for screen in native_context.get("screens", []) if not screen.get("source_only")}
@@ -217,6 +231,7 @@ def check(result, context):
         if not decisions:
             return Readiness(source_blocker=UNSUPPORTED_CHANGE).model_dump()
         result = Readiness(screens=decisions).model_dump()
+    result["screens"] = merge_existing(result["screens"])
     references = native_context.get("reference_screens", list(sources.values()))
     decisions = context.get("decisions", [])
     answers = {kind: screen_answers(messages, decisions, kind) for kind in SCREEN_QUESTIONS}
