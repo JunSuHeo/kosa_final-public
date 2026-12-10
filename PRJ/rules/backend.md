@@ -50,9 +50,9 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 
 ## 역할 검토 프롬프트
 
-새 검토의 시스템 지침은 공통 [review.v2.md](../prompts/review.v2.md)와 담당 역할의 `review.{developer,planner,security,ux,qa}.v1.md`를 이 순서로 합친다. 공통 파일은 근거·심각도·응답 규칙, 역할 파일은 검토 순서·판단 조건·지적 예시·한계를 소유한다. 다른 역할의 지침이나 결과는 입력에 포함하지 않는다. Python `ROLES`의 짧은 기준은 mock 결과와 이전 버전 호출에 사용한다.
+새 검토의 시스템 지침은 공통 [review.v2.md](../prompts/review.v2.md)와 담당 역할의 `review.{developer,planner,ux,qa}.v1.md`와 보안 `review.security.v2.md`를 이 순서로 합친다. 공통 파일은 근거·심각도·응답 규칙, 역할 파일은 검토 순서·판단 조건·지적 예시·한계를 소유한다. 다른 역할의 지침이나 결과는 입력에 포함하지 않는다. Python `ROLES`의 짧은 기준은 mock 결과와 이전 버전 호출에 사용한다.
 
-`prompt_version`은 공통 v2와 역할 묶음 v1을 함께 표시하는 `review.v2+roles.v1`(코드 기반은 `review.source.v2+roles.v1`)이다. 기존 `review.v1` / `review.source.v1` 검토는 기존 `review.v1.md`와 `ROLES` 기준으로 재개·재시도하며 기록의 버전을 유지한다. 지원하지 않는 버전은 실패한다. 모델 호출 어댑터에 저장된 버전을 그대로 전달한다. 버전 파일은 덮어쓰지 않고 공통·역할 지침 변경 때 새 파일과 조합 버전을 함께 추가한다. 파일은 저장소 `prompts/`, 컨테이너 `/prompts/`에서 UTF-8로 읽으며 누락되면 해당 역할을 실패 처리한다. 테스트는 `test_role_reviews.py`의 역할별 파일 분리·일반/코드 기반 버전·이전 버전 재개·파일 누락 사례를 포함한다.
+`prompt_version`은 공통 v2와 역할 묶음 v2를 함께 표시하는 `review.v2+roles.v2`(코드 기반은 `review.source.v2+roles.v2`)이다. 역할 묶음 v2는 보안만 `review.security.v2.md`(OWASP 유형 표기·개인정보 마스킹 점검)를 쓰고 나머지 역할은 v1 파일을 쓴다. `+roles.v1`로 저장된 검토는 재개·재시도에서 모든 역할이 v1 파일을 쓴다(`LEGACY_ROLES_VERSIONS`). 기존 `review.v1` / `review.source.v1` 검토는 기존 `review.v1.md`와 `ROLES` 기준으로 재개·재시도하며 기록의 버전을 유지한다. 지원하지 않는 버전은 실패한다. 모델 호출 어댑터에 저장된 버전을 그대로 전달한다. 버전 파일은 덮어쓰지 않고 공통·역할 지침 변경 때 새 파일과 조합 버전을 함께 추가한다. 파일은 저장소 `prompts/`, 컨테이너 `/prompts/`에서 UTF-8로 읽으며 누락되면 해당 역할을 실패 처리한다. 테스트는 `test_role_reviews.py`의 역할별 파일 분리·`roles.v1` 재개·일반/코드 기반 버전·이전 버전 재개·파일 누락 사례를 포함한다.
 
 ## 생성·승인 흐름
 

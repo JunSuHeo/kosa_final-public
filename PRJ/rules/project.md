@@ -64,7 +64,7 @@ kosa_final-public/
 | snapshot 필드·연결 규칙 | `schema.py`, `frontend/src/types.ts`, 프롬프트, `docs/spec/`의 schema·예시, 관련 테스트 |
 | API 요청·응답 | `main.py` / `source_api.py`, 호출 UI, `docs/spec/README.md` / `openapi.json`, 관련 테스트 |
 | 생성·복구·취소 | `worker.py`, `generation.py`, job 저장 구조, `test_auth_and_recovery.py` |
-| 역할 검토 | `role_reviews.py`, `RoleReview.tsx`, 공통 `review.v2.md`와 역할별 `review.{developer,planner,security,ux,qa}.v1.md`, `test_role_reviews.py` (이전 검토는 `review.v1.md`) |
+| 역할 검토 | `role_reviews.py`, `RoleReview.tsx`, 공통 `review.v2.md`와 역할별 `review.{developer,planner,ux,qa}.v1.md`와 보안 `review.security.v2.md`, `test_role_reviews.py` (이전 검토는 `review.v1.md`) |
 | API 명세 생성 | `api_specs.py`, `api_spec_schema.py`, `worker.py`, `api_spec.v1.md`, `test_api_specs.py` |
 | 배정 기반 공유 | `shared_api.py`, `useSharedResource.ts`, `SharedProjects.tsx`, `SharedProject.tsx`, `shared-projects.spec.ts` |
 | 저장소 분석·구현 인계 | `repositories.py`, `source_api.py`, `source_review.py`, `Sources.tsx`, `source.v1.md` |
