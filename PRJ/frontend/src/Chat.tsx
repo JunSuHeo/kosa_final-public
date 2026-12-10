@@ -18,8 +18,8 @@ import { plannerDiagnosticText, plannerRequestErrorText } from "./businessDispla
 export const busyStatuses = ["queued", "running", "awaiting_answers"];
 type DiscussionResult = { reply?: string; suggestions?: string[]; questions?: Question[]; source_blocker?: string | null };
 
-const readinessDiscussionVersions = new Set<Job["prompt_version"]>(["business.v9", "business.v11"]);
-const readinessDraftVersions = new Set<Job["prompt_version"]>(["business.v10", "business.v12"]);
+const readinessDiscussionVersions = new Set<Job["prompt_version"]>(["business.v9", "business.v11", "business.v13"]);
+const readinessDraftVersions = new Set<Job["prompt_version"]>(["business.v10", "business.v12", "business.v14"]);
 
 export function discussionBlocker(job?: Job | null) {
   if (!job || !readinessDiscussionVersions.has(job.prompt_version) || job.status !== "completed") return null;

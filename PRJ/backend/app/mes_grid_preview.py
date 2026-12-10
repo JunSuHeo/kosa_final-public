@@ -82,12 +82,41 @@ def _base(label):
     return re.sub(r"\([^()]*\)$", "", re.sub(r"\s", "", label))
 
 
+def linked_table(screen):
+    return next((block for block in screen["blocks"]
+                 if block["type"] == "table" and block["id"] == screen.get("grid_preview_block_id")), None)
+
+
+def restore_revision_grid(screen, previous, headers, labels):
+    table = linked_table(screen)
+    expected = {_base(label) for label in labels}
+    if table is None and not screen.get("grid_preview_block_id"):
+        matches = [block for block in screen["blocks"] if block["type"] == "table"
+                   and expected <= {_base(column) for column in block["columns"]}]
+        if len(matches) == 1:
+            table = matches[0]
+    if table is None or not expected <= {_base(column) for column in table["columns"]}:
+        return
+    fixed = {_base(label) for label in headers}
+    additions = {}
+    old_table = linked_table(previous)
+    for column in [*(old_table["columns"] if old_table else []), *table["columns"]]:
+        key = _base(column)
+        if key and key not in fixed:
+            additions.setdefault(key, column)
+    if len(headers) + len(additions) > 40:
+        return
+    screen["grid_preview_block_id"] = table["id"]
+    original = {screen["source_screen_id"]: headers}
+    align_headers([screen], original)
+    preserve_headers([screen], {screen["source_screen_id"]: (headers, list(additions.values()))})
+
+
 def align_headers(screens, originals):
     """Rename grid columns the model wrote without their unit ("재고량") to the original header ("재고량(m)")."""
     for screen in screens:
         headers = originals.get(screen.get("source_screen_id"))
-        table = next((block for block in screen["blocks"]
-                      if block["type"] == "table" and block["id"] == screen.get("grid_preview_block_id")), None)
+        table = linked_table(screen)
         if not headers or table is None:
             continue
         matches = {}

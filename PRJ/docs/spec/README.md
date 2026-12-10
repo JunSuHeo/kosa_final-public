@@ -29,11 +29,11 @@ AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수�
 
 각 생성 단계는 `questions → prd → features → flow → wireframes → validation`이다. 수정은 확정 snapshot에서 `revise → validation`으로 진행한다. 실패/취소는 확정본을 바꾸지 않는다.
 
-첫 AI 초안이 저장된 뒤에는 사용자가 작성한 `kind=revise` 요청만 받는다. 현재 미확정 초안 또는 현업 확인본을 바탕으로 `revision.v1`(PDF가 있으면 `revision.v2`) 모델 단계 한 번과 서버 구조 검사를 실행한다. 추가 질문·AI 의미 검토·자동 보정은 실행하지 않는다. AI 수정 요청 횟수에는 제한이 없으며 미확정 초안 또는 현업 확인본을 기준으로 계속 요청할 수 있다(진행 중인 작업이 있거나 기준 버전·초안이 오래됐으면 409). 초안 이후 `generate`, `discuss`, `repair`, 이전 질문 답변 요청은 409다. 최초 초안을 거절해 수정할 기준이 없으면 같은 프로젝트에서 AI 작업을 다시 시작할 수 없다. 프로젝트 상세의 `ai_revision`은 `has_draft`(AI 초안 이력 또는 확인본 있음)과 `used`(AI 수정안 저장 이력 있음, 요청 가능 여부와 무관한 표시용)를 반환한다.
+첫 AI 초안이 저장된 뒤에는 사용자가 작성한 `kind=revise` 요청만 받는다. 현재 미확정 초안 또는 현업 확인본을 바탕으로 `revision.v1`(PDF가 있으면 `revision.v2`) 모델 단계 한 번과 서버 구조 검사를 실행한다. 추가 질문·AI 의미 검토·추가 모델 호출은 실행하지 않는다. 서버는 대상이 명확한 시안 연결을 보완한다. AI 수정 요청 횟수에는 제한이 없으며 미확정 초안 또는 현업 확인본을 기준으로 계속 요청할 수 있다(진행 중인 작업이 있거나 기준 버전·초안이 오래됐으면 409). 초안 이후 `generate`, `discuss`, `repair`, 이전 질문 답변 요청은 409다. 최초 초안을 거절해 수정할 기준이 없으면 같은 프로젝트에서 AI 작업을 다시 시작할 수 없다. 프로젝트 상세의 `ai_revision`은 `has_draft`(AI 초안 이력 또는 확인본 있음)과 `used`(AI 수정안 저장 이력 있음, 요청 가능 여부와 무관한 표시용)를 반환한다.
 
 job에 AI 모드·공급자·모델을 생성 당시 기록으로 저장하되 실행은 현재 서버 설정을 따른다. worker는 job별 세션 advisory lock을 유지한다. 완료 단계의 partial/usage를 저장하고 재시작 시 다음 단계부터 재개한다. 외부 호출의 정확히 한 번 실행은 보장하지 않는다. proposal.job_id UNIQUE로 DB 결과 중복은 방지한다. 이미 커밋된 proposal/결정을 worker 실패로 덮어쓰지 않는다.
 
-질문 재개는 project 소유권, job ID, base_version, 현재 회차의 question key를 검증한다. `business.v10`은 부분 답변을 받으며 이전 작업은 해당 회차의 전체 key를 요구한다. 같은 답변 재요청은 멱등이다. 질문 대기는 worker를 점유하지 않는다. 실제 모델의 malformed 출력은 failed다. 연결 검증 blocking은 한 번 보정한 후에도 남으면 승인을 차단하는 proposal로 저장한다.
+질문 재개는 project 소유권, job ID, base_version, 현재 회차의 question key를 검증한다. `business.v10`은 부분 답변을 받으며 이전 작업은 해당 회차의 전체 key를 요구한다. 같은 답변 재요청은 멱등이다. 질문 대기는 worker를 점유하지 않는다. 상세 기획 준비의 모델 응답이 형식 검증에 실패하면 검증 항목을 저장해 같은 회차에 한 번 보정한다. 보정에도 실패한 출력은 failed다. 연결 검증 blocking은 한 번 보정한 후에도 남으면 승인을 차단하는 proposal로 저장한다.
 
 ## API와 인증
 
@@ -118,9 +118,9 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 ### 짧은 업무 초안 우선 (2026-12-06)
 
-새 업무대화의 `discuss`는 `business.v9`을 고정한다. 변경할 업무와 화면, 사용자가 화면에서 하려는 일, 필요한 변화에 미결정 사항이 있으면 `partial.discussion.questions`에 한 묶음으로 제공한다. 질문은 `key`, `title`, `description`, `options`를 사용한다. 원본 UI 준비가 필요하면 `partial.discussion.source_blocker`에 사유를 제공한다. 업무 초안과 답은 기존 대화 메시지와 `project.conversation_brief`에 저장한다.
+새 업무대화의 `discuss`는 `business.v13`을 고정한다. 기존 준비 작업도 읽는다. 변경할 업무와 화면, 사용자가 화면에서 하려는 일, 필요한 변화에 미결정 사항이 있으면 `partial.discussion.questions`에 한 묶음으로 제공한다. 질문은 `key`, `title`, `description`, `options`를 사용한다. 원본 UI 준비가 필요하면 `partial.discussion.source_blocker`에 사유를 제공한다. 업무 초안과 답은 기존 대화 메시지와 `project.conversation_brief`에 저장한다.
 
-첫 상세 생성 `business.v10`은 산출물 생성 전에 `readiness`를 실행한다. 필수 결정이 있으면 기존 `awaiting_answers`로 전환한다. 답변 요청에는 기준 버전과 현재 `question_round`, 해당 회차 질문 키로 구성한 비어 있지 않은 `answers`를 보낸다. 결정된 답변을 한 건 이상 제출하면 같은 작업을 재개한다. 이미 해결한 질문은 다시 묻지 않는다(같은 key 또는 공백·문장부호를 뺀 같은 제목). 회차 횟수에 제한은 없지만 같은 질문은 한 번만 다시 묻는다. 바꿀 화면·참고 화면 질문의 답은 서버가 검증된 화면으로 해석해 고정하고, 해석된 화면을 가리키는 결정은 다시 묻지 않는다. 두 번 답해도 해석되지 않으면 답과 비슷한 화면으로 좁혀 한 번 더 묻고, 그래도 정하지 못하면 질문을 반복하지 않고 준비 사유를 표시한다. 검증된 원본이 없거나 요청한 기존 화면 변경을 원본에서 지원하지 않으면 준비 사유를 표시하고 생성 작업을 종료한다. 신규 화면에는 사용자가 지정한 검증된 화면을 파생 기준으로 연결한다. 이전 `business.v7/v8` 작업과 승인 계약은 기존 규칙을 따른다.
+새 첫 상세 생성 `business.v14`는 산출물 생성 전에 `readiness`를 실행한다. 이전 worker는 새 작업 버전을 처리하지 않는다. 필수 결정이 있으면 기존 `awaiting_answers`로 전환한다. 답변 요청에는 기준 버전과 현재 `question_round`, 해당 회차 질문 키로 구성한 비어 있지 않은 `answers`를 보낸다. 결정된 답변을 한 건 이상 제출하면 같은 작업을 재개한다. 이미 해결한 질문은 다시 묻지 않는다(같은 key 또는 공백·문장부호를 뺀 같은 제목). 회차 횟수에 제한은 없지만 같은 질문은 한 번만 다시 묻는다. 바꿀 화면·참고 화면 질문의 답은 서버가 검증된 화면으로 해석해 고정하고, 해석된 화면을 가리키는 결정은 다시 묻지 않는다. 두 번 답해도 해석되지 않으면 답과 비슷한 화면으로 좁혀 한 번 더 묻고, 그래도 정하지 못하면 질문을 반복하지 않고 준비 사유를 표시한다. 검증된 원본이 없거나 요청한 기존 화면 변경을 원본에서 지원하지 않으면 준비 사유를 표시하고 생성 작업을 종료한다. 신규 화면에는 사용자가 지정한 검증된 화면을 파생 기준으로 연결한다. 이전 `business.v7/v8` 작업과 승인 계약은 기존 규칙을 따른다.
 
 ### 이전 현업 대화 질문 카드 (2026-11-17)
 `business.v2`에 고정된 이전 대화는 기존 지침을 사용한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.
@@ -258,3 +258,5 @@ handoff 상태의 `auto_spec`으로 화면을 선택한다. 신규 흐름에서 
 ### 원본 UI v2 작업 대기열
 
 `native.source.v2` 기획 작업은 DB에서 `queued_v3`/`running_v3`로 격리하며 공개 API는 `queued`/`running`을 반환한다. `022_native_ui_queue.sql`의 잠금 검사와 배포 순서는 [인프라 안내](../../rules/infra.md#원본-ui-지침-v2-대기열)를 따른다. 확정본·작업별 지침 버전은 바꾸지 않는다.
+
+후속 AI 수정 결과의 화면 기대 항목은 worker가 같은 수정 작업에서 검사한다. 소유자의 프로젝트 상세 응답은 현재 수정안에 `preview_omissions: [{item, reason}]`을 제공한다. 누락이 없으면 빈 목록이다. 이 정보는 승인 차단 사유나 불변 snapshot 필드에 포함되지 않는다.

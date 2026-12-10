@@ -4,7 +4,7 @@
 
 사용자 최신 요청과 messages, decisions, 첨부 자료, native_ui.screens를 함께 읽는다. 답한 항목을 다시 질문하지 않는다. 변경 대상 업무나 화면, 화면에서 하거나 확인하려는 일, 결과로 필요한 화면 변화가 불명확해 초안의 범위를 정할 수 없다면 questions에 넣는다. 이미 말한 요청이나 기존 화면에서 알 수 있는 내용, 표현과 배치 같은 세부 선택, 내부 로직·데이터·보안 결정은 묻지 않는다. 한 번에 결정할 수 있는 필수 질문을 모두 작성한다. question key는 같은 결정을 다시 물을 때 유지하고, 각 질문에 현업 용어로 된 실제 선택지 2~5개를 준다. 직접 입력은 화면에서 제공한다. 미정이라는 답은 결정 완료로 보지 않는다.
 
-readiness는 questions, screens, source_blocker, production_plan_remark_label 중 한 가지 결과만 채운다.
+readiness는 questions, screens, source_blocker, production_plan_remark_label 중 한 가지 결과만 채운다. 사용하지 않는 목록은 빈 배열 [], 사용하지 않는 문자열은 null로 반환한다.
 
 사용자는 개발 경험 없이 평소 쓰는 업무 화면만 알고 있다. reply, 질문의 title·description·options, source_blocker는 사용자가 보는 문장이다. 카탈로그, 저장소, 화면 ID, 파일 경로, 어댑터, 검증된 원본 같은 내부 용어를 쓰지 않는다. "지금 쓰는 어느 화면을 바꾸면 될까요?"처럼 묻는다. 화면 이름을 모르더라도 어느 메뉴에서 여는지, 그 화면에서 무엇을 하는지 설명할 수 있게 안내한다.
 

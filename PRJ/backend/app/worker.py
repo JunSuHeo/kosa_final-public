@@ -1,4 +1,4 @@
-from . import business_readiness, native_ui, simulation_recovery, draft_structure, checklist_evidence
+from . import business_readiness, native_ui, simulation_recovery, draft_structure, checklist_evidence, revision_preview
 import copy
 import json
 import logging
@@ -258,7 +258,7 @@ def _process(job_id):
                                         "상세 기획에 필요한 업무 결정을 확인해 주세요.")
                 return
         key = f"readiness_{len(context['decisions'])}"
-        readiness = pipeline.call("readiness", context, job, partial, usage, persist, generate, key)
+        readiness = pipeline.call_readiness(context, job, partial, usage, persist, generate, key)
         readiness = business_readiness.check(readiness, context)
         if readiness["source_blocker"]:
             raise RuntimeError(readiness["source_blocker"])
@@ -288,7 +288,7 @@ def _process(job_id):
                 if any(name in headers for name in added) or len(headers) + len(added) > 40:
                     raise RuntimeError("생산계획 품목 표에 추가할 열 이름을 다시 확인해 주세요.")
                 original_grids[screen_id] = (headers, added)
-            if original_grids and job["prompt_version"] == READINESS_DRAFT_VERSION:
+            if original_grids and job["prompt_version"] in {"business.v12", READINESS_DRAFT_VERSION}:
                 context["original_grid_columns"] = {screen_id: headers for screen_id, (headers, _) in original_grids.items()}
         context["native_ui"] = {
             "basis": native_context["basis"],
@@ -516,8 +516,17 @@ def _process(job_id):
         }
         if basis:
             candidate["implementation"] = partial["implementation"]
+    preview_expected, preview_paths = [], {}
+    if explicit_revision:
+        preview_paths = {screen["id"]: screen["path"] for screen in context.get("native_ui", {}).get("screens", [])}
+        preview_expected = revision_preview.expectations(
+            candidate.pop("preview_expectations", []), revision, job["request"],
+            revision_context.get("review_answers", []), context["target_id"], preview_paths,
+            revision_preview.edited_expectations(revision, candidate),
+        )
+        revision_preview.connect_controls(revision, candidate, preview_expected, context.get("native_ui", {}).get("screens", []))
     if not strict_draft and revision.get("native_ui"):
-        align_grid_headers(project, revision["native_ui"], candidate["screens"])
+        preview_paths = align_grid_headers(project, revision, candidate, preview_expected)
     if strict_draft:
         if original_grids:
             mes_grid_preview.preserve_headers(candidate["screens"], original_grids)
@@ -550,10 +559,11 @@ def _process(job_id):
     candidate, notes = structural_repair(candidate)
     candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
     simulation_notes = structural_notes + notes + simulation_notes
+    preview_omissions = revision_preview.omissions(revision, candidate, preview_expected, preview_paths)
     issues, diff = review(revision, candidate)
     semantic = {"issues": [], "conflicts": []}
     answers_allowed = job["prompt_version"] not in ASSUMPTION_DRAFT_VERSIONS
-    if explicit_revision and not diff and not partial.get("revalidate"):
+    if explicit_revision and not diff and not preview_omissions and not partial.get("revalidate"):
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
     if enhanced:
         semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_initial")
@@ -678,6 +688,8 @@ def _process(job_id):
             _, review_changes = review(revision, candidate)
         if simulation_notes:
             answers["_simulation_repairs"] = {"notes": simulation_notes}
+        if preview_omissions:
+            answers["_preview_omissions"] = {"items": preview_omissions}
         c.execute(
             "INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff,review_answers,review_changes) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(job_id) DO NOTHING",
@@ -709,21 +721,25 @@ def _process(job_id):
         )
 
 
-def align_grid_headers(project, fixed, screens):
-    """Give production plan grid columns written without a unit (AI revisions) the original header."""
+def align_grid_headers(project, before, candidate, expected):
+    """Connect and align production plan grids against the pinned catalog and source."""
     from . import mes_grid_preview
     with connect() as c:
         try:
-            catalog = native_ui.catalog_for(c, fixed)
+            catalog = native_ui.catalog_for(c, before["native_ui"])
         except ValueError:
-            return
-    plans = {screen["id"] for screen in catalog["screens"] if screen["path"] in mes_grid_preview.PLAN_GRIDS}
-    targets = [screen for screen in screens
-               if screen.get("grid_preview_block_id") and screen.get("source_screen_id") in plans]
+            return {}
+    paths = {screen["id"]: screen["path"] for screen in catalog["screens"]}
+    requested = {item["screen_id"] for item in expected if item["kind"] == "column"}
+    targets = [screen for screen in candidate["screens"]
+               if paths.get(screen.get("source_screen_id")) in mes_grid_preview.PLAN_GRIDS
+               and (screen.get("grid_preview_block_id") or screen["id"] in requested)]
     code = code_snapshot(project) if targets else None
     headers = mes_grid_preview.original_headers((code["analysis"] or {}).get("files", {})) if code else None
     if headers:
+        revision_preview.restore_grids(before, candidate, expected, paths, headers)
         mes_grid_preview.align_headers(targets, {screen["source_screen_id"]: headers for screen in targets})
+    return paths
 
 
 def code_snapshot(project):
