@@ -1,14 +1,19 @@
 """Build a planner-facing review once per draft, retaining the source rows for edits."""
 import copy
+import logging
 import re
 from pydantic import Field
 from .decision_cards import assumption_text, date_groups, part
 from .schema import StrictModel
 from . import screen_review
 
+log = logging.getLogger(__name__)
 PLAN_KEY = "_business_review_v1"
 CARD_VERSION = 3
 VALIDATE_RULE = "확정된 업무 기준을 유지하고 초안의 검증 오류를 바로잡는다. 미결정인 업무 기준은 임의로 결정하지 않는다."
+# A semantic finding first raised after repeated checklist applies (planning_pipeline.defer_new_findings): shown as a
+# warning to confirm, never grouped into a decision that asks for another apply round.
+LATE_FINDING = "확정 후 IT 확인: "
 TECHNICAL_QUESTION = re.compile(r"코드 (자료|근거|스냅샷|발췌)|자료형|문자열|엔드포인트")
 
 
@@ -69,6 +74,20 @@ def apply_text_edits(snapshot, edits):
     return result
 
 
+def late_group(row):
+    return {"members": [row["id"]], "question": row["question"], "options": [], "parts": [], "assumption": ""}
+
+
+def screen_spec(check, findings=()):
+    """The standard screen check of a confirmed policy pair (mock, model fallback and carried review plans)."""
+    return {"id": check["id"], "findings": list(findings),
+            "unverified_summary": "화면에서 이 동작을 확인해야 합니다.",
+            "failed_summary": "직접 확인한 화면 동작이 업무 기준과 다릅니다.",
+            "check_action": "업무 기준대로 동작하는지 확인해 주세요.",
+            "fix_action": "업무 기준에 맞게 화면 동작을 수정해 주세요.",
+            "procedure": check["screen"] + "에서 다음 기준대로 동작하는지 직접 확인하세요. " + check["rule"]}
+
+
 def local_groups(rows, policies):
     groups = {}
     for index, row in enumerate(rows):
@@ -112,7 +131,7 @@ def card_upgrade(proposal):
 
 
 def build(proposal, rows, job, user_rules, *, fallback=False):
-    from .generation import ModelError, structured_completion
+    from .generation import structured_completion
     snapshot = proposal["candidate"]
     planning = snapshot.get("planning") or {}
     rules = list(dict.fromkeys([*user_rules, *(p["statement"] for p in planning.get("policies", [])
@@ -122,6 +141,8 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
                  *(t["id"] for t in implementation.get("acceptance", []))}
     all_rows = rows
     rows = [row for row in rows if row["target"] not in technical]
+    late = [row for row in rows if not row["blocking"] and row["question"].startswith(LATE_FINDING)]
+    rows = [row for row in rows if row not in late]
     structured = date_groups(rows, snapshot)
     conflicts = {conflict["title"] + " · " + conflict["reason"]: conflict
                  for conflict in proposal.get("review_conflicts", [])}
@@ -166,12 +187,7 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
                 and check["policy_id"] in scenario["policy_ids"] for scenario in planning.get("scenarios", []))
                 and row["question"] == "검수 시나리오에 관찰 가능한 기대 결과가 필요합니다."]
             plan["decisions"] = [d for d in plan["decisions"] if not set(d["members"]) <= set(indices)]
-            plan["screen_checks"].append({"id": check["id"], "findings": indices,
-                "unverified_summary": "화면에서 이 동작을 확인해야 합니다.",
-                "failed_summary": "직접 확인한 화면 동작이 업무 기준과 다릅니다.",
-                "check_action": "업무 기준대로 동작하는지 확인해 주세요.",
-                "fix_action": "업무 기준에 맞게 화면 동작을 수정해 주세요.",
-                "procedure": check["screen"] + "에서 다음 기준대로 동작하는지 직접 확인하세요. " + check["rule"]})
+            plan["screen_checks"].append(screen_spec(check, indices))
     else:
         context = {"screen_policy_pairs": list(pairs.values()), "rules": list(enumerate(rules)), "review": [
             {"index": i, "subject": r["title"], "target": r["target"], "text": r["question"],
@@ -214,12 +230,19 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
                 break
             if attempt == 0:
                 system += " 앞선 응답의 decisions에 중복되거나 존재하지 않는 index가 있었다. 각 index를 한 번만 사용해 다시 작성한다."
+    # Indices still out of range or repeated after the retry are dropped, not the whole plan: a row left in no decision
+    # is handled like any unasked row below (live: a blocking one becomes a VALIDATE_RULE fix).
     seen = set()
     decisions = []
+    dropped_indices = dropped_decisions = dropped_corrections = 0
     for decision in plan["decisions"]:
-        indices = decision["members"]
-        if any(i < 0 or i >= len(rows) or i in seen for i in indices) or len(set(indices)) != len(indices):
-            raise ModelError("검토 질문을 초안 항목과 연결하지 못했습니다.")
+        indices = [i for i in dict.fromkeys(decision["members"]) if 0 <= i < len(rows) and i not in seen]
+        dropped_indices += len(decision["members"]) - len(indices)
+        if not indices:
+            dropped_decisions += 1
+            continue
+        if indices != decision["members"]:
+            decision = {**decision, "members": indices}
         seen.update(indices)
         remaining = [i for i in indices if i not in structured_members]
         if remaining == indices:
@@ -236,22 +259,25 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
             parts = [part("criterion", "업무 기준", *((option, option) for option in options))]
         groups.append({**decision, "members": [row["id"] for row in members], "options": options,
                        "parts": parts, "assumption": decision.get("assumption") or "\n".join(assumptions)})
+    groups.extend(late_group(row) for row in late)
     fixes = []
     edits = []
     edited = set()
     for correction in plan["corrections"]:
         i = correction["rule"]
-        if not 0 <= i < len(rules):
-            raise ModelError("수정할 업무 기준을 확인하지 못했습니다.")
         index = correction["field"]
-        if index < 0 or index >= len(fields) or index in edited:
-            raise ModelError("수정할 초안 문장을 확인하지 못했습니다.")
+        if not 0 <= i < len(rules) or index < 0 or index >= len(fields) or index in edited:
+            dropped_corrections += 1
+            continue
         edited.add(index)
         path, text = fields[index]
         if text == correction["replacement"]:
             continue
         edits.append({"path": path, "text": correction["replacement"]})
         fixes.append({"target": "snapshot", "question": text, "answer": rules[i]})
+    if dropped_indices or dropped_decisions or dropped_corrections:
+        log.warning("business_review_plan_trimmed indices=%s decisions=%s corrections=%s",
+                    dropped_indices, dropped_decisions, dropped_corrections)
     correct_now = bool(fixes)
     from .simulation_recovery import edit_fields
     from .planning import digest
@@ -272,8 +298,13 @@ def build(proposal, rows, job, user_rules, *, fallback=False):
     covered = {key for check in checks for key in check["findings"]}
     if job["ai_mode"] == "live":
         asked = {member for group in groups for member in group["members"]}
+        # Semantic findings the draft job left to this review instead of repairing them (worker, semantic_left_for_review)
+        # do not hold approval: unasked, they go to IT as check notes, not into an automatic correction.
+        left = ({(finding["target"], finding["message"]) for finding in proposal.get("semantic_findings", [])}
+                if proposal.get("semantic_left_for_review") else set())
         for row in all_rows:
-            if row["blocking"] and row["id"] not in asked and digest([row["target"], row["question"], "blocking"]) not in covered:
+            if (row["blocking"] and row["id"] not in asked and (row["target"], row["question"]) not in left
+                    and digest([row["target"], row["question"], "blocking"]) not in covered):
                 fixes.append({"target": row["target"], "question": row["question"],
                               "answer": VALIDATE_RULE})
     return {"card_version": CARD_VERSION, "groups": groups, "screen_checks": checks, "fixes": fixes,

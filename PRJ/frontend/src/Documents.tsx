@@ -349,6 +349,17 @@ export function PrdDocument({
               ))}
             </section>
           )}
+          {!!snapshot.decision_notes?.length && (
+            <section className="assumptions" aria-label="현업 결정 메모">
+              <h3>현업 결정 메모 · IT 단계에서 반영</h3>
+              {snapshot.decision_notes.map((note, i) => (
+                <p key={i}>
+                  <span>{i + 1}</span>
+                  {note.kind === "answer" ? `${note.question} · 현업 답: ${note.answer}` : `IT 확인 필요 · ${note.question}`}
+                </p>
+              ))}
+            </section>
+          )}
           <div className="document-end">
             <Check size={14} /> 기능 상세·업무 흐름·화면 시안과 연결됩니다.
           </div>

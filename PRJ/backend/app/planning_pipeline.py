@@ -217,12 +217,13 @@ POLICY_KEYS = ("policy_chunk_", "policy_check_", "policy_evidence_removed")
 _BACKGROUND = ThreadPoolExecutor(max_workers=4, thread_name_prefix="planning-call")
 
 
-def in_background(partial, usage, fn):
+def in_background(partial, usage, fn, keys=POLICY_KEYS):
     """Runs fn(private_partial, private_usage) in another thread (PARALLEL_DRAFT_VERSIONS). The thread sees a copy of
-    the job's policy checkpoints and must not use the DB, persist or shared state: only the job's thread calls the
+    the job's checkpoints whose keys start with keys (default: the policy ones) and must not use the DB, persist or
+    shared state: only the job's thread calls the
     returned merge(), which waits, copies the new checkpoints and usage into partial/usage (the caller persists them)
     and returns fn's result or raises its error. Not calling merge() abandons the call: nothing of it is stored."""
-    private = {key: copy.deepcopy(value) for key, value in partial.items() if key.startswith(POLICY_KEYS)}
+    private = {key: copy.deepcopy(value) for key, value in partial.items() if key.startswith(keys)}
     calls = []
     future = _BACKGROUND.submit(fn, private, calls)
 
@@ -359,6 +360,68 @@ def checklist_findings(result):
     )]
 
 
+# Checklist applies of one draft line after which a newly found semantic blocker no longer blocks (defer_new_findings).
+REPEAT_APPLY_LIMIT = 2
+
+
+def review_scope(before, after):
+    """Policies and features a checklist revision changed, widened through traces (a changed requirement, feature,
+    screen or scenario brings in its policies; a changed policy its features). None when none of them changed."""
+    def by_id(snapshot, key):
+        planning = snapshot.get("planning") or {}
+        return {item["id"]: item for item in (planning.get(key, []) if key in {"policies", "scenarios"} else snapshot[key])}
+
+    changed = {}
+    for key in ("policies", "requirements", "features", "screens", "scenarios"):
+        old, new = by_id(before, key), by_id(after, key)
+        changed[key] = {item_id for item_id in old.keys() | new.keys() if old.get(item_id) != new.get(item_id)}
+    policies, features = set(changed["policies"]), set(changed["features"])
+    planning = after.get("planning") or {}
+    for case in planning.get("scenarios", []):
+        if case["id"] in changed["scenarios"]:
+            policies.update(case["policy_ids"])
+            features.update(case["feature_ids"])
+    for trace in planning.get("traces", []):
+        if (changed["requirements"] & set(trace["requirement_ids"]) or changed["features"] & set(trace["feature_ids"])
+                or changed["screens"] & set(trace["screen_ids"])):
+            policies.add(trace["policy_id"])
+    for trace in planning.get("traces", []):
+        if trace["policy_id"] in policies:
+            features.update(trace["feature_ids"])
+    return {"policy_ids": sorted(policies), "feature_ids": sorted(features)} if policies or features else None
+
+
+def defer_new_findings(result, previous, candidate):
+    """A checklist semantic result whose blockers the previous review did not raise become warnings marked
+    LATE_FINDING; their conflicts leave the questions too. Used once a draft line passed REPEAT_APPLY_LIMIT applies, so
+    each apply cannot keep adding blocking questions. Known findings (same target and message, or a blocker on the same
+    specific target) still block. Idempotent: a stored, already deferred result stays as it is."""
+    from .business_review import LATE_FINDING
+    pairs = {(i["target"], i["message"]) for i in previous}
+    targets = {i["target"] for i in previous if i["severity"] == "blocking"} - {"planning", "planning-semantic"}
+
+    def late(finding):
+        return {**finding, "severity": "warning", "message": LATE_FINDING + finding["message"]}
+
+    def new(finding):
+        return (finding["severity"] == "blocking" and (finding["target"], finding["message"]) not in pairs
+                and finding["target"] not in targets)
+
+    issues = [late(i) if new(i) else i for i in semantic_issues(candidate, result["issues"])]
+    conflicts = []
+    for conflict in result["conflicts"]:
+        finding, = checklist_findings({"issues": [], "conflicts": [conflict]})
+        if new(finding):
+            issues.append(late(finding))
+        else:
+            conflicts.append(conflict)
+    return {**result, "issues": issues, "conflicts": conflicts}
+
+
+# Not a finding: the saved semantic review is not of this candidate. It holds approval like a structural error.
+SEMANTIC_REDO = {"severity": "blocking", "target": "planning", "message": "초안의 의미 검토를 다시 수행해 주세요."}
+
+
 def semantic_results(c, proposal):
     """Return the archived and current assessments, each bound to this exact candidate."""
     if not proposal.get("job_id") or not proposal["candidate"].get("planning"):
@@ -367,7 +430,7 @@ def semantic_results(c, proposal):
     partial = (row or {}).get("partial", {})
     validation = partial.get("semantic_validation")
     if not validation or validation["candidate_hash"] != digest(proposal["candidate"]):
-        return [], [{"severity": "blocking", "target": "planning", "message": "초안의 의미 검토를 다시 수행해 주세요."}]
+        return [], [SEMANTIC_REDO]
     archived = validation["issues"]
     latest = partial.get("checklist_semantic")
     if partial.get("checklist_token") and latest is not None:

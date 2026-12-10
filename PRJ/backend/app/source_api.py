@@ -184,7 +184,7 @@ def publication_preview(c, source, snapshot_id, profile=None):
     from .ui_runtime import ui_runtime
     native_screen = next((screen for screen in native["catalog"]["screens"] if "ProductionPlanEntryPage" in screen["path"]), native["catalog"]["screens"][0]) if native else None
     return {"context": context, "model": consent, "fingerprint": fingerprint,
-            "ui_runtime": ui_runtime(snapshot_id, native_ui.basis(native)) if native else None,
+            "ui_runtime": ui_runtime(snapshot_id, native_ui.basis(native), c) if native else None,
             "ui_screen": {"id": "sample", "node_id": "sample", "title": native_screen["title"], "device": "desktop", "blocks": [], "source_screen_id": native_screen["id"], "native_changes": []} if native_screen else None,
             "scope": scope, "design_profile": profile, "consent_scope": consent_scope,
             "ui_basis": native_ui.basis(native) if native else None,

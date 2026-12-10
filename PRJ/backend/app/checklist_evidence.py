@@ -2,6 +2,7 @@
 from . import draft_checklist
 
 APPLY_PREFIX = "검토한 업무 기준을 반영해 주세요.\n\n"
+APPROVE_PREFIX = "현업 확인본으로 확정하면서 선택한 업무 기준을 반영했어요.\n\n"
 REVALIDATE_REQUEST = "확인한 업무 기준을 유지하고 초안을 검증해 주세요."
 
 

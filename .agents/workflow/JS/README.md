@@ -8,6 +8,7 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 
 ## 작업 목록
 
+- [검토 답 반영 속도(직접 반영·검토 계획 이어받기·재검증 범위와 반복 제한)](2026-12-10-review-apply-speed/README.md)
 - [업무 대화 시작 지연 단축(재정렬 재계산 제거·시작 폴링·분석 캐시)](2026-12-10-start-latency/README.md)
 - [보기 모드 화면 속성 패널 제거](2026-12-10-remove-view-inspector/README.md)
 - [첫 초안의 불필요한 repair 줄이기(의미 검토 범위 조정)](2026-12-10-semantic-review-scope/README.md)
@@ -80,3 +81,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [DB 연결 풀 정리: API 풀 축소·worker 풀 추가·worker 기본 1개](2026-12-10-db-pool/README.md)
 - [첫 초안 보완 지연과 실행 중 미리 생성 넘겨받기](2026-12-10-deferred-draft/README.md)
 - [현업 내용 확인 화면에서 IT 전용 내용 숨기기](2026-12-10-business-review-hide-it/README.md)
+- [데모 안정화: DB 연결 중첩·트랜잭션 안 모델 호출·검토 계획 폐기·무변경 보정 실패](2026-12-11-demo-stability/README.md)

@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 from . import handoff
 from .role_reviews import ROLES, read_report
 
+PUBLISH_EVIDENCE = "IT 최종 확정 시 추천 조치를 그대로 반영했습니다."
 
 class Decision(BaseModel):
     generation: int = Field(ge=0)
@@ -67,6 +68,14 @@ def prepare(c, pid, version, report_id):
     for action in handoff.screen_actions(c, pid, version):
         add(action["screen"], action["action"], [action["procedure"]], "현업 인계", action["summary"], runtime=True,
             resolution=dict(sentence=action["action"],checks=[action["procedure"]],basis=["현업 인계"]) if workflow["auto_spec"] else None)
+    for note in snapshot.get("decision_notes") or []:
+        # Approval kept these out of the planning text (handoff.business_plan): IT writes them into the specification.
+        answered = note["kind"] == "answer"
+        sentence = f"현업 결정: {note['answer']}" if answered else f"확정 후 IT 확인: {note['question']}"
+        check = (f"현업 답이 명세와 화면에 반영됐는지 확인: {note['question']}" if answered
+                 else "기획 의미 검토의 지적이 해소됐는지 확인")
+        add("현업 결정 메모", sentence, [check], "현업 인계", note["question"],
+            resolution=dict(sentence=sentence, checks=[check], basis=["현업 인계"]) if workflow["auto_spec"] else None)
     titles = handoff.item_names(snapshot)
     for agent in report["agents"]:
         for n,f in enumerate(agent["result"]["findings"]):
@@ -199,13 +208,17 @@ def decide(c, pid, version, actor, decision):
                   (Jsonb(results), pid, version))
         return state(c, pid, version)
     if decision.operation == "publish":
-        if handoff.result(c,pid,version)["questions"] or any(
-                not i["applied"] or (not i["runtime"] and not i["verified"]) or i["change_request"] for i in items):
-            raise HTTPException(409, "남은 조치와 업무 기준 변경 요청을 먼저 확인해 주세요.")
+        if handoff.result(c,pid,version)["questions"] or any(i["change_request"] for i in items):
+            raise HTTPException(409, "현업 질문과 업무 기준 변경 요청을 먼저 확인해 주세요.")
+        # 2026-12-11 JS: IT final confirmation takes each remaining action's recommendation (its current sentence and
+        # checks) as the developer's answer does; runtime checks still wait for after development.
+        for i in items:
+            if not i["applied"] or (not i["runtime"] and not i["verified"]):
+                i.update(applied=True, verified=not i["runtime"], evidence=PUBLISH_EVIDENCE if not i["runtime"] else "")
         final = render_specification(handoff.result(c,pid,version)["specification"], items)
         final += "\n\n## 설계 검토와 개발 후 실행 검수\n개발 전 설계 검토를 완료한 명세입니다. 실제 실행 검수는 개발 후 별도로 기록합니다. 명세 발행은 실행 검수의 통과를 뜻하지 않습니다."
-        c.execute("UPDATE studio_spec_workflows SET published_by=%s,final_specification=%s,published_at=now(),generation=generation+1 WHERE project_id=%s AND version=%s",
-                  (actor,final,pid,version))
+        c.execute("UPDATE studio_spec_workflows SET items=%s,published_by=%s,final_specification=%s,published_at=now(),generation=generation+1 WHERE project_id=%s AND version=%s",
+                  (Jsonb(items),actor,final,pid,version))
     else:
         if decision.index >= len(items):
             raise HTTPException(422, "조치 항목을 선택해 주세요.")

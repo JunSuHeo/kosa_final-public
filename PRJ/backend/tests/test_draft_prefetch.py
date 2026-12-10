@@ -1,3 +1,4 @@
+import time
 from uuid import uuid4
 
 from app import business_readiness, worker
@@ -227,6 +228,33 @@ def test_prefetch_taken_over_after_wireframes_shows_the_draft_at_the_next_call(c
     final = bundle(client, pid)
     assert final["job"]["status"] == "waiting_review" and final["proposal"]["id"] == seen["proposal"]["id"]
     assert calls.count("experience") == calls.count("semantic_review")  # nothing lost or repeated
+
+
+def test_prefetch_taken_over_during_a_long_call_shows_the_draft_before_the_call_returns(client, mes, monkeypatch):
+    monkeypatch.setattr(worker, "SHOW_POLL_SECONDS", 0.05)
+    pid = conversation(client, mes, monkeypatch, REQUEST)
+    prefetch, = prefetches(pid)
+    generate = worker.generate
+    accepted, seen = {}, {}
+
+    def slow_experience(stage, context, model_job):
+        if stage == "experience" and not accepted:
+            accepted.update(press_generate(client, pid))
+            for _ in range(100):  # a long call (repair takes ~30 s live): the draft appears while it runs
+                current = bundle(client, pid)
+                if current["proposal"]:
+                    seen.update(current)
+                    break
+                time.sleep(0.05)
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "generate", slow_experience)
+    worker.process(prefetch["id"])
+    assert accepted["id"] == str(prefetch["id"])
+    assert seen["job"]["status"] == "running" and seen["proposal"]["job_id"] == accepted["id"]
+    assert seen["proposal"]["validation"]["state"] == "running" and "planning" not in seen["proposal"]["candidate"]
+    final = bundle(client, pid)
+    assert final["job"]["status"] == "waiting_review" and final["proposal"]["id"] == seen["proposal"]["id"]
 
 
 def test_queued_prefetch_becomes_the_users_job(client, mes, monkeypatch):

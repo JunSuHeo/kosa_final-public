@@ -9,7 +9,7 @@ from . import handoff, spec_workflow, stage_evidence
 from .role_reviews import ROLES, Role, read_report
 from .config import settings
 from .db import connect
-from .schema import DesignProfile, DraftSnapshot, NativeChange
+from .schema import DecisionNote, DesignProfile, DraftSnapshot, NativeChange
 from .ui_runtime import project_runtime
 
 router = APIRouter(prefix="/api/shared")
@@ -101,6 +101,8 @@ def public_snapshot(snapshot: dict, project: dict) -> dict:
     if snapshot.get("planning"):
         from .planning import public_planning
         result["planning"] = public_planning(snapshot["planning"])
+    if snapshot.get("decision_notes"):
+        result["decision_notes"] = [DecisionNote.model_validate(note).model_dump() for note in snapshot["decision_notes"]]
     return result
 
 

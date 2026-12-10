@@ -1,4 +1,4 @@
-from app import role_reviews
+from app import role_reviews, spec_workflow
 from test_handoff import analyze
 from test_studio import approve, generated
 
@@ -25,8 +25,6 @@ def test_design_publication_precedes_execution_and_keeps_the_published_document(
         assert response.is_success, response.text
         report = response.json()
 
-    # A runtime test still needs a specification and acceptance criteria before publication.
-    assert client.post(path + "/decision", json={"operation": "publish", "generation": report["generation"]}).status_code == 409
     for index, item in enumerate(report["items"]):
         decide("apply", index=index, section=item["section"], sentence=item["sentence"])
         if not item["runtime"]:
@@ -62,3 +60,45 @@ def test_design_publication_precedes_execution_and_keeps_the_published_document(
         assert recorded["runtime_checks"][0]["status"] == "passed"
         assert not connection.execute("SELECT has_table_privilege(current_user,'studio_spec_executions','DELETE') AS allowed").fetchone()["allowed"]
     assert client.get(revision + "/export?format=spec").text == published
+
+
+def test_publish_sets_the_remaining_it_actions_to_their_recommendation(client, monkeypatch):
+    pid, bundle = generated(client)
+    assert approve(client, pid, bundle["proposal"]).is_success
+    original = role_reviews.run_agent
+
+    def findings(role, report):
+        result, usage = original(role, report)
+        result["findings"][0]["verification_target"] = "runtime" if role == "qa" else "specification"
+        return result, usage
+
+    monkeypatch.setattr(role_reviews, "run_agent", findings)
+    base = f"/api/projects/{pid}"
+    path = base + "/revisions/1/handoff"
+    report = analyze(client, base, 1)
+
+    def decide(operation, **fields):
+        nonlocal report
+        response = client.post(path + "/decision", json={"operation": operation, "generation": report["generation"], **fields})
+        assert response.is_success, response.text
+        report = response.json()
+
+    index = next(n for n, item in enumerate(report["items"]) if not item["runtime"])
+    decide("fail", index=index, evidence="설계 문장과 검수 기준이 다름")
+    # A business change request still blocks the final confirmation; the remaining IT actions do not.
+    decide("request_change", index=index, evidence="업무 기준 확인이 필요함")
+    assert client.post(path + "/decision", json={"operation": "publish", "generation": report["generation"]}).status_code == 409
+    decide("keep_policy", index=index, evidence="기존 기준 유지")
+    before = report["items"]
+    assert any(item["runtime"] and not item["applied"] or not item["runtime"] and not item["verified"] for item in before)
+    decide("publish")
+    assert report["status"] == "completed" and report["ready"]
+    assert client.get(base + "/revisions/1/export?format=spec").status_code == 200
+    for old, item in zip(before, report["items"]):
+        assert item["applied"] and (item["sentence"], item["checks"]) == (old["sentence"], old["checks"])
+        if item["runtime"]:
+            assert item["verified"] == old["verified"]
+        else:
+            assert item["verified"]
+            if not old["verified"]:
+                assert item["evidence"] == spec_workflow.PUBLISH_EVIDENCE

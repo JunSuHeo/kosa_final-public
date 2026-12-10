@@ -3,20 +3,24 @@
 A bundle is <UI_RUNTIME_DIR>/<code_snapshot_id>/index.html, built outside the API by
 ui-runtime/build.sh and served by a separate origin at UI_RUNTIME_URL.
 """
+from contextlib import nullcontext
 from pathlib import Path
 from uuid import UUID
 from .config import settings
 
 
-def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
+def ui_runtime(snapshot_id: UUID | None, native=None, c=None) -> dict | None:
+    """c: the caller's open connection, if any. Reads then use it instead of a nested connect() (a second pool
+    borrow, or a direct connection when the pool is busy, counts against the shared pooler's connection cap)."""
     config = settings()
     if native:
         from .db import connect
+        borrow = (lambda: nullcontext(c)) if c is not None else connect
         from .native_ui import catalog_for, runtime_available
         available = runtime_available(native["preparation_id"])
         try:
-            with connect() as c:
-                catalog = catalog_for(c, native)
+            with borrow() as conn:
+                catalog = catalog_for(conn, native)
         except ValueError:
             return {"url": "", "protocol": 2, "required": True, "error": "고정된 원본 UI 검증 기준을 읽을 수 없습니다."}
         from .production_plan_labels import PUBLISHED_BUNDLES
@@ -24,8 +28,8 @@ def ui_runtime(snapshot_id: UUID | None, native=None) -> dict | None:
         prefix = ""
         if not native["adapter_version"].startswith("mes.admin.v1+"):
             from .ui_activation import runtime_cap
-            with connect() as c:
-                prefix = runtime_cap(c, native["preparation_id"]) + "/"
+            with borrow() as conn:
+                prefix = runtime_cap(conn, native["preparation_id"]) + "/"
         return {"url": f"{config.native_ui_url.rstrip('/')}/{prefix}{native['preparation_id']}/index.html{preview_query}" if available else "",
                 "protocol": 2, "required": True,
                 "catalog": [{"id": screen["id"], "title": screen["title"], "elements": screen["elements"],
@@ -52,4 +56,4 @@ def project_runtime(c, project, snapshot):
         if source and applies(source):
             return {"url": "", "protocol": 2, "required": True,
                     "error": "이전 시안에는 원본 UI 연결 정보가 없습니다. 원본 준비 후 재게시한 업무에서 새 기획을 시작해 주세요. 이전 확정본과 내보내기는 유지됩니다."}
-    return ui_runtime(project["code_snapshot_id"], native)
+    return ui_runtime(project["code_snapshot_id"], native, c)

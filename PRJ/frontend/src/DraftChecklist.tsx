@@ -1,4 +1,4 @@
-import { businessNames, plannerDiagnosticText, plannerRequestErrorText, validationText } from "./businessDisplay";
+import { businessNames, businessText, plannerDiagnosticText, plannerRequestErrorText, validationText } from "./businessDisplay";
 import { useEffect, useId, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { api } from "./api";
@@ -115,14 +115,16 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
   const validationRetry = useRef<{ token: string; id: string } | null>(null);
   const [startingValidation, setStartingValidation] = useState(false);
   const validating = startingValidation || proposal.validation?.state === "running";
-  const blocked = confirmed === rows.length && proposal.validation?.state === "blocked";
+  const blocked = !proposal.approval_preview?.ready && confirmed === rows.length && proposal.validation?.state === "blocked";
   const followUp = rows.filter(item => item.validation_question && item.status !== "confirmed");
   const needsAnswers = followUp.some(item => item.status !== "queued");
   const repairExhausted = !!proposal.validation?.repair_exhausted;
-  const complete = !validating && !blocked && confirmed === rows.length && !proposal.review_correction_pending && (proposal.validation ? proposal.validation.state === "ready" : !proposal.issues.some(issue => issue.severity === "blocking")) &&
-    (!!proposal.review_items || !proposal.issues.length);
+  // The server's approval rules: saved answers no longer need an apply job, semantic findings go to IT.
+  const preview = proposal.approval_preview;
+  const complete = !validating && !working && !!preview?.ready;
+  const previewing = complete && !!preview && (preview.written.length > 0 || preview.notes.length > 0);
   const readyHeading = rows.length ? "모든 업무 질문에 답했어요" : "추가로 검토할 항목이 없어요";
-  const readyMessage = "반영된 내용을 확인한 뒤 현업 확인본으로 확정해 주세요.";
+  const readyMessage = previewing ? "확정하면 아래처럼 반영돼요. 내용을 확인한 뒤 현업 확인본으로 확정해 주세요." : "반영된 내용을 확인한 뒤 현업 확인본으로 확정해 주세요.";
   const disabled = working || saving || validating;
   const path = `/api/projects/${projectId}/proposals/${proposal.id}/review`;
   const [attempt, setAttempt] = useState(0);
@@ -210,11 +212,27 @@ export default function DraftChecklist({ projectId, proposal, working, canEdit, 
     </section>}
     {rows.map(item => <ReviewQuestion key={`${proposal.id}:${JSON.stringify(item)}`} item={item} screenChoices={screenChoices} disabled={disabled || !canEdit}
       save={answer => run(() => api(`${path}/items/${item.id}`, {token: proposal.review_token, ...answer}, "PUT"))} />)}
-    {(queued > 0 || followUp.length > 0) && <button className="primary" disabled={disabled || !canEdit || needsAnswers || !queued} onClick={() => {
+    {(queued > 0 || followUp.length > 0) && <button className={complete ? "secondary" : "primary"} disabled={disabled || !canEdit || needsAnswers || !queued} onClick={() => {
       if (retry.current?.token !== proposal.review_token) retry.current = {token: proposal.review_token, id: crypto.randomUUID()};
       const request = retry.current;
       void run(() => api(`${path}/apply`, request)).then(ok => { if (ok) retry.current = null; });
     }}>{followUp.length ? "답변 반영하고 다시 검증" : `변경 ${queued}건 반영하기`}</button>}
+    {previewing && <section className="review-changed" aria-label="확정하면 반영되는 내용">
+      <h4>확정하면 이렇게 반영돼요</h4>
+      {preview.written.map((row, index) => <details key={`written:${index}`} open>
+        <summary>{plannerDiagnosticText(row.question)}</summary>
+        <p>반영 전</p><pre>{businessText(row.before || "없음", names)}</pre>
+        <p>반영 후</p><pre>{businessText(row.after, names)}</pre>
+      </details>)}
+      {preview.notes.length > 0 && <>
+        <p>아래 내용은 문서 본문을 바꾸지 않고 현업 결정 메모로 IT에 전달돼요.</p>
+        <ul>{preview.notes.map((note, index) => <li key={`note:${index}`}>
+          <strong>{note.kind === "answer" ? "현업 결정 메모" : "IT 확인 필요"}</strong>
+          <p>{plannerDiagnosticText(note.question)}</p>
+          {note.kind === "answer" && <p>현업 답 · {note.answer}</p>}
+        </li>)}</ul>
+      </>}
+    </section>}
     {error && <p role="alert">{plannerRequestErrorText(error)}</p>}
     <div className="review-item-actions">
       <button className="secondary small" disabled={disabled || !canEdit} onClick={() => onDecide("reject", false)}>이 초안 사용 안 함</button>

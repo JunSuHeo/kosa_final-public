@@ -1,13 +1,15 @@
 """Planner-facing checklist derived from the current proposal's validated issues."""
+import copy
 import re
 
-from .business_review import PLAN_KEY, VALIDATE_RULE
+from .business_review import CARD_VERSION, LATE_FINDING, PLAN_KEY, VALIDATE_RULE, late_group, screen_spec
 from .decision_cards import existing_date_gap
 from .planning import digest, MISSING_SCENARIO
 from .schema import review_screen
 
 
 PREVIOUS_REVIEW_ANSWERS = "_previous_review_answers"
+APPLY_ROUNDS = "_apply_rounds"  # {"count": review/apply jobs in this draft line}, written by worker
 PREVIEW_SCOPE_NOTE = re.compile(
     r"(?:(?:신규|새|추가)\s*입력란(?:은|을)\s+시안에\s+반영하되,?\s*)?"
     r"실제\s+저장(?:이나|과|·|/|\s+및)\s*연동(?:이|은)\s+이미\s+"
@@ -133,6 +135,126 @@ def current_fixes(proposal):
 
 def revision_answers(proposal):
     return current_fixes(proposal) + batch(items(proposal))
+
+
+def _writable(row, candidate):
+    """Whether a queued answer can be written in place: only its card's own option sentences (no detail, no free text),
+    each of its questions an unresolved policy or a PRD assumption still in the draft."""
+    options = {option["answer"] for part in row["parts"] for option in part["options"]
+               if not option.get("requires_detail")}
+    policies = {p["id"]: p for p in (candidate.get("planning") or {}).get("policies", [])}
+    assumptions = candidate["prd"]["assumptions"]
+    return set(row["answer"].split("\n")) <= options and all(
+        policies.get(member["target"], {}).get("status") == "unresolved"
+        or member["target"] == "prd" and member["question"] in assumptions for member in row["members"])
+
+
+def _write(candidate, row, message_id):
+    """Writes a _writable row in place: a policy is confirmed with the answer as statement and the message as evidence
+    (as the revision path records it), an assumption replaced. Returns the sentences it replaced."""
+    policies = {p["id"]: p for p in (candidate.get("planning") or {}).get("policies", [])}
+    assumptions = candidate["prd"]["assumptions"]
+    replaced = []
+    for member in row["members"]:
+        policy = policies.get(member["target"])
+        if policy:
+            replaced.append(policy["statement"])
+            policy.update(statement=row["answer"], status="confirmed", origin="user",
+                          evidence=[{"kind": "message", "id": message_id, "quote": row["answer"]}])
+        elif member["question"] in assumptions:
+            replaced.append(member["question"])
+            assumptions[assumptions.index(member["question"])] = row["answer"]
+    return list(dict.fromkeys(replaced))
+
+
+def direct_answers(proposal, message_id):
+    """The draft with the queued answers written in place without the revision model, or None.
+
+    Only when every queued answer is _writable. Validation fixes, gaps and anything else need the model."""
+    if current_fixes(proposal):
+        return None
+    candidate = copy.deepcopy(proposal["candidate"])
+    rows = [row for row in items(proposal) if row["status"] == "queued"]
+    for row in rows:
+        if not _writable(row, candidate):
+            return None
+        _write(candidate, row, message_id)
+    return candidate if rows else None
+
+
+def approval(proposal, semantic, message_id, *, write=True):
+    """What approving the checklist draft stores, without a model call.
+
+    A queued answer that is _writable (in order, against the draft as written so far) goes in place like
+    direct_answers; written lists its question with the sentences before and after. Any other queued answer (free
+    text, detail, a gap, a structural question) stays verbatim as a business decision note for IT (kind answer). A row
+    made only of `semantic` findings (issue dicts) never holds approval: unless answered, or confirmed and not a late
+    finding, it goes to IT as a check note, as does a blocking or late finding no row asks. left counts the other rows
+    not confirmed, which still hold approval.
+    write=False keeps every queued answer as a note."""
+    candidate = copy.deepcopy(proposal["candidate"])
+    findings = {(issue["target"], issue["message"]) for issue in semantic}
+    rows = items(proposal)
+    written, notes, left, asked = [], [], 0, set()
+    for row in rows:
+        asked.update((member["target"], member["question"]) for member in row["members"])
+        if row["status"] == "queued":
+            if write and _writable(row, candidate):
+                before = _write(candidate, row, message_id)
+                written.append({"question": row["question"], "before": "\n".join(before), "after": row["answer"]})
+            else:
+                notes.append({"kind": "answer", "question": row["question"], "answer": row["answer"]})
+        elif all((member["target"], member["question"]) in findings for member in row["members"]):
+            if row["status"] != "confirmed" or row["question"].startswith(LATE_FINDING):
+                notes.append({"kind": "check", "question": row["question"].removeprefix(LATE_FINDING), "answer": ""})
+        elif row["status"] != "confirmed":
+            left += 1
+    for issue in semantic:
+        note = {"kind": "check", "question": issue["message"].removeprefix(LATE_FINDING), "answer": ""}
+        if ((issue["target"], issue["message"]) not in asked and note not in notes
+                and (issue["severity"] == "blocking" or issue["message"].startswith(LATE_FINDING))):
+            notes.append(note)
+    return {"candidate": candidate, "written": written, "notes": notes, "left": left, "rows": len(rows)}
+
+
+def carry_plan(previous, proposal):
+    """The previous review plan for a revision of a checklist draft, or None (review/prepare builds a new one).
+
+    Carried only when the revision answered questions and raised none: each question row is an unchanged row of the
+    previous draft (same fingerprint, not an answer that failed to apply), the selected answer now standing in its
+    question's place, or a deferred late finding; no validation fix waits and the simulation needs no repair. Then
+    review/prepare's model call and its correction job are skipped. Unchanged screen pairs keep their checks; a new or
+    changed pair gets the standard check."""
+    plan = previous["review_answers"].get(PLAN_KEY)
+    if not plan or plan.get("card_version") != CARD_VERSION:
+        return None
+    old = {row["id"]: row for row in source_items(previous)}
+    answered = {(row["target"], row["answer"]) for row in old.values() if row["status"] == "queued"}
+    late = []
+    for row in source_items(proposal):
+        prior = old.get(row["id"])
+        if prior and prior["fingerprint"] == row["fingerprint"] and prior["status"] != "queued":
+            continue
+        if not prior and (row["target"], row["question"]) in answered:
+            continue
+        if not prior and not row["blocking"] and row["question"].startswith(LATE_FINDING):
+            late.append(row)
+            continue
+        return None
+    current = {(issue["target"], issue["message"]) for issue in proposal["issues"]}
+    if any(fix["answer"] == VALIDATE_RULE and (fix["target"], fix["question"]) in current for fix in plan.get("fixes", [])):
+        return None
+    from .simulation_recovery import repair
+    if repair(proposal["candidate"])[1]:
+        return None
+    from .screen_review import candidates, materialize
+    pairs, old_pairs = candidates(proposal["candidate"]), candidates(previous["candidate"])
+    kept = [check for check in plan.get("screen_checks", [])
+            if check["id"] in pairs and pairs[check["id"]] == old_pairs.get(check["id"])]
+    added = materialize({**proposal, "semantic_findings": []}, [], [],
+                        [screen_spec(pair) for key, pair in pairs.items() if old_pairs.get(key) != pair])
+    return {**plan, "groups": plan["groups"] + [late_group(row) for row in late], "screen_checks": kept + added,
+            "fixes": [], "text_edits": [], "correct_now": False, "legacy_answers": [], "repair_simulation": False}
 
 
 def carry_answers(previous, candidate, issues, diff, *, preserve_queued=False):

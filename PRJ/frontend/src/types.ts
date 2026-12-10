@@ -143,7 +143,10 @@ export type Snapshot = {
   implementation?: Implementation;
   implementation_evidence?: EvidencePack | null;
   design_profile?: DesignProfile;
+  /** Written at approval: business answers kept out of the text, and semantic findings left for IT. */
+  decision_notes?: DecisionNote[] | null;
 };
+export type DecisionNote = { kind: "answer" | "check"; question: string; answer: string };
 /** Extra fixed excerpts for the implementation plan, stored once next to source_context.evidence. */
 export type EvidencePack = {
   version: string;
@@ -224,6 +227,8 @@ export type Proposal = {
   validation?: { state: "running" | "blocked" | "ready"; reasons: string[]; repair_exhausted?: boolean };
   review_items: ReviewItem[];
   review_token: string;
+  /** What confirming stores, from the server's deterministic approval; null while preparing or running. */
+  approval_preview?: { ready: boolean; written: { question: string; before: string; after: string }[]; notes: DecisionNote[] } | null;
   review_changes: Change[];
   simulation_repairs?: string[];
   preview_omissions?: { item: string; reason: string }[];
@@ -258,7 +263,7 @@ export type Bundle = {
 };
 export type PublicSnapshot = Pick<
   Snapshot,
-  "prd" | "requirements" | "features" | "flow" | "screens"
+  "prd" | "requirements" | "features" | "flow" | "screens" | "decision_notes"
 > & { design_profile: DesignProfile | null };
 export type SharedSource = { id: string; name: string };
 export type ReviewProgress = {

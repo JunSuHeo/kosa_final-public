@@ -72,6 +72,14 @@ def business_plan(s, version, *, show_ids=True, for_pdf=False):
         lines.append(f"### 검수 시나리오 · {case['title']}")
         for field, label in (("given", "전제"), ("when", "행동"), ("then", "기대 결과")):
             lines.extend(f"- {label}: {item}" for item in case[field])
+    notes = s.get("decision_notes") or []
+    if notes:
+        lines.append("## 현업 결정 메모")
+    for note in notes:
+        if note["kind"] == "answer":
+            lines.extend([f"- IT 반영 필요 · {note['question']}", f"  현업 답: {note['answer']}"])
+        else:
+            lines.append(f"- IT 확인 필요 · {note['question']}")
     return redact_code("\n\n".join(lines), s)
 
 

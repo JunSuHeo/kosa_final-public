@@ -50,7 +50,6 @@ def test_revision_bound_handoff_and_pdf(client):
     assert client.post(path + "/handoff", json={}).json()["status"] == "not_started"
     report = analyze(client,base,1)
     assert report["status"] == "draft" and len(report["roles"]) == 5
-    assert client.post(path + "/handoff/decision",json={"operation":"publish","generation":0}).status_code == 409
     publish(client,path,report)
     exported = client.get(path + "/export?format=handoff")
     assert "기획서 v1" in exported.text and "개발명세서 v1" in exported.text

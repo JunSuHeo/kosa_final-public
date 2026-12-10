@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from psycopg.types.json import Jsonb
 from . import attachments
 from .generation import ModelError, structured_completion, use_current_model
@@ -16,11 +17,14 @@ from .generation import ASSUMPTION_DRAFT_VERSIONS, PARALLEL_DRAFT_VERSIONS, QUES
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
-from .planning import digest, validate_evidence
+from .planning import MISSING_SCENARIO, digest, validate_evidence
 from .repositories import cached_analysis, keep_analysis, process_analysis
 from .repository_ui import bind_repository_ui, extract_repository_ui
 
 log = logging.getLogger(__name__)
+# A prefetch's post-processing call waits on this thread so a takeover shows the draft during it (post_generate).
+_SHOW_WAIT = ThreadPoolExecutor(max_workers=1, thread_name_prefix="draft-call")
+SHOW_POLL_SECONDS = 1
 STAGES = ["prd", "features", "flow", "wireframes", "implementation", "validation"]
 
 
@@ -260,7 +264,7 @@ def _process(job_id):
     # from the extracted policies); the checked policies join before implementation. Calls on other threads only see
     # private copies (pipeline.in_background); their checkpoints are stored when this thread merges them.
     parallel = enhanced and strict_draft and job["kind"] == "generate" and job["prompt_version"] in PARALLEL_DRAFT_VERSIONS
-    extraction = checking = None
+    extraction = checking = implementing = None
     if strict_draft:
         if revision.get("native_ui"):
             with connect() as c:
@@ -468,9 +472,19 @@ def _process(job_id):
     deferred = job["kind"] == "generate" and strict_draft and enhanced
 
     def post_generate(stage, stage_context, model_job):
-        if deferred and "wireframes" in partial and stage in {"implementation", "experience", "semantic_review", "repair"}:
-            show_draft()
-        return generate(stage, stage_context, model_job)
+        if not (deferred and "wireframes" in partial and stage in {"implementation", "experience", "semantic_review", "repair"}):
+            return generate(stage, stage_context, model_job)
+        show_draft()
+        if draft_state["shown"]:
+            return generate(stage, stage_context, model_job)
+        # Still a prefetch: the user may take it over during this call (repair alone takes ~30 s). The call runs on
+        # another thread (it only reads its arguments) while this thread shows the draft once that happens.
+        call = _SHOW_WAIT.submit(generate, stage, stage_context, model_job)
+        while True:
+            try:
+                return call.result(timeout=SHOW_POLL_SECONDS)
+            except FutureTimeout:
+                show_draft()
     structural_notes = []
     if job["kind"] in {"revise", "repair"}:
         if explicit_revision:
@@ -478,6 +492,10 @@ def _process(job_id):
                 "idea", "conversation_brief", "request", "snapshot", "target_id", "design_profile", "source_context", "repository_ui", "documents", "native_ui"
             ) if key in context}
             revision_context["request_message_id"] = str(partial["history_cutoff"])
+            # applied: the user's review/apply round; rounds: such rounds in this draft line, this one included.
+            applied = job["request"].startswith(checklist_evidence.APPLY_PREFIX)
+            rounds = ((proposal["review_answers"].get(draft_checklist.APPLY_ROUNDS) or {}).get("count", 0) + applied
+                      if partial.get("checklist_token") else 0)
             if partial.get("checklist_token"):
                 plan = proposal["review_answers"].get(draft_checklist.PLAN_KEY, {})
                 revision_context["review_answers"] = (draft_checklist.current_fixes(proposal) + plan.get("legacy_answers", [])
@@ -536,6 +554,17 @@ def _process(job_id):
 
             if partial.get("revalidate") and not has_saved_answers and not structural_notes:
                 fixed, structural_notes = structural_repair(revision)
+            direct = None
+            if (partial.get("checklist_token") and not partial.get("business_correction") and not partial.get("revalidate")
+                    and not partial.get("direct_rejected")):
+                direct = draft_checklist.direct_answers(proposal, revision_context["request_message_id"])
+            if direct is not None:
+                # An answer that leaves a new blocking error (e.g. a confirmed policy without a trace) needs the model;
+                # a missing acceptance scenario is added below (repair_missing_scenarios) as on the model path.
+                known = {(i["target"], i["message"]) for i in review(revision, revision)[0] if i["severity"] == "blocking"}
+                if any(i["severity"] == "blocking" and (i["target"], i["message"]) not in known
+                       and i["message"] != MISSING_SCENARIO for i in review(revision, direct)[0]):
+                    direct = None
             if structural_notes and (not partial.get("revalidate") or not any(
                 issue["severity"] == "blocking" for issue in review(revision, fixed)[0]
             )):
@@ -549,6 +578,10 @@ def _process(job_id):
                     and len(plan["text_edits"]) == len(revision_context["review_answers"])):
                 from .business_review import apply_text_edits
                 candidate = apply_text_edits(revision, plan["text_edits"])
+            elif direct is not None:
+                check_revision(direct)
+                candidate = direct
+                log.info("checklist_direct_apply job=%s answers=%s", job_id, len(revision_context["review_answers"]))
             else:
                 candidate = copy.deepcopy(pipeline.call_revision(revision_context, job, partial, usage, persist, generate, check_revision))
             if pack and candidate.get("implementation") == revision_context["snapshot"].get("implementation"):
@@ -599,7 +632,13 @@ def _process(job_id):
                     stage_evidence.implementation({"source_context": basis, "implementation_evidence": pack},
                                                   code_snapshot(project))
                     stage_context = {**context, "source_context": stage_evidence.merge(basis, pack)}
-            if enhanced:
+            if parallel and stage == "implementation":
+                # The IT-only plan (the business review hides it; experience does not read it) runs beside experience
+                # and joins the candidate before the checks and semantic review (implementing() below).
+                model_context = copy.deepcopy({**stage_context, "generated": {key: partial[key] for key in STAGES if key in partial}})
+                implementing = pipeline.in_background(partial, usage, lambda private, calls: pipeline.call(
+                    "implementation", model_context, job, private, calls, lambda *args, **values: True, generate), ("implementation",))
+            elif enhanced:
                 result = pipeline.call(stage, {**stage_context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, post_generate)
             else:
                 generated = {k: v for k, v in partial.items() if k != "implementation_evidence"}
@@ -619,7 +658,7 @@ def _process(job_id):
             "flow": partial["flow"],
             **partial["wireframes"],
         }
-        if basis:
+        if basis and not implementing:
             candidate["implementation"] = partial["implementation"]
     preview_expected, preview_paths = [], {}
     if explicit_revision:
@@ -648,6 +687,10 @@ def _process(job_id):
         candidate["design_profile"] = revision["design_profile"]
     if enhanced:
         candidate = pipeline.enrich(candidate, context, job, persist, post_generate)
+    if implementing:
+        candidate["implementation"] = implementing()
+        if not persist(job_id, partial=partial, usage=usage):
+            return
     if context.get("documents"):
         candidate["document_sources"] = copy.deepcopy(context["documents"])
     def align_native_inputs(value):
@@ -669,7 +712,17 @@ def _process(job_id):
     semantic = {"issues": [], "conflicts": []}
     answers_allowed = job["prompt_version"] not in ASSUMPTION_DRAFT_VERSIONS
     if explicit_revision and not diff and not preview_omissions and not partial.get("revalidate"):
+        if partial.get("business_correction"):
+            # The automatic correction of review preparation (main.start_validation) found nothing to change: not an
+            # error for the planner. The draft, its answers and stored review plan stay as they are (prepare_review then
+            # returns ready without a new plan or correction); the job ends as a finished correction does (waiting_review).
+            with connect() as c:
+                c.execute("UPDATE studio_jobs SET status='waiting_review',stage='done',usage=%s,updated_at=now() "
+                          "WHERE id=%s AND status=ANY(%s)", (Jsonb(usage), job_id, [running, user_running]))
+            log.info("business_correction_unchanged job=%s calls=%s", job_id, len(usage))
+            return
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
+    checks_block = any(i["severity"] == "blocking" for i in issues)
     if enhanced:
         semantic = pipeline.evaluate(candidate, context, job, persist, post_generate, "semantic_initial")
         if semantic["conflicts"] and answers_allowed:
@@ -678,6 +731,12 @@ def _process(job_id):
         issues += semantic["issues"]
     dropped = []
     needs_repair = not explicit_revision and (semantic["conflicts"] or any(i["severity"] == "blocking" for i in issues))
+    if needs_repair and parallel and not semantic["conflicts"] and not checks_block:
+        # Only the semantic review's findings: no repair, experience rerun or second review. The findings stay in
+        # issues for the business review (question cards, or IT check notes at approval; business_review.build).
+        needs_repair = False
+        partial["semantic_left_for_review"] = True
+        log.info("draft_repair_skipped job=%s findings=%s", job_id, len(semantic["issues"]))
     if needs_repair:
         repair_context = {**context, "snapshot": stage_evidence.without_pack({k: v for k, v in candidate.items() if k not in {"source_context", "design_profile", "planning"}}, pack), "issues": issues}
         if semantic["conflicts"]:
@@ -738,9 +797,31 @@ def _process(job_id):
             else:
                 if recovered_evidence:
                     context_for_review["saved_policy_answers"] = recovered_evidence
-                result = pipeline.evaluate(candidate, context_for_review, job, persist, generate, "checklist_semantic")
-                semantic["issues"] = [i for i in pipeline.checklist_findings(result)
-                                      if not checklist_evidence.provenance_issue(i, repaired_policy_evidence)]
+                scope = pipeline.review_scope(revision, candidate) if applied else None
+                if applied and scope is None and all(a["target"] == "prd" for a in answers):
+                    # Only PRD text took the answers: no policy or feature to review again, the previous findings stand.
+                    semantic["issues"] = draft_revision.unchanged_issues(remaining, revision, candidate, diff)
+                else:
+                    if scope:
+                        context_for_review["review_scope"] = scope
+                    result = pipeline.evaluate(candidate, context_for_review, job, persist, generate, "checklist_semantic")
+                    known = {(i["target"], i["message"]) for i in previous}
+                    if direct is not None and any(i["severity"] == "blocking" and (i["target"], i["message"]) not in known
+                                                  for i in pipeline.checklist_findings(result)):
+                        # The draft around a directly written answer needs the model's rewrite: redo this job on the
+                        # revision path, without the checkpoints made for the direct candidate.
+                        for key in ("checklist_semantic", "checklist_scenarios", "checklist_scenario_features"):
+                            partial.pop(key, None)
+                        partial["direct_rejected"] = True
+                        log.info("checklist_direct_rejected job=%s", job_id)
+                        if persist(job_id, partial=partial, usage=usage):
+                            _process(job_id)
+                        return
+                    if rounds > pipeline.REPEAT_APPLY_LIMIT:
+                        result = pipeline.defer_new_findings(result, previous, candidate)
+                        partial["checklist_semantic"] = pipeline.defer_new_findings(partial["checklist_semantic"], previous, candidate)
+                    semantic["issues"] = [i for i in pipeline.checklist_findings(result)
+                                          if not checklist_evidence.provenance_issue(i, repaired_policy_evidence)]
         else:
             semantic["issues"] = draft_revision.unchanged_issues(previous, revision, candidate, diff)
         issues += semantic["issues"]
@@ -759,6 +840,14 @@ def _process(job_id):
         partial["semantic_validation"] = {"candidate_hash": digest(candidate), "issues": semantic["issues"]}
         if not persist(job_id, partial=partial, usage=usage):
             return
+    review_draft = review_plan = None
+    if parallel:
+        draft_answers = {}
+        if simulation_notes:
+            draft_answers["_simulation_repairs"] = {"notes": simulation_notes}
+        if preview_omissions:
+            draft_answers["_preview_omissions"] = {"items": preview_omissions}
+        review_draft, review_plan = prepared_review(job, user_running, project, revision, candidate, semantic["issues"], draft_answers)
     blocked = any(issue["severity"] == "blocking" for issue in issues)
     summary = "기획 초안 작성" if job["kind"] == "generate" else "기획 연결 오류 정리" if job["kind"] == "repair" else job["request"][:160]
     if partial.get("checklist_token"):
@@ -798,6 +887,12 @@ def _process(job_id):
         if partial.get("checklist_token"):
             answers = draft_checklist.carry_answers(proposal, candidate, issues, diff,
                                                  preserve_queued=bool(partial.get("business_correction")))
+            answers[draft_checklist.APPLY_ROUNDS] = {"count": rounds}
+            # Plan carried only if this revision answered questions and raised none (draft_checklist.carry_plan).
+            carried = draft_checklist.carry_plan(proposal, {"candidate": candidate, "issues": issues, "diff": diff,
+                                                            "review_answers": answers})
+            if carried:
+                answers[draft_checklist.PLAN_KEY] = carried
             _, review_changes = review(revision, candidate)
         if simulation_notes:
             answers["_simulation_repairs"] = {"notes": simulation_notes}
@@ -836,7 +931,53 @@ def _process(job_id):
                 else "기획 내용·기능 상세·업무 흐름·화면 시안을 준비했어요. 내용 확인에서 초안을 확인해 주세요.",
             ),
         )
+        if review_plan:
+            store_review_plan(c, p, job_id, review_draft, review_plan)
     log.info("planning_job_finished job=%s project=%s kind=%s calls=%s deferred=%s", job_id, job["project_id"], job["kind"], len(usage), bool(shown))
+
+
+def prepared_review(job, status, project, revision, candidate, semantic_issues, answers):
+    """The business review plan of a business draft (main.prepare_review's model part), built while the job still holds
+    the draft so prepare_review is not needed when it opens. Returns (the proposal row the final transaction is expected
+    to store, the plan), or (None, None) for a prefetch, a draft that needs no preparation, or a failure other than the
+    model's (main.build_review_plan falls back on those): the planner's prepare call then works as before."""
+    from .main import build_review_plan, needs_business_review, review_basis
+    try:
+        with connect() as c:
+            if (c.execute("SELECT status FROM studio_jobs WHERE id=%s", (job["id"],)).fetchone() or {}).get("status") != status:
+                return None, None
+            issues, diff = review(revision, candidate)
+            issues += attachments.snapshot_issues(c, project["id"], candidate) + semantic_issues
+            row = {"job_id": job["id"], "base_version": job["base_version"], "candidate": candidate, "issues": issues,
+                   "diff": diff, "review_answers": copy.deepcopy(answers)}
+            pipeline.refresh_proposal_issues(c, row)
+            if not needs_business_review(row):
+                return None, None
+            rules, _ = review_basis(c, project, row)
+        return row, build_review_plan(row, rules)
+    except Exception as exc:
+        log.warning("review_plan_skipped job=%s type=%s", job["id"], type(exc).__name__)
+        return None, None
+
+
+def store_review_plan(c, p, job_id, row, plan):
+    """In the final transaction, after the job left IN_PROGRESS: saves prepared_review's plan as prepare_review does
+    (main.save_review_plan) if the stored draft is the one it read and has no plan yet. Any failure saves nothing."""
+    from .main import save_review_plan
+    try:
+        with c.transaction():
+            current = c.execute("SELECT * FROM studio_proposals WHERE job_id=%s AND status='pending'", (job_id,)).fetchone()
+            if not current:
+                return
+            pipeline.refresh_proposal_issues(c, current)
+            if business_review.PLAN_KEY in current["review_answers"] or any(
+                    digest(current[key]) != digest(row[key]) for key in ("candidate", "issues", "review_answers")):
+                log.info("review_plan_stale job=%s", job_id)
+                return
+            save_review_plan(c, p, {**row, "id": current["id"]}, plan, None)
+        log.info("review_plan_stored job=%s", job_id)
+    except Exception as exc:
+        log.warning("review_plan_not_stored job=%s type=%s", job_id, type(exc).__name__)
 
 
 def align_grid_headers(project, before, candidate, expected):

@@ -647,6 +647,10 @@ def get_project(project_id: UUID, owner: User):
             proposal["review_needs_preparation"] = needs_business_review(proposal)
             proposal["review_correction_pending"] = screen_review.has_blocking_edits(proposal)
             proposal["review_items"] = [] if proposal["review_needs_preparation"] else public_review_items(proposal)
+            # Only while nothing runs: the review reads the pinned UI catalog, and a running job's draft changes.
+            proposal["approval_preview"] = (None if proposal["review_needs_preparation"] or proposal["validation"]["state"] == "running"
+                                            or job and job["status"] in job_queue.IN_PROGRESS
+                                            else approval_preview(approval_plan(c, project_id, proposal, revision["snapshot"])))
             proposal["review_token"] = draft_checklist.digest(proposal.pop("review_answers"))
             comparison = revision["snapshot"]
             if proposal["job_id"]:
@@ -1083,10 +1087,91 @@ def public_review_items(row):
     return items
 
 
+def review_basis(c, project_row, row):
+    """What business_review.build reads besides the draft (prepare_review, and the worker that made it): the planner's
+    rules, and on row the draft job's semantic findings and conflicts. Returns (rules, previous): previous is the draft
+    job's partial with its base proposal's answers, or None."""
+    messages = c.execute("SELECT content FROM studio_messages WHERE project_id=%s AND role='user' "
+                         "ORDER BY id DESC LIMIT 30", (project_row["id"],)).fetchall()
+    rules = [project_row["idea"], *(m["content"] for m in reversed(messages) if len(m["content"]) <= 4000)]
+    previous = None
+    if row["job_id"]:
+        previous = c.execute("SELECT j.partial, bp.review_answers FROM studio_jobs j "
+                             "LEFT JOIN studio_proposals bp ON bp.id=j.base_proposal_id WHERE j.id=%s",
+                             (row["job_id"],)).fetchone()
+        if previous and previous["partial"].get("checklist_token"):
+            rules.extend(a["answer"] for a in (previous["review_answers"] or {}).values()
+                         if a.get("status") == "queued" and a.get("answer"))
+            partial = previous["partial"]
+            if partial.get("semantic_validation", {}).get("candidate_hash") == draft_checklist.digest(row["candidate"]):
+                row["review_conflicts"] = partial.get("checklist_semantic", {}).get("conflicts", [])
+        if previous and previous["partial"].get("semantic_left_for_review"):
+            row["semantic_left_for_review"] = True  # the worker skipped the repair for these findings
+    row["semantic_findings"] = planning_pipeline.saved_semantic_issues(c, row) if row.get("job_id") else []
+    return rules, previous
+
+
+def build_review_plan(row, rules):
+    """business_review.build without a lock held; a model or connection failure gives the plan built without it."""
+    from httpx import TransportError
+    from .generation import ModelError
+
+    config = settings()
+    job = {"ai_mode": config.ai_mode, "model": config.model, "provider": config.llm_provider}
+    rows = draft_checklist.source_items(row)
+    try:
+        return business_review.build(row, rows, job, rules)
+    except (ModelError, TransportError) as exc:
+        logging.getLogger(__name__).warning("Business review projection fell back: proposal=%s error=%s",
+                                           row.get("id") or row["job_id"], type(exc).__name__)
+        return business_review.build(row, rows, job, rules, fallback=True)
+
+
+def save_review_plan(c, p, row, plan, previous):
+    """The locked part of prepare_review, shared with the worker: p is locked and the pending draft row is unchanged
+    since the plan was built. Stores the plan in row's review_answers and starts the correction job it asks for."""
+    upgrade = business_review.card_upgrade(row)
+    if upgrade:
+        if c.execute("SELECT 1 FROM studio_jobs WHERE project_id=%s AND status=ANY(%s)",
+                     (p["id"], job_queue.IN_PROGRESS)).fetchone():
+            raise HTTPException(409, "진행 중인 작업이 끝나면 새 검토 목록을 열 수 있어요.")
+    if upgrade == "merge":
+        previous_answers = row["review_answers"]
+        row["review_answers"] = {key: value for key, value in previous_answers.items() if key.startswith("_")}
+        row["review_answers"][draft_checklist.PREVIOUS_REVIEW_ANSWERS] = previous_answers
+    if row["candidate"].get("native_ui"):
+        catalog = native_ui.catalog_for(c, row["candidate"]["native_ui"])
+        for edit in screen_review.optional_field_edits(row["candidate"], catalog):
+            plan["text_edits"].append(edit)
+            plan["fixes"].append({"target": row["candidate"]["screens"][edit["path"][1]]["id"],
+                                  "question": "화면의 입력 기준", "answer": "기획에서 정한 선택 입력 기준을 적용한다."})
+            plan["correct_now"] = True
+    _, missing = simulation_recovery.repair(row["candidate"])
+    plan["simulation_reviewed"] = True
+    plan["repair_simulation"] = bool(missing)
+    row["review_answers"][business_review.PLAN_KEY] = plan
+    merged = [item for item in draft_checklist.items(row) if item["status"] == "queued"
+              and len({(member["status"], member["answer"]) for member in item["members"]
+                       if member["status"] in {"queued", "confirmed"}}) > 1]
+    plan["legacy_answers"] = draft_checklist.batch(merged)
+    c.execute("UPDATE studio_proposals SET review_answers=%s WHERE id=%s", (Jsonb(row["review_answers"]), row["id"]))
+    # A failed correction is visible as a job error. Don't recursively start
+    # another automatic revision of the revision on every visit.
+    already_corrected = previous and previous["partial"].get("business_correction")
+    if missing or ((plan["correct_now"] or plan["legacy_answers"]) and not already_corrected):
+        try:
+            with c.transaction():
+                start_validation(c, p, row, uuid4())
+        except LockNotAvailable:
+            # Save the checklist even if the source is busy starting a correction job.
+            pass
+
+
 @app.post("/api/projects/{project_id}/proposals/{proposal_id}/review/prepare")
 def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
     # Only the first opener pays for this projection. No source excerpts or attachment text
-    # are used to decide which business questions to ask.
+    # are used to decide which business questions to ask. A business draft job usually stored the plan already
+    # (worker.prepared_review); then this returns without a model call.
     with connect() as c:
         p = project(c, project_id, owner)
         row = c.execute("SELECT * FROM studio_proposals WHERE id=%s AND project_id=%s AND status='pending'",
@@ -1101,35 +1186,9 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
             return {"ready": True}
         check_version(p, row["base_version"])
         require_project_source(c, p, lock=False)
-        config = settings()
-        job = {"ai_mode": config.ai_mode, "model": config.model, "provider": config.llm_provider}
-        messages = c.execute("SELECT content FROM studio_messages WHERE project_id=%s AND role='user' "
-                             "ORDER BY id DESC LIMIT 30", (project_id,)).fetchall()
-        rules = [p["idea"], *(m["content"] for m in reversed(messages) if len(m["content"]) <= 4000)]
-        previous = None
-        if row["job_id"]:
-            previous = c.execute("SELECT j.partial, bp.review_answers FROM studio_jobs j "
-                                 "LEFT JOIN studio_proposals bp ON bp.id=j.base_proposal_id WHERE j.id=%s",
-                                 (row["job_id"],)).fetchone()
-            if previous and previous["partial"].get("checklist_token"):
-                rules.extend(a["answer"] for a in (previous["review_answers"] or {}).values()
-                             if a.get("status") == "queued" and a.get("answer"))
-                partial = previous["partial"]
-                if partial.get("semantic_validation", {}).get("candidate_hash") == draft_checklist.digest(row["candidate"]):
-                    row["review_conflicts"] = partial.get("checklist_semantic", {}).get("conflicts", [])
-        row["semantic_findings"] = planning_pipeline.saved_semantic_issues(c, row) if row.get("job_id") else []
+        rules, previous = review_basis(c, p, row)
 
-    import logging
-    from httpx import TransportError
-    from .generation import ModelError
-
-    rows = draft_checklist.source_items(row)
-    try:
-        plan = business_review.build(row, rows, job, rules)
-    except (ModelError, TransportError) as exc:
-        logging.getLogger(__name__).warning("Business review projection fell back: proposal=%s error=%s",
-                                           proposal_id, type(exc).__name__)
-        plan = business_review.build(row, rows, job, rules, fallback=True)
+    plan = build_review_plan(row, rules)
 
     with bounded_project_transaction("초안에 다른 작업이 진행 중이에요. 잠시 뒤 다시 시도해 주세요.") as c:
         p = project(c, project_id, owner, True)
@@ -1144,41 +1203,7 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
         require_project_source(c, p, lock=False)
         if any(current[key] != row[key] for key in ("candidate", "issues", "review_answers")):
             raise HTTPException(409, "초안의 검토 내용이 변경됐어요. 다시 열어 주세요.")
-        upgrade = business_review.card_upgrade(current)
-        if upgrade:
-            if c.execute("SELECT 1 FROM studio_jobs WHERE project_id=%s AND status=ANY(%s)",
-                         (project_id, job_queue.IN_PROGRESS)).fetchone():
-                raise HTTPException(409, "진행 중인 작업이 끝나면 새 검토 목록을 열 수 있어요.")
-        if upgrade == "merge":
-            previous_answers = current["review_answers"]
-            row["review_answers"] = {key: value for key, value in previous_answers.items() if key.startswith("_")}
-            row["review_answers"][draft_checklist.PREVIOUS_REVIEW_ANSWERS] = previous_answers
-        if row["candidate"].get("native_ui"):
-            catalog = native_ui.catalog_for(c, row["candidate"]["native_ui"])
-            for edit in screen_review.optional_field_edits(row["candidate"], catalog):
-                plan["text_edits"].append(edit)
-                plan["fixes"].append({"target": row["candidate"]["screens"][edit["path"][1]]["id"],
-                                      "question": "화면의 입력 기준", "answer": "기획에서 정한 선택 입력 기준을 적용한다."})
-                plan["correct_now"] = True
-        _, missing = simulation_recovery.repair(row["candidate"])
-        plan["simulation_reviewed"] = True
-        plan["repair_simulation"] = bool(missing)
-        row["review_answers"][business_review.PLAN_KEY] = plan
-        merged = [item for item in draft_checklist.items(row) if item["status"] == "queued"
-                  and len({(member["status"], member["answer"]) for member in item["members"]
-                           if member["status"] in {"queued", "confirmed"}}) > 1]
-        plan["legacy_answers"] = draft_checklist.batch(merged)
-        c.execute("UPDATE studio_proposals SET review_answers=%s WHERE id=%s", (Jsonb(row["review_answers"]), proposal_id))
-        # A failed correction is visible as a job error. Don't recursively start
-        # another automatic revision of the revision on every visit.
-        already_corrected = previous and previous["partial"].get("business_correction")
-        if missing or ((plan["correct_now"] or plan["legacy_answers"]) and not already_corrected):
-            try:
-                with c.transaction():
-                    start_validation(c, p, row, uuid4())
-            except LockNotAvailable:
-                # Save the checklist even if the source is busy starting a correction job.
-                pass
+        save_review_plan(c, p, row, plan, previous)
         return {"ready": True}
 
 
@@ -1350,6 +1375,53 @@ def submit_question_feedback(project_id: UUID, proposal_id: UUID, inp: question_
     return {"status": "saved"}
 
 
+def approval_plan(c, project_id, proposal, before, message_id="preview"):
+    """What approving the pending draft stores and what still holds it, without a model call.
+
+    Saved checklist answers are taken as draft_checklist.approval writes them; the rest become decision_notes on the
+    stored snapshot. Findings of the draft's model semantic review do not hold approval (they go to IT as check notes).
+    Structural, evidence and attachment checks, rerun on the written draft, and unanswered rows still do. When the
+    written answers add a blocking error, none is written and every saved answer stays a note."""
+    from .planning_pipeline import SEMANTIC_REDO, saved_semantic_issues
+    candidate = proposal["candidate"]
+    if before.get("implementation_evidence") and "implementation_evidence" not in candidate:
+        # Written without the pack (an older API or worker during a rollback): the plan keeps its pack.
+        candidate = {**candidate, "implementation_evidence": before["implementation_evidence"]}
+    saved = saved_semantic_issues(c, proposal)
+    semantic = [issue for issue in saved if issue != SEMANTIC_REDO]
+    held = [issue for issue in saved if issue == SEMANTIC_REDO]
+    if not proposal.get("job_id"):
+        # A manual edit's planning-semantic issues are server checks (e.g. a removed policy), not model findings.
+        held += [i for i in proposal["issues"] if i["target"] == "planning-semantic"]
+
+    def checks(snapshot):
+        return review(before, snapshot)[0] + attachments.snapshot_issues(c, project_id, snapshot) + held
+
+    issues = checks(candidate)
+    drafted = {**proposal, "candidate": candidate, "issues": issues + semantic}
+    semantic = screen_review.remaining(proposal, semantic)  # a finding a screen check covers goes to IT in screen_actions
+    plan = draft_checklist.approval(drafted, semantic, message_id)
+    if plan["written"]:
+        known = {(i["target"], i["message"]) for i in issues if i["severity"] == "blocking"}
+        after = checks(plan["candidate"])
+        if any(i["severity"] == "blocking" and (i["target"], i["message"]) not in known for i in after):
+            plan = draft_checklist.approval(drafted, semantic, message_id, write=False)
+        else:
+            issues = after
+    blocked = (any(i["severity"] == "blocking" for i in screen_review.remaining(proposal, issues))
+               or screen_review.has_blocking_edits(proposal))
+    stored = {key: value for key, value in plan["candidate"].items() if key != "decision_notes"}
+    if plan["notes"]:
+        stored["decision_notes"] = plan["notes"]
+    return {**plan, "candidate": stored, "blocked": blocked}
+
+
+def approval_preview(plan):
+    """The approval_plan a planner sees before confirming: no snapshot, no evidence."""
+    return {"ready": not plan["blocked"] and not plan["left"], "written": plan["written"],
+            "notes": [{key: note[key] for key in ("kind", "question", "answer")} for note in plan["notes"]]}
+
+
 @app.post("/api/projects/{project_id}/proposals/{proposal_id}/{decision}")
 def decide(
     project_id: UUID,
@@ -1382,29 +1454,30 @@ def decide(
                 "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s",
                 (project_id, p["current_version"]),
             ).fetchone()["snapshot"]
-            candidate = proposal["candidate"]
-            if before.get("implementation_evidence") and "implementation_evidence" not in candidate:
-                # Written without the pack (an older API or worker during a rollback): the plan keeps its pack.
-                candidate = {**candidate, "implementation_evidence": before["implementation_evidence"]}
-            issues, _ = review(before, candidate)
-            issues += attachments.snapshot_issues(c, project_id, candidate)
-            from .planning_pipeline import saved_semantic_issues
-            issues += saved_semantic_issues(c, proposal)
-            if not proposal.get("job_id"):
-                issues += [i for i in proposal["issues"] if i["target"] == "planning-semantic"]
             if needs_business_review(proposal):
                 raise HTTPException(409, "검토 질문을 먼저 준비해 주세요.")
+            plan = approval_plan(c, project_id, proposal, before)
             actions = screen_review.actions(proposal)
-            if screen_review.checks(proposal) and inp.review_token != draft_checklist.digest(proposal["review_answers"]):
+            token_ok = inp.review_token == draft_checklist.digest(proposal["review_answers"])
+            if screen_review.checks(proposal) and not token_ok:
                 raise HTTPException(409, "화면 확인 내용이 변경됐어요. 최신 인계 내용을 확인해 주세요.")
-            if (any(i["severity"] == "blocking" for i in screen_review.remaining(proposal, issues))
-                    or screen_review.has_blocking_edits(proposal)):
+            if (plan["written"] or plan["notes"]) and not token_ok:
+                raise HTTPException(409, "저장한 답이 변경됐어요. 확정하면 반영될 내용을 다시 확인해 주세요.")
+            if plan["blocked"]:
                 raise HTTPException(409, "초안 검증이 끝난 후 확정할 수 있어요.")
-            checked = draft_checklist.items({**proposal, "issues": issues})
-            if any(row["status"] != "confirmed" for row in checked):
+            if plan["left"]:
                 raise HTTPException(409, "검토 목록에서 남은 항목을 확인해 주세요.")
-            if checked and not inp.acknowledge_warnings:
+            if plan["rows"] and not inp.acknowledge_warnings:
                 raise HTTPException(409, "경고와 가정을 확인한 후 승인해 주세요.")
+            if plan["written"]:
+                # The policies the answers confirm cite this message, as an apply job's policies cite its request.
+                message = c.execute(
+                    "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'user',%s) RETURNING id",
+                    (project_id, checklist_evidence.APPROVE_PREFIX + "\n\n".join(
+                        f"{row['question']}\n선택한 답 · {row['after']}" for row in plan["written"])),
+                ).fetchone()
+                plan = approval_plan(c, project_id, proposal, before, str(message["id"]))
+            candidate = plan["candidate"]
             version = p["current_version"] + 1
             c.execute(
                 "INSERT INTO studio_revisions(project_id,version,snapshot,summary,screen_actions) VALUES (%s,%s,%s,%s,%s)",
@@ -1517,6 +1590,11 @@ def markdown(s):
             lines += ["## " + case["title"]]
             for key, label in [("given", "전제"), ("when", "행동"), ("then", "기대 결과")]:
                 lines += ["### " + label] + ["- " + item for item in case[key]]
+    if s.get("decision_notes"):
+        lines += ["", "# 현업 결정 메모 (IT 단계에서 반영)"]
+        for note in s["decision_notes"]:
+            lines += ([f"- IT 반영 필요 · {note['question']}", f"  - 현업 답: {note['answer']}"] if note["kind"] == "answer"
+                      else [f"- IT 확인 필요 · {note['question']}"])
     return "\n".join(lines + source_markdown(s))
 
 

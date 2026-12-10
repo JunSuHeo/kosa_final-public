@@ -5180,6 +5180,38 @@
         ],
         "title": "DecisionInput"
       },
+      "DecisionNote": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "answer",
+              "check"
+            ],
+            "title": "Kind"
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Answer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "question",
+          "answer"
+        ],
+        "title": "DecisionNote",
+        "description": "Written at approval: a business answer the draft did not take (answer), or a semantic finding left for IT (check)."
+      },
       "DesignProfile": {
         "properties": {
           "primary": {
@@ -8108,6 +8140,21 @@
                 "type": "null"
               }
             ]
+          },
+          "decision_notes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DecisionNote"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Notes"
           }
         },
         "additionalProperties": false,

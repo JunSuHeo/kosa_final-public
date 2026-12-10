@@ -330,6 +330,13 @@ class NativeWireframesV2(NativeWireframes):
     screens: list[ReferencedNativeScreen] = Field(max_length=16)
 
 
+class DecisionNote(StrictModel):
+    """Written at approval: a business answer the draft did not take (answer), or a semantic finding left for IT (check)."""
+    kind: Literal["answer", "check"]
+    question: str = Field(min_length=1, max_length=3000)
+    answer: str = Field(max_length=1000)
+
+
 class Snapshot(DraftSnapshot):
     screens: list[Screen | NativeScreen | ReferencedNativeScreen] = Field(max_length=16)
     native_ui: NativeBasis | None = None
@@ -339,6 +346,7 @@ class Snapshot(DraftSnapshot):
     implementation: ImplementationPlan | None = None
     implementation_evidence: EvidencePack | None = None
     design_profile: DesignProfile | None = None
+    decision_notes: list[DecisionNote] | None = Field(default=None, max_length=100)
 
 
 class Question(StrictModel):

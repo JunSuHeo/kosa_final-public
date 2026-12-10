@@ -197,6 +197,8 @@ def generate(stage: str, context: dict, job: dict):
     if stage == "semantic_review" and "previous_findings" in context:
         system += "\n수정된 candidate를 이전 지적 및 검토 답과 대조한다. 이전 지적은 과거 판단이다. 현재 정책·화면 연결·시나리오를 다시 확인하고 아직 남은 모든 충돌과 누락을 이번 결과에 포함한다. 이미 해소된 지적은 제외한다."
         system += "\n저장한 답이나 확정된 정책에서 답을 알 수 없는 업무 결정만 conflicts로 반환한다. title은 현업 사용자가 화면에서 어떤 결과를 원하는지 묻는 질문, reason은 왜 필요한지, options는 각각 적용할 수 있는 업무 기준으로 작성한다. 시나리오 작성, 자료형, 구현·연결 오류는 시스템 보완 대상으로 issues에만 반환한다."
+    if stage == "semantic_review" and context.get("review_scope"):
+        system += "\nreview_scope는 이번 검토 답 반영으로 바뀐 정책·기능이다. 새 지적과 conflicts는 이 범위의 정책·기능과 직접 관련된 것만 반환한다. previous_findings는 범위와 관계없이 다시 확인해 아직 남은 것만 포함한다."
     if stage == "semantic_review":
         system += "\n구현 계획의 evidence_ids·existing_targets·scope 근거 ID와 코드 발췌의 일치, 모의 표·필드·블록·시나리오의 ID 참조 연결은 서버 검증이 따로 확인한다. 검토 입력에서 빠진 추가 코드 근거가 있을 수 있으므로 이런 연결·형식만으로 지적하지 않는다. 정책과 문서의 의미 일치, 미확정 기준의 표기, 요청 범위만 검토한다."
     if stage in {"policy_extract", "policy_check", "semantic_review"}:

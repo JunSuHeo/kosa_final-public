@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from app import worker
+from app import business_review, main, worker
 from app.config import settings
 from app.db import connect
 from test_business_readiness import conversation
@@ -113,3 +113,92 @@ def test_business_v14_jobs_keep_the_serial_order(client, mes, monkeypatch):
     worker.process(jid)
     assert bundle(client, pid)["job"]["status"] == "waiting_review"
     assert calls[:4] == ["readiness", "policy_extract", "policy_check", "prd"]
+
+
+def test_implementation_runs_beside_experience_and_joins_before_the_semantic_review(client, mes, monkeypatch):
+    pid, jid = start(client, mes, monkeypatch)
+    generate = worker.generate
+    started = {stage: threading.Event() for stage in ("implementation", "experience")}
+    seen = {}
+
+    def overlapping(stage, context, model_job):
+        if stage in started:
+            started[stage].set()
+            partner = "experience" if stage == "implementation" else "implementation"
+            assert started[partner].wait(5), f"{stage} did not overlap {partner}"
+        if stage in {"experience", "semantic_review"} and stage not in seen:
+            seen[stage] = context
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "generate", overlapping)
+    worker.process(jid)
+    current = bundle(client, pid)
+    assert current["job"]["status"] in {"waiting_review", "completed"}, current["job"]
+    assert "implementation" not in seen["experience"]["candidate"]  # experience never read the IT plan
+    assert seen["semantic_review"]["candidate"]["implementation"] == current["job"]["partial"]["implementation"]
+    assert current["proposal"]["candidate"]["implementation"] == current["job"]["partial"]["implementation"]
+
+
+def test_semantic_only_findings_skip_the_automatic_repair(client, mes, monkeypatch):
+    pid, jid = start(client, mes, monkeypatch)
+    generate = worker.generate
+    calls = []
+
+    def semantic_finding(stage, context, model_job):
+        calls.append(stage)
+        result, tokens = generate(stage, context, model_job)
+        if stage == "semantic_review":
+            target = context["candidate"]["features"][0]["id"]
+            result = {**result, "conflicts": [], "issues": [
+                *result["issues"], {"severity": "blocking", "target": target, "message": "업무 기준과 기능 설명이 다릅니다."}]}
+        return result, tokens
+
+    monkeypatch.setattr(worker, "generate", semantic_finding)
+    worker.process(jid)
+    current = bundle(client, pid)
+    assert current["job"]["status"] in {"waiting_review", "completed"}, current["job"]
+    assert "repair" not in calls and calls.count("experience") == 1 and calls.count("semantic_review") == 1
+    with connect() as c:
+        stored = c.execute("SELECT j.partial, p.issues FROM studio_jobs j JOIN studio_proposals p ON p.job_id=j.id "
+                           "WHERE j.id=%s", (jid,)).fetchone()
+    assert stored["partial"]["semantic_left_for_review"] is True
+    assert "repair_result" not in stored["partial"] and "semantic_final" not in stored["partial"]
+    assert any(i["message"] == "업무 기준과 기능 설명이 다릅니다." for i in stored["issues"])
+
+
+def test_the_draft_job_stores_the_business_review_plan_so_prepare_needs_no_model_call(client, mes, monkeypatch):
+    pid, jid = start(client, mes, monkeypatch)
+    builds = []
+    build = business_review.build
+
+    def counted(*args, **kwargs):
+        builds.append(kwargs.get("fallback", False))
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(business_review, "build", counted)
+    monkeypatch.setattr(main, "needs_business_review", lambda row: business_review.PLAN_KEY not in row["review_answers"])
+    worker.process(jid)
+    with connect() as c:
+        proposal = c.execute("SELECT id,review_answers FROM studio_proposals WHERE job_id=%s", (jid,)).fetchone()
+    assert business_review.PLAN_KEY in proposal["review_answers"] and builds == [False]
+    response = client.post(f"/api/projects/{pid}/proposals/{proposal['id']}/review/prepare")
+    assert response.status_code == 200 and response.json() == {"ready": True}
+    assert builds == [False]  # the planner's prepare found the plan
+
+
+def test_a_plan_built_for_another_draft_is_not_stored(client, mes, monkeypatch):
+    pid, jid = start(client, mes, monkeypatch)
+    monkeypatch.setattr(main, "needs_business_review", lambda row: business_review.PLAN_KEY not in row["review_answers"])
+    prepared = worker.prepared_review
+
+    def stale(*args):
+        row, plan = prepared(*args)
+        assert plan is not None
+        return {**row, "issues": [*row["issues"], {"severity": "warning", "target": "prd", "message": "다른 초안"}]}, plan
+
+    monkeypatch.setattr(worker, "prepared_review", stale)
+    worker.process(jid)
+    with connect() as c:
+        stored = c.execute("SELECT p.review_answers, j.status FROM studio_proposals p JOIN studio_jobs j ON j.id=p.job_id "
+                           "WHERE p.job_id=%s", (jid,)).fetchone()
+    assert business_review.PLAN_KEY not in stored["review_answers"] and stored["status"] == "waiting_review"

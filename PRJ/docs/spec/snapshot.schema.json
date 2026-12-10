@@ -578,6 +578,38 @@
       "title": "Conditions",
       "type": "object"
     },
+    "DecisionNote": {
+      "additionalProperties": false,
+      "description": "Written at approval: a business answer the draft did not take (answer), or a semantic finding left for IT (check).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "answer",
+            "check"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "question": {
+          "maxLength": 3000,
+          "minLength": 1,
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "maxLength": 1000,
+          "title": "Answer",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "question",
+        "answer"
+      ],
+      "title": "DecisionNote",
+      "type": "object"
+    },
     "DesignProfile": {
       "additionalProperties": false,
       "properties": {
@@ -3212,6 +3244,22 @@
         }
       ],
       "default": null
+    },
+    "decision_notes": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/DecisionNote"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Decision Notes"
     }
   },
   "required": [

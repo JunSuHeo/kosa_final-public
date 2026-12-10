@@ -563,16 +563,25 @@ def process_review(report_id):
                     if completed
                     else "failed"
                 )
-                if completed == len(ROLES) and report["auto_spec"] and report["spec_resolutions"] is None:
-                    from .developer_spec import amendments
+                resolve = completed == len(ROLES) and report["auto_spec"] and report["spec_resolutions"] is None
+                if resolve:
                     review = read_report(c, report_id)
-                    findings = {f"{a['role']}/{n}": f for a in review["agents"] for n,f in enumerate(a["result"]["findings"])}
-                    try:
-                        resolutions = amendments(report, findings)
-                    except Exception:
-                        c.execute("UPDATE studio_reviews SET status='failed',spec_error=%s WHERE id=%s",
+            if resolve:
+                # A model call: no connection or transaction is held while it runs (DB connection budget, infra.md).
+                from .developer_spec import amendments
+                findings = {f"{a['role']}/{n}": f for a in review["agents"] for n,f in enumerate(a["result"]["findings"])}
+                try:
+                    resolutions = amendments(report, findings)
+                except Exception:
+                    with connect() as c:
+                        c.execute("UPDATE studio_reviews SET status='failed',spec_error=%s WHERE id=%s AND spec_resolutions IS NULL",
                                   ("분석 결과를 명세에 반영하지 못했습니다.",report_id))
-                        return
+                    return
+            with connect() as c:
+                # Written only while still unresolved: a resolution stored meanwhile is kept, and the status/prepare
+                # below then runs as when the review already had one.
+                if resolve and c.execute("SELECT 1 FROM studio_reviews WHERE id=%s AND spec_resolutions IS NULL FOR UPDATE",
+                                         (report_id,)).fetchone():
                     c.execute("UPDATE studio_reviews SET spec_resolutions=%s,spec_error=NULL WHERE id=%s",
                               (Jsonb(resolutions),report_id))
                 c.execute(

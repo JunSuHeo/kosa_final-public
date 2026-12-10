@@ -314,7 +314,9 @@ def test_existing_checklist_uses_latest_candidate_review_for_display_and_approva
     current = bundle(client,pid)["proposal"]
     assert current["issues"] == checklist_findings(fresh)
     assert current["validation"]["state"] == "blocked"
-    assert client.post(url,json=accept).status_code == 409
+    # The semantic conflict no longer holds approval: confirming would hand it to IT as a check note.
+    assert current["approval_preview"] == {"ready": True, "written": [], "notes": [
+        {"kind": "check", "question": "승인 담당자 · 담당자를 정해 주세요.", "answer": ""}]}
     fresh["conflicts"] = []
     with connect() as c:
         c.execute("UPDATE studio_jobs SET partial=partial || %s WHERE id=%s",
@@ -363,8 +365,11 @@ def test_existing_date_input_with_text_value_does_not_block_approval(client):
     assert bundle(client, pid)["proposal"]["issues"] == [mismatch]
 
     stored_findings(snapshot, [mismatch, missing_rule])
-    assert bundle(client, pid)["proposal"]["validation"]["reasons"] == [missing_rule["message"]]
-    assert client.post(url, json=accept).status_code == 409
+    current = bundle(client, pid)["proposal"]
+    assert current["validation"]["reasons"] == [missing_rule["message"]]
+    # A semantic finding does not hold approval; it would go to IT as a check note.
+    assert current["approval_preview"]["ready"]
+    assert current["approval_preview"]["notes"] == [{"kind": "check", "question": missing_rule["message"], "answer": ""}]
 
     stored_findings(snapshot, [mismatch])
     assert bundle(client, pid)["proposal"]["validation"]["state"] == "ready"
@@ -797,7 +802,7 @@ def test_review_projection_retries_invalid_model_indices(monkeypatch, invalid):
     assert len(plan["groups"][0]["parts"][0]["options"]) == 2
 
 
-def test_review_projection_rejects_repeated_invalid_indices(monkeypatch):
+def test_review_projection_drops_repeated_invalid_indices(monkeypatch):
     from app import business_review, generation
 
     proposal = {"candidate": example_snapshot(), "issues": []}
@@ -808,9 +813,27 @@ def test_review_projection_rejects_repeated_invalid_indices(monkeypatch):
         return {"decisions": [{"members": [0, 0], "question": "확인할까요?", "options": []}],
                 "corrections": [], "screen_checks": []}, {}
     monkeypatch.setattr(generation, "structured_completion", projected)
-    with pytest.raises(generation.ModelError, match="검토 질문을 초안 항목과 연결"):
-        business_review.build(proposal, rows, {"ai_mode": "live"}, [])
+    plan = business_review.build(proposal, rows, {"ai_mode": "live"}, [])
     assert len(calls) == 2
+    assert [group["members"] for group in plan["groups"] if "row-1" in group["members"]] == [["row-1"]]
+
+
+def test_review_projection_drops_only_invalid_parts(monkeypatch):
+    from app import business_review, generation
+
+    proposal = {"candidate": example_snapshot(), "issues": []}
+    rows = [dict(id="row-1", target="planning", title="", choices=[], blocking=True, question="확인")]
+    def projected(*args):
+        return {"decisions": [{"members": [99], "question": "확인할까요?", "options": []}],
+                "corrections": [{"field": 0, "rule": 10**6, "replacement": "다른 문장"},
+                                {"field": 10**6, "rule": 0, "replacement": "다른 문장"}],
+                "screen_checks": []}, {}
+    monkeypatch.setattr(generation, "structured_completion", projected)
+    plan = business_review.build(proposal, rows, {"ai_mode": "live"}, ["업무 기준"])
+    # The out-of-range decision and both corrections are dropped; the unasked blocking row becomes a fix as before.
+    assert not any("row-1" in group["members"] for group in plan["groups"])
+    assert plan["text_edits"] == []
+    assert {"target": "planning", "question": "확인", "answer": business_review.VALIDATE_RULE} in plan["fixes"]
 
 
 def test_edit_handling_does_not_set_scope_for_required_date():
@@ -845,3 +868,229 @@ def test_semantic_issues_drop_only_pack_evidence_findings_on_the_implementation_
     candidate = {"screens": [], "implementation": {"tasks": []}}
     assert semantic_issues(candidate, dropped + kept) == kept
     assert semantic_issues({"screens": []}, dropped + kept) == dropped + kept
+
+
+def answered_draft():
+    """An unresolved policy and the PRD assumption standing for it, asked as one card and answered with its first option."""
+    from app import business_review
+    from app.decision_cards import part
+
+    snapshot = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/simulation-fixture.json").read_text())
+    planning = snapshot["planning"]
+    statement = "승인 전 발주를 취소할 수 있는지 정해지지 않았다."
+    planning["policies"].append({"id": "policy-cancel", "statement": statement, "status": "unresolved",
+                                 "origin": "inference", "evidence": [], "replaces": []})
+    planning["traces"].append({"policy_id": "policy-cancel", "requirement_ids": ["req-order"],
+                               "feature_ids": ["feat-order"], "screen_ids": ["screen-order"]})
+    snapshot["prd"]["assumptions"] = ["초안 가정: 승인 전 발주는 취소하지 않는다."]
+    issues = [{"target": "policy-cancel", "severity": "warning", "message": statement + " (확인 필요)"},
+              {"target": "prd", "severity": "warning", "message": "확인이 필요한 가정이 포함되어 있습니다."}]
+    option = "승인 전 발주는 등록자가 취소할 수 있다."
+    proposal = {"candidate": snapshot, "issues": issues, "diff": [], "review_answers": {}}
+    rows = draft_checklist.source_items(proposal)
+    proposal["review_answers"][business_review.PLAN_KEY] = {
+        "card_version": business_review.CARD_VERSION, "simulation_reviewed": True, "screen_checks": [],
+        "fixes": [], "text_edits": [], "correct_now": False, "legacy_answers": [],
+        "groups": [{"members": [row["id"] for row in rows], "question": "승인 전에 발주를 취소할 수 있나요?",
+                    "options": [option], "assumption": "", "parts": [part(
+                        "criterion", "업무 기준", (option, option), ("취소할 수 없어요", "승인 전 발주도 취소할 수 없다."),
+                        ("조건이 있어요", "승인 전 발주의 취소 조건", True))]}]}
+    for row in rows:
+        proposal["review_answers"][row["id"]] = {"status": "queued", "answer": option, "fingerprint": row["fingerprint"]}
+    return proposal, option
+
+
+def test_selected_answers_are_written_in_place_without_the_revision_model():
+    proposal, option = answered_draft()
+    before = deepcopy(proposal["candidate"])
+    candidate = draft_checklist.direct_answers(proposal, "9")
+    assert proposal["candidate"] == before
+    policy = next(p for p in candidate["planning"]["policies"] if p["id"] == "policy-cancel")
+    assert policy == {"id": "policy-cancel", "statement": option, "status": "confirmed", "origin": "user",
+                      "evidence": [{"kind": "message", "id": "9", "quote": option}], "replaces": []}
+    assert candidate["prd"]["assumptions"] == [option]
+    assert {**candidate, "planning": None, "prd": None} == {**before, "planning": None, "prd": None}
+
+
+@pytest.mark.parametrize("change", ["free_text", "detail", "gap", "fix"])
+def test_answers_the_draft_cannot_take_verbatim_go_to_the_revision_model(change):
+    from app import business_review
+
+    proposal, option = answered_draft()
+    answers = proposal["review_answers"]
+    if change == "free_text":
+        replaced = "등록자는 언제든 취소할 수 있다."
+    elif change == "detail":
+        replaced = "승인 전 발주의 취소 조건: 당일만"
+    else:
+        replaced = option
+    for key, answer in answers.items():
+        if not key.startswith("_"):
+            answer["answer"] = replaced
+    if change == "gap":
+        proposal["candidate"]["planning"]["gaps"] = ["취소 기한은 정하지 않았다."]
+        proposal["issues"].append({"target": "planning", "severity": "warning", "message": "확인 필요: 취소 기한은 정하지 않았다."})
+        gap, = [row for row in draft_checklist.source_items(proposal) if row["target"] == "planning"]
+        answers[business_review.PLAN_KEY]["groups"][0]["members"].append(gap["id"])
+        answers[gap["id"]] = {"status": "queued", "answer": option, "fingerprint": gap["fingerprint"]}
+    if change == "fix":
+        answers[business_review.PLAN_KEY]["fixes"] = [{"target": "snapshot", "question": "기존 문장", "answer": "확정 기준"}]
+    assert draft_checklist.direct_answers(proposal, "9") is None
+
+
+def test_approval_writes_selected_answers_and_keeps_free_text_as_decision_notes():
+    proposal, option = answered_draft()
+    before = deepcopy(proposal["candidate"])
+    plan = draft_checklist.approval(proposal, [], "9")
+    assert proposal["candidate"] == before
+    assert plan["candidate"] == draft_checklist.direct_answers(proposal, "9")
+    assert plan["written"] == [{"question": "승인 전에 발주를 취소할 수 있나요?",
+                                "before": "승인 전 발주를 취소할 수 있는지 정해지지 않았다.\n초안 가정: 승인 전 발주는 취소하지 않는다.",
+                                "after": option}]
+    assert (plan["notes"], plan["left"], plan["rows"]) == ([], 0, 1)
+    # A free-text answer leaves the draft as it is and goes to IT verbatim.
+    for key, answer in proposal["review_answers"].items():
+        if not key.startswith("_"):
+            answer["answer"] = "등록자는 언제든 취소할 수 있다."
+    plan = draft_checklist.approval(proposal, [], "9")
+    assert plan["candidate"] == before and plan["written"] == []
+    assert plan["notes"] == [{"kind": "answer", "question": "승인 전에 발주를 취소할 수 있나요?", "answer": "등록자는 언제든 취소할 수 있다."}]
+    assert draft_checklist.approval(proposal, [], "9", write=False)["notes"] == plan["notes"]
+
+
+def test_approval_sends_unanswered_semantic_findings_to_it_and_holds_other_open_rows():
+    from app import business_review
+
+    proposal, option = answered_draft()
+    finding = {"target": "planning-semantic", "severity": "blocking", "message": "취소 버튼이 승인 후에도 보입니다."}
+    proposal["issues"].append(finding)
+    semantic, = [row for row in draft_checklist.source_items(proposal) if row["target"] == "planning-semantic"]
+    proposal["review_answers"][business_review.PLAN_KEY]["groups"].append(
+        {"members": [semantic["id"]], "question": finding["message"], "options": [], "assumption": "", "parts": []})
+    plan = draft_checklist.approval(proposal, [finding], "9")
+    assert plan["notes"] == [{"kind": "check", "question": finding["message"], "answer": ""}]
+    assert plan["left"] == 0 and len(plan["written"]) == 1
+    # Not a semantic finding of the draft's review: the open row still holds approval.
+    assert draft_checklist.approval(proposal, [], "9")["left"] == 1
+
+
+def test_review_plan_carries_over_when_the_revision_only_took_the_answers():
+    from app import business_review
+    from app.schema import changes
+
+    proposal, option = answered_draft()
+    candidate = draft_checklist.direct_answers(proposal, "9")
+    issues = [{"target": "prd", "severity": "warning", "message": "확인이 필요한 가정이 포함되어 있습니다."}]
+    diff = changes(proposal["candidate"], candidate)
+    answers = draft_checklist.carry_answers(proposal, candidate, issues, diff)
+    revised = {"candidate": candidate, "issues": issues, "diff": diff, "review_answers": answers}
+    plan = draft_checklist.carry_plan(proposal, revised)
+    previous = proposal["review_answers"][business_review.PLAN_KEY]
+    assert plan["groups"] == previous["groups"] and plan["card_version"] == previous["card_version"]
+    assert (plan["fixes"], plan["text_edits"], plan["correct_now"], plan["repair_simulation"]) == ([], [], False, False)
+    # The newly confirmed policy gets the standard screen check; nothing is left to ask.
+    assert [(check["policy_id"], check["screen_id"]) for check in plan["screen_checks"]] == [("policy-cancel", "screen-order")]
+    assert draft_checklist.items({**revised, "review_answers": {**answers, business_review.PLAN_KEY: plan}}) == []
+    # A new question row means the plan is prepared again.
+    added = [*issues, {"target": "feat-order", "severity": "blocking", "message": "취소 예외 동작이 없습니다."}]
+    assert draft_checklist.carry_plan(proposal, {**revised, "issues": added}) is None
+    # So does an answer the revision did not take (its row is still there with the same fingerprint).
+    assert draft_checklist.carry_plan(proposal, {**proposal, "review_answers": draft_checklist.carry_answers(
+        proposal, proposal["candidate"], proposal["issues"], [])}) is None
+
+
+def test_semantic_review_scope_follows_changed_policies_and_features():
+    from app.planning_pipeline import review_scope
+
+    proposal, option = answered_draft()
+    before = proposal["candidate"]
+    assert review_scope(before, draft_checklist.direct_answers(proposal, "9")) == {
+        "policy_ids": ["policy-cancel"], "feature_ids": ["feat-order"]}
+    feature = deepcopy(before)
+    feature["features"][0]["description"] += " 취소 버튼을 둔다."
+    assert review_scope(before, feature) == {"policy_ids": ["policy-cancel", "policy-order"], "feature_ids": ["feat-order"]}
+    text_only = deepcopy(before)
+    text_only["prd"]["assumptions"] = [option]
+    assert review_scope(before, text_only) is None
+
+
+def test_repeated_applies_turn_new_semantic_blockers_into_confirm_only_cards():
+    from app import business_review
+    from app.planning_pipeline import checklist_findings, defer_new_findings
+
+    candidate = answered_draft()[0]["candidate"]
+    known = {"severity": "blocking", "target": "policy-order", "message": "수량 기준이 화면과 다릅니다."}
+    same_target = {"severity": "blocking", "target": "policy-order", "message": "수량 제한이 화면에 없습니다."}
+    new = {"severity": "blocking", "target": "feat-order", "message": "취소 예외 동작이 없습니다."}
+    conflict = {"key": "cancel", "title": "승인 뒤에도 취소할 수 있나요?", "reason": "승인 뒤 기준이 필요해요.",
+                "options": ["취소할 수 있어요", "취소할 수 없어요"], "policy_ids": ["policy-order"]}
+    deferred = defer_new_findings({"issues": [known, same_target, new], "conflicts": [conflict]}, [known], candidate)
+    assert deferred["conflicts"] == []
+    findings = checklist_findings(deferred)
+    assert [f for f in findings if f["severity"] == "blocking"] == [known, same_target]
+    late = [f for f in findings if f["severity"] == "warning"]
+    assert [f["message"] for f in late] == [business_review.LATE_FINDING + new["message"],
+                                           business_review.LATE_FINDING + conflict["title"] + " · " + conflict["reason"]]
+    assert defer_new_findings(deferred, [known], candidate) == deferred
+    proposal = {"candidate": candidate, "issues": late, "diff": [], "review_answers": {}}
+    proposal["review_answers"][business_review.PLAN_KEY] = business_review.build(
+        proposal, draft_checklist.source_items(proposal), {"ai_mode": "mock"}, [])
+    cards = draft_checklist.items(proposal)
+    assert [card["question"] for card in cards] == [f["message"] for f in late]
+    assert not any(card["blocking"] or card["parts"] or card["choices"] for card in cards)
+
+
+def test_selected_answers_apply_without_revision_call_and_skip_review_preparation(client, monkeypatch):
+    from app import business_review, worker
+    from app.db import connect
+    from app.planning import digest
+    from app.review import review
+    from psycopg.types.json import Jsonb
+
+    pid, state = generated(client)
+    proposal, option = answered_draft()
+    snapshot = proposal["candidate"]
+    source = next(message for message in state["messages"] if message["role"] == "user")
+    snapshot["planning"]["policies"][0]["evidence"] = [{"kind": "message", "id": str(source["id"]), "quote": source["content"]}]
+    with connect() as c:
+        confirmed = c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=0", (pid,)).fetchone()["snapshot"]
+    issues, diff = review(confirmed, snapshot)
+    plan = proposal["review_answers"][business_review.PLAN_KEY]
+    checkpoint = {"checklist_token": "earlier", "checklist_semantic": {"issues": [], "conflicts": []},
+                  "semantic_validation": {"candidate_hash": digest(snapshot), "issues": []}}
+    proposal_id = state["proposal"]["id"]
+    with connect() as c:
+        c.execute("UPDATE studio_jobs SET partial=partial || %s WHERE id=%s", (Jsonb(checkpoint), state["job"]["id"]))
+        c.execute("UPDATE studio_proposals SET candidate=%s,issues=%s,diff=%s,review_answers=%s WHERE id=%s",
+                  (Jsonb(snapshot), Jsonb(issues), Jsonb(diff), Jsonb({business_review.PLAN_KEY: plan}), proposal_id))
+    before = bundle(client, pid)["proposal"]
+    assert not before["review_needs_preparation"]
+    item, = before["review_items"]
+    path = f"/api/projects/{pid}/proposals/{proposal_id}/review"
+    saved = client.put(f"{path}/items/{item['id']}", json={
+        "token": before["review_token"], "action": "select", "selections": [{"part_id": "criterion", "option_index": 0}]})
+    saved.raise_for_status()
+    execution = {"id": str(uuid4()), "token": saved.json()["token"]}
+    client.post(path + "/apply", json=execution).raise_for_status()
+    calls = []
+    model = worker.generate
+
+    def recorded(stage, context, job):
+        calls.append((stage, context.get("review_scope")))
+        return model(stage, context, job)
+
+    monkeypatch.setattr(worker, "generate", recorded)
+    process(execution["id"])
+    final = bundle(client, pid)
+    after = final["proposal"]
+    assert after["id"] != proposal_id, final["job"]
+    (stage, scope), = calls  # no "revise" call; the semantic review covers what the answers changed
+    assert stage == "semantic_review" and "policy-cancel" in scope["policy_ids"]
+    policy = next(p for p in after["candidate"]["planning"]["policies"] if p["id"] == "policy-cancel")
+    assert (policy["status"], policy["statement"]) == ("confirmed", option)
+    assert after["candidate"]["prd"]["assumptions"] == [option]
+    assert not after["review_needs_preparation"]
+    with connect() as c:
+        stored = c.execute("SELECT review_answers FROM studio_proposals WHERE id=%s", (after["id"],)).fetchone()["review_answers"]
+    assert stored[draft_checklist.APPLY_ROUNDS] == {"count": 1}
+    assert stored[business_review.PLAN_KEY]["groups"] == plan["groups"]
