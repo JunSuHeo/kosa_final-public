@@ -1,8 +1,8 @@
 """Invisible first drafts (DRAFT_PREFETCH): a business.v13 conversation turn that ends with no open question and
-no source blocker queues the business.v14 generate job the '상세 기획 만들기' button would create, in a prefetch_*
+no source blocker queues the READINESS_DRAFT_VERSION generate job the '상세 기획 만들기' button would create, in a prefetch_*
 state that no user-facing query, progress state or 409 check reads. When the user presses the button with the same
-inputs, add_job copies the prefetch checkpoints into the user's job and the worker resumes from them; any other new
-job of the project discards the prefetch."""
+inputs, a queued or running prefetch becomes the user's job (its worker keeps the model call in flight) and a ready one
+gives its checkpoints to the user's job; any other new job of the project discards the prefetch."""
 import logging
 import uuid
 from psycopg.types.json import Jsonb
@@ -79,19 +79,27 @@ def enqueue(c, project_id, discussion):
 
 
 def adopt(c, job):
-    """Called by add_job for every new job (project row locked): discards the project's prefetch, and when it was
-    made from the same inputs, gives the new job its checkpoints. A prefetch still running loses at most the model
-    call in flight: its next checkpoint finds the row gone and stops."""
+    """Called by add_job for every new job (project row locked). A prefetch made from the same inputs that is still
+    queued or running becomes the user's job: the new row is removed, the prefetch row takes its user status and
+    request ID, and the worker running it goes on without losing its model call (worker._process reads the status
+    again before storing a draft). A ready prefetch gives the new job its checkpoints. Any other prefetch is
+    discarded; one still running stops at its next checkpoint."""
     rows = c.execute("SELECT * FROM studio_jobs WHERE project_id=%s AND status=ANY(%s) FOR UPDATE",
                      (job["project_id"], job_queue.PREFETCH_STATES)).fetchall()
     if not rows:
         return job
-    drop(c, job["project_id"])
     match = next((row for row in rows if job["kind"] == row["kind"] == "generate" and job["base_proposal_id"] is None
                   and job["prompt_version"] == row["prompt_version"] and job["prompt_version"] in READINESS_DRAFT_VERSIONS
                   and (job["base_version"], job["code_snapshot_id"], job["request"])
                   == (row["base_version"], row["code_snapshot_id"], row["request"])
                   and job["partial"] == row["partial"].get("prefetch_inputs")), None)
+    if match and match["status"] in job_queue.PREFETCH:
+        c.execute("DELETE FROM studio_jobs WHERE id=%s", (job["id"],))
+        status = job["status"].replace("queued", "running") if match["status"] == "prefetch_running" else job["status"]
+        log.info("draft_prefetch_taken_over job=%s request=%s status=%s calls=%s", match["id"], job["id"], match["status"], len(match["usage"]))
+        return c.execute("UPDATE studio_jobs SET status=%s,request_id=%s,updated_at=now() WHERE id=%s RETURNING *",
+                         (status, job["id"], match["id"])).fetchone()
+    drop(c, job["project_id"])
     if not match:
         return job
     log.info("draft_prefetch_adopted job=%s prefetch=%s status=%s calls=%s", job["id"], match["id"], match["status"], len(match["usage"]))

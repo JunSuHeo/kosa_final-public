@@ -493,6 +493,9 @@ export default function App() {
   const visibleVersion =
     historical?.version ?? bundle?.project.current_version ?? 0;
   const viewIsCandidate = !!bundle?.proposal && candidate && !historical;
+  // A first draft shown while its job still checks and repairs it (worker show_draft): view only until it ends.
+  const draftFinishing = !!bundle?.proposal && !!bundle.job && bundle.proposal.job_id === bundle.job.id &&
+    ["queued", "running"].includes(bundle.job.status);
   const hasDraftBasis = !!bundle?.proposal || (bundle?.project.current_version ?? 0) > 0;
   const afterDraft = bundle?.ai_revision?.has_draft ?? hasDraftBasis;
   const draftBlocker = discussionBlocker(bundle?.job);
@@ -563,6 +566,14 @@ export default function App() {
     else if (projectRoute().tab) setArtifactRoute(tab, panel === "review");
     if (!firstAvailable) openReview();
   };
+  const shownDraft = useRef<string | null>(null);
+  useEffect(() => {
+    // Open the shown draft once instead of leaving the progress view up until post-processing ends.
+    const id = draftFinishing ? bundle?.proposal?.id : null;
+    if (!id || shownDraft.current === id || edit || historical) return;
+    shownDraft.current = id;
+    if (!candidate) openDraft();
+  });
   const viewReviewDocument = (next: Tab, id?: string) => {
     if (edit) return;
     historyRequest.current++;
@@ -1467,6 +1478,11 @@ export default function App() {
                   >
                     초안 · 미확정
                   </button>
+                )}
+                {draftFinishing && (
+                  <span className="history-badge" role="status">
+                    보완 중 · 끝나면 확정할 수 있어요
+                  </span>
                 )}
                 {isPast && (
                   <span className="history-badge">

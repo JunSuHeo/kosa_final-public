@@ -228,6 +228,7 @@ export type Proposal = {
   simulation_repairs?: string[];
   preview_omissions?: { item: string; reason: string }[];
   id: string;
+  job_id?: string | null;
   base_version: number;
   candidate: Snapshot;
   summary: string;

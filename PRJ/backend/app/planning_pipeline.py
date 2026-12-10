@@ -3,6 +3,7 @@ import copy
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from psycopg.types.json import Jsonb
 from .db import connect
 from .generation import ASSUMPTION_DRAFT_VERSIONS, READINESS_DRAFT_VERSIONS, ModelError
@@ -132,14 +133,18 @@ def checked(partial, key, messages, source, previous, documents=None):
     return check
 
 
-def prepare(job, context, persist, generate):
-    partial, usage = job["partial"], job["usage"]
+def policy_messages(job):
+    """The messages policy extraction and check read: (messages, answers kept apart for the check)."""
     messages = messages_for(job)
-    decisions = partial.get("decisions", [])
-    answer_messages = [{"id": x["message_id"], "role": "user", "content": x["content"]} for x in decisions]
+    answer_messages = [{"id": x["message_id"], "role": "user", "content": x["content"]} for x in job["partial"].get("decisions", [])]
     if job["prompt_version"] in READINESS_DRAFT_VERSIONS:
         messages += answer_messages
         answer_messages = []
+    return messages, answer_messages
+
+
+def extract_policies(job, context, partial, usage, persist, generate, messages):
+    """policy_extract per message chunk. Reads only the messages, the base snapshot's policies, source and documents."""
     source = context.get("source_context")
     documents = context.get("documents", [])
     policies = (context["snapshot"].get("planning") or {}).get("policies", [])
@@ -162,21 +167,31 @@ def prepare(job, context, persist, generate):
         if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
             raise RuntimeError("이전 업무 정책이 누락되었습니다.")
         policies = result["policies"]
-    # history is pinned before these answers. Every later stage needs all rounds and their evidence, not only
-    # job.answers (the last round), or it can ask again for a policy the user already settled.
-    context["decisions"] = decisions
+    return policies
+
+
+def check_policies(job, context, partial, usage, persist, generate, messages, answer_messages, policies):
+    """policy_check of the extracted policies; context is the job context with "decisions" set."""
+    decisions = context["decisions"]
     # Each answer round has a separate checkpoint so restart never repeats completed work.
     key = f"policy_check_{len(decisions)}"
     result = call("policy_check", {**context, "policies": policies, "decisions": decisions}, job, partial, usage,
-                  persist, generate, key, checked(partial, key, messages + answer_messages, source, policies, documents))
+                  persist, generate, key, checked(partial, key, messages + answer_messages, context.get("source_context"),
+                                                  policies, context.get("documents", [])))
     if not {p["id"] for p in policies} <= {p["id"] for p in result["policies"]}:
         raise RuntimeError("이전 업무 정책이 누락되었습니다.")
     ids = {p["id"] for p in result["policies"]}
     if any(not set(c["policy_ids"]) <= ids for c in result["conflicts"]):
         raise RuntimeError("충돌 질문의 정책 연결을 확인할 수 없습니다.")
+    return result
+
+
+def apply_check(job, context, result):
+    """Puts a policy_check result into context and partial; False when the job now waits for conflict answers."""
+    partial = job["partial"]
     if result["conflicts"]:
         if job["prompt_version"] not in ASSUMPTION_DRAFT_VERSIONS:
-            wait(job, partial, usage, result["conflicts"])
+            wait(job, partial, job["usage"], result["conflicts"])
             return False
         context["policy_conflicts"] = result["conflicts"]
     if job["prompt_version"] in ASSUMPTION_DRAFT_VERSIONS:
@@ -185,6 +200,45 @@ def prepare(job, context, persist, generate):
     partial["policy_basis"] = result
     # Legacy model stages resume at prd/revise; checkpoints below prevent repeated work.
     return True
+
+
+def prepare(job, context, persist, generate):
+    partial, usage = job["partial"], job["usage"]
+    messages, answer_messages = policy_messages(job)
+    policies = extract_policies(job, context, partial, usage, persist, generate, messages)
+    # history is pinned before these answers. Every later stage needs all rounds and their evidence, not only
+    # job.answers (the last round), or it can ask again for a policy the user already settled.
+    context["decisions"] = partial.get("decisions", [])
+    result = check_policies(job, context, partial, usage, persist, generate, messages, answer_messages, policies)
+    return apply_check(job, context, result)
+
+
+POLICY_KEYS = ("policy_chunk_", "policy_check_", "policy_evidence_removed")
+_BACKGROUND = ThreadPoolExecutor(max_workers=4, thread_name_prefix="planning-call")
+
+
+def in_background(partial, usage, fn):
+    """Runs fn(private_partial, private_usage) in another thread (PARALLEL_DRAFT_VERSIONS). The thread sees a copy of
+    the job's policy checkpoints and must not use the DB, persist or shared state: only the job's thread calls the
+    returned merge(), which waits, copies the new checkpoints and usage into partial/usage (the caller persists them)
+    and returns fn's result or raises its error. Not calling merge() abandons the call: nothing of it is stored."""
+    private = {key: copy.deepcopy(value) for key, value in partial.items() if key.startswith(POLICY_KEYS)}
+    calls = []
+    future = _BACKGROUND.submit(fn, private, calls)
+
+    def merge():
+        try:
+            return future.result()
+        finally:
+            for key, value in private.items():
+                if key == "policy_evidence_removed":
+                    partial.setdefault(key, {}).update(value)
+                else:
+                    partial[key] = value
+            usage.extend(calls)
+
+    merge.done = future.done
+    return merge
 
 
 def model_candidate(candidate):

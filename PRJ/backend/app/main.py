@@ -170,7 +170,8 @@ def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
     if not inp.request.strip():
         inp = inp.model_copy(update={"request": "첨부 PDF의 업무를 기획해 주세요."})
     input_ids = [str(x) for x in inp.attachment_ids]
-    old = c.execute("SELECT * FROM studio_jobs WHERE id=%s", (inp.id,)).fetchone()
+    # request_id: a request that took over a running prefetch keeps that job's ID (draft_prefetch.adopt).
+    old = c.execute("SELECT * FROM studio_jobs WHERE id=%s OR request_id=%s", (inp.id, inp.id)).fetchone()
     if old:
         if (
             old["project_id"],
@@ -956,6 +957,8 @@ def cancel(project_id: UUID, job_id: UUID, owner: User):
             return job
         if job["status"] not in job_queue.IN_PROGRESS:
             raise HTTPException(409, "취소할 수 없는 실행입니다.")
+        # A draft shown before its post-processing ended (worker.show_draft) goes with the job, as on failure.
+        c.execute("DELETE FROM studio_proposals WHERE job_id=%s AND status='pending'", (job_id,))
         return c.execute(
             "UPDATE studio_jobs SET status='cancelled',updated_at=now() WHERE id=%s RETURNING *",
             (job_id,),
@@ -1090,6 +1093,9 @@ def prepare_review(project_id: UUID, proposal_id: UUID, owner: User):
                         (proposal_id, project_id)).fetchone()
         if not row:
             raise HTTPException(409, "현재 초안을 다시 열어 주세요.")
+        if row["job_id"] and c.execute("SELECT 1 FROM studio_jobs WHERE id=%s AND status=ANY(%s)",
+                                       (row["job_id"], job_queue.IN_PROGRESS)).fetchone():
+            raise HTTPException(409, "초안 보완이 끝나면 검토 질문을 준비할 수 있어요.")
         planning_pipeline.refresh_proposal_issues(c, row)
         if business_review.PLAN_KEY in row["review_answers"] and not needs_business_review(row):
             return {"ready": True}

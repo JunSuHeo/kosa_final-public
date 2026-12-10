@@ -19,7 +19,7 @@ export const busyStatuses = ["queued", "running", "awaiting_answers"];
 type DiscussionResult = { reply?: string; suggestions?: string[]; questions?: Question[]; source_blocker?: string | null };
 
 const readinessDiscussionVersions = new Set<Job["prompt_version"]>(["business.v9", "business.v11", "business.v13"]);
-const readinessDraftVersions = new Set<Job["prompt_version"]>(["business.v10", "business.v12", "business.v14"]);
+const readinessDraftVersions = new Set<Job["prompt_version"]>(["business.v10", "business.v12", "business.v14", "business.v15"]);
 
 export function discussionBlocker(job?: Job | null) {
   if (!job || !readinessDiscussionVersions.has(job.prompt_version) || job.status !== "completed") return null;
@@ -530,7 +530,8 @@ export default function Chat({
             <span>
               <Check size={17} /> {bundle.ai_revision?.used ? "수정안이 준비됐어요" : "초안이 준비됐어요"}
             </span>
-            <small>내용 확인 열기{!bundle.proposal.review_needs_preparation && ` · ${bundle.proposal.review_items?.length ?? bundle.proposal.issues.length}개 항목`}</small>
+            <small>내용 확인 열기{bundle.proposal.job_id === job?.id && busy ? " · 보완 중"
+              : !bundle.proposal.review_needs_preparation && ` · ${bundle.proposal.review_items?.length ?? bundle.proposal.issues.length}개 항목`}</small>
             <ChevronRight size={18} />
           </button>
         )}

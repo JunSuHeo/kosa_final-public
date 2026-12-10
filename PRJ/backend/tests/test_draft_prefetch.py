@@ -35,12 +35,12 @@ def messages(pid):
         return c.execute("SELECT count(*) AS n FROM studio_messages WHERE project_id=%s", (pid,)).fetchone()["n"]
 
 
-def press_generate(client, pid):
+def press_generate(client, pid, request_id=None):
     """What the '상세 기획 만들기' button sends (App.tsx writeDraft): the latest user message."""
     current = bundle(client, pid)
     request = [m for m in current["messages"] if m["role"] == "user"][-1]["content"]
     response = client.post(f"/api/projects/{pid}/jobs", json={
-        "id": str(uuid4()), "base_version": current["project"]["current_version"], "kind": "generate",
+        "id": request_id or str(uuid4()), "base_version": current["project"]["current_version"], "kind": "generate",
         "request": request, "target_id": None, "base_proposal_id": None})
     assert response.status_code == 201, response.text
     return response.json()
@@ -65,7 +65,7 @@ def test_question_free_turn_prefetches_an_invisible_draft_that_the_button_adopts
     discussion = bundle(client, pid)["job"]
     assert discussion["kind"] == "discuss" and discussion["partial"]["discussion"]["questions"] == []
     prefetch, = prefetches(pid)
-    assert prefetch["status"] == "prefetch_queued" and prefetch["prompt_version"] == "business.v14"
+    assert prefetch["status"] == "prefetch_queued" and prefetch["prompt_version"] == "business.v15"
     before = messages(pid)
     with connect() as c:
         assert [row["id"] for row in worker.ready_jobs(c)] == [prefetch["id"]]
@@ -73,7 +73,7 @@ def test_question_free_turn_prefetches_an_invisible_draft_that_the_button_adopts
     worker.process(prefetch["id"])
     ready, = prefetches(pid)
     assert ready["status"] == "prefetch_ready" and "semantic_initial" in ready["partial"]
-    assert calls and calls[0] == "readiness"
+    assert "readiness" in calls[:2] and "policy_extract" in calls[:2]  # concurrent (business.v15)
     # Invisible: no message, no proposal, the bundle and the list still show the finished conversation.
     current = bundle(client, pid)
     assert messages(pid) == before and current["proposal"] is None
@@ -171,23 +171,159 @@ def test_mismatched_request_or_base_discards_the_prefetch(client, mes, monkeypat
     assert prefetches(other) == [] and accepted["usage"] == []
 
 
-def test_running_prefetch_is_adopted_from_its_last_checkpoint(client, mes, monkeypatch):
+def test_running_prefetch_becomes_the_users_job_without_losing_its_call(client, mes, monkeypatch):
     pid = conversation(client, mes, monkeypatch, REQUEST)
     prefetch, = prefetches(pid)
+    before = messages(pid)
     generate = worker.generate
-    accepted = {}
+    calls, accepted, request_id = [], {}, str(uuid4())
 
     def click_during_flow(stage, context, model_job):
+        calls.append(stage)
         if stage == "flow" and not accepted:
-            accepted.update(press_generate(client, pid))
+            accepted.update(press_generate(client, pid, request_id))
         return generate(stage, context, model_job)
 
     monkeypatch.setattr(worker, "generate", click_during_flow)
     worker.process(prefetch["id"])
+    # The click turned the running prefetch into the user's job: same row, user status, the flow call kept.
+    assert accepted["id"] == str(prefetch["id"]) and accepted["status"] == "running"
     assert prefetches(pid) == []
-    assert {"readiness_0", "prd", "features"} <= accepted["partial"].keys() and "flow" not in accepted["partial"]
-    calls = counting(monkeypatch)
+    current = bundle(client, pid)
+    assert current["job"]["id"] == accepted["id"] and current["job"]["status"] == "waiting_review", current["job"]
+    assert current["proposal"]["job_id"] == accepted["id"]
+    assert calls.count("flow") == 1 and len(current["job"]["usage"]) == len(calls)
+    assert messages(pid) == before + 1  # only the draft-ready reply
+    # A retried click (same request ID) is the same job, not a 409.
+    assert press_generate(client, pid, request_id)["id"] == accepted["id"]
+    calls.clear()
+    worker.process(accepted["id"])
+    assert calls == []
+
+
+def test_prefetch_taken_over_after_wireframes_shows_the_draft_at_the_next_call(client, mes, monkeypatch):
+    pid = conversation(client, mes, monkeypatch, REQUEST)
+    prefetch, = prefetches(pid)
+    generate = worker.generate
+    calls, accepted, seen = [], {}, {}
+
+    def click_during_experience(stage, context, model_job):
+        calls.append(stage)
+        if stage == "experience" and not accepted:
+            assert bundle(client, pid)["proposal"] is None  # still an invisible prefetch
+            accepted.update(press_generate(client, pid))
+        elif accepted and not seen:
+            seen.update(bundle(client, pid))
+            seen["stage"] = stage
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "generate", click_during_experience)
+    worker.process(prefetch["id"])
+    assert accepted["id"] == str(prefetch["id"]) and accepted["status"] == "running"
+    # Shown before the next post-processing call, while the job still runs.
+    assert seen["stage"] == "semantic_review"
+    assert seen["job"]["status"] == "running" and seen["proposal"]["job_id"] == accepted["id"]
+    assert seen["proposal"]["validation"]["state"] == "running" and "planning" not in seen["proposal"]["candidate"]
+    final = bundle(client, pid)
+    assert final["job"]["status"] == "waiting_review" and final["proposal"]["id"] == seen["proposal"]["id"]
+    assert calls.count("experience") == calls.count("semantic_review")  # nothing lost or repeated
+
+
+def test_queued_prefetch_becomes_the_users_job(client, mes, monkeypatch):
+    pid = conversation(client, mes, monkeypatch, REQUEST)
+    prefetch, = prefetches(pid)
+    accepted = press_generate(client, pid)
+    assert accepted["id"] == str(prefetch["id"]) and accepted["status"] == "queued"
+    assert prefetches(pid) == []
+    with connect() as c:  # polled as a user job
+        assert [str(row["id"]) for row in worker.ready_jobs(c)] == [accepted["id"]]
     worker.process(accepted["id"])
     current = bundle(client, pid)
-    assert current["job"]["status"] == "waiting_review", current["job"]
-    assert calls[0] == "flow" and not {"readiness", "policy_extract", "policy_check", "prd", "features"} & set(calls)
+    assert current["job"]["status"] == "waiting_review" and current["proposal"]["job_id"] == accepted["id"]
+
+
+def blocked_while_finishing(client, pid):
+    """Every way to change or review the shown draft while its post-processing runs."""
+    current = bundle(client, pid)
+    proposal = current["proposal"]
+    url = f"/api/projects/{pid}/proposals/{proposal['id']}"
+    token = proposal["review_token"]
+    responses = {
+        "approve": client.post(url + "/approve", json={"expected_version": 0, "acknowledge_warnings": True,
+                                                       "review_token": token}),
+        "reject": client.post(url + "/reject", json={"expected_version": 0}),
+        "edit": client.post(f"/api/projects/{pid}/proposals", json={
+            "base_version": 0, "snapshot": proposal["candidate"], "base_proposal_id": proposal["id"]}),
+        "revise": client.post(f"/api/projects/{pid}/jobs", json={
+            "base_version": 0, "kind": "revise", "request": "라벨을 바꿔 주세요.", "base_proposal_id": proposal["id"]}),
+        "prepare": client.post(url + "/review/prepare"),
+        "apply": client.post(url + "/review/apply", json={"id": str(uuid4()), "token": token}),
+        "feedback": client.post(url + "/question-feedback", json={"result": "appropriate"}),
+    }
+    return current, {name: response.status_code for name, response in responses.items()}
+
+
+def test_draft_is_shown_before_post_processing_and_replaced_when_it_ends(client, mes, monkeypatch):
+    monkeypatch.setattr(settings(), "draft_prefetch", False)
+    pid = conversation(client, mes, monkeypatch, REQUEST)
+    before = messages(pid)
+    accepted = press_generate(client, pid)
+    generate = worker.generate
+    seen = {}
+
+    def during_post_processing(stage, context, model_job):
+        if stage == "experience" and not seen:
+            seen["bundle"], seen["codes"] = blocked_while_finishing(client, pid)
+            seen["messages"] = messages(pid)
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "generate", during_post_processing)
+    worker.process(accepted["id"])
+    shown = seen["bundle"]
+    assert shown["job"]["status"] == "running" and shown["proposal"]["job_id"] == accepted["id"]
+    assert "planning" not in shown["proposal"]["candidate"] and shown["proposal"]["candidate"]["screens"]
+    assert shown["proposal"]["validation"]["state"] == "running"
+    assert shown["question_feedback"] is None and seen["messages"] == before
+    assert seen["codes"] == dict.fromkeys(seen["codes"], 409), seen["codes"]
+    final = bundle(client, pid)
+    assert final["job"]["status"] == "waiting_review"
+    assert final["proposal"]["id"] == shown["proposal"]["id"]  # the same row now holds the checked candidate
+    assert final["proposal"]["candidate"]["planning"] and final["proposal"]["validation"]["state"] != "running"
+    assert messages(pid) == before + 1
+    with connect() as c:
+        assert c.execute("SELECT count(*) AS n FROM studio_proposals WHERE project_id=%s", (pid,)).fetchone()["n"] == 1
+
+
+def test_failed_or_cancelled_post_processing_withdraws_the_shown_draft(client, mes, monkeypatch):
+    monkeypatch.setattr(settings(), "draft_prefetch", False)
+    pid = conversation(client, mes, monkeypatch, REQUEST)
+    accepted = press_generate(client, pid)
+    generate = worker.generate
+    shown = {}
+
+    def fails_after_draft(stage, context, model_job):
+        if stage == "experience":
+            shown.update(bundle(client, pid))
+            raise RuntimeError("모델 오류")
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "generate", fails_after_draft)
+    worker.process(accepted["id"])
+    assert shown["proposal"]["job_id"] == accepted["id"]
+    current = bundle(client, pid)
+    # Unchecked, it is not kept: the project is as after any failed first draft and can generate again.
+    assert current["job"]["status"] == "failed" and current["proposal"] is None
+    assert current["ai_revision"]["has_draft"] is False
+
+    retry = press_generate(client, pid)
+
+    def cancels_after_draft(stage, context, model_job):
+        if stage == "experience" and not shown.get("cancelled"):
+            shown["cancelled"] = client.post(f"/api/projects/{pid}/jobs/{retry['id']}/cancel").status_code
+        return generate(stage, context, model_job)
+
+    monkeypatch.setattr(worker, "generate", cancels_after_draft)
+    worker.process(retry["id"])
+    current = bundle(client, pid)
+    assert shown["cancelled"] == 200
+    assert current["job"]["status"] == "cancelled" and current["proposal"] is None
