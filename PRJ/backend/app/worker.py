@@ -17,7 +17,7 @@ from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
 from .planning import digest, validate_evidence
-from .repositories import process_analysis
+from .repositories import cached_analysis, keep_analysis, process_analysis
 from .repository_ui import bind_repository_ui, extract_repository_ui
 
 log = logging.getLogger(__name__)
@@ -861,9 +861,17 @@ def align_grid_headers(project, before, candidate, expected):
 
 
 def code_snapshot(project):
+    """A project's pinned snapshot is ready, so after the first read its analysis comes from the process cache."""
+    analysis = cached_analysis(project["code_snapshot_id"])
+    if analysis is not None:
+        return {"id": project["code_snapshot_id"], "analysis": analysis}
     with connect() as c:
-        return c.execute("SELECT id, analysis FROM studio_code_snapshots WHERE id=%s",
-                         (project["code_snapshot_id"],)).fetchone()
+        row = c.execute("SELECT id, status, analysis FROM studio_code_snapshots WHERE id=%s",
+                        (project["code_snapshot_id"],)).fetchone()
+    if not row:
+        return None
+    keep_analysis(row)
+    return {"id": row["id"], "analysis": row["analysis"]}
 
 
 def implementation_pack(project, partial, basis):
@@ -900,6 +908,10 @@ def _process_starts():
             log.error("Project start interrupted; will resume: %s type=%s", start["id"], type(exc).__name__)
 
 
+# An empty round is one indexed SELECT on a pooled connection; a waiting user gains up to a second per start.
+START_POLL_SECONDS = 0.25
+
+
 def _start_loop():
     """Conversation starts in their own thread, so a waiting user never queues behind a long planning job."""
     while True:
@@ -907,7 +919,7 @@ def _start_loop():
             _process_starts()
         except Exception as exc:  # keep the thread alive; the next round retries
             log.error("Project start loop error type=%s", type(exc).__name__)
-        time.sleep(1)
+        time.sleep(START_POLL_SECONDS)
 
 
 def ready_jobs(c):

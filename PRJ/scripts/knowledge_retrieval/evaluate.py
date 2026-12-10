@@ -553,7 +553,7 @@ def product_rerank(source, n=None, second=None, rule=None):
                 raise ValueError("the stored call failed")
             return stored["text"]
 
-        def rerank(snapshot, candidates):
+        def rerank(snapshot, candidates, finish=None):
             if candidates != stored["candidates"]:
                 raise RuntimeError("rerank candidates differ from the live fusion")
             ranking = repositories.planning_rerank(snapshot, request, candidates)
