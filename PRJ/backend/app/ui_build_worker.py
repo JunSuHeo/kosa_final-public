@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 
 from . import native_ui
 from .config import settings
-from .db import connect, initialize
+from .db import UI_BUILDER_POOL, connect, initialize, open_pool, session
 from .repositories import RepositoryError, resolve, schedule
 
 log = logging.getLogger(__name__)
@@ -169,7 +169,7 @@ def process(row):
 
 def tick():
     # A session lock spans builds, without holding a transaction during git/npm/browser work.
-    with connect() as lane:
+    with session() as lane:
         lane.autocommit = True
         if not lane.execute("SELECT pg_try_advisory_lock(247319) AS acquired").fetchone()["acquired"]:
             return
@@ -203,6 +203,7 @@ def main():
     lane_file.chmod(0o666)
     if settings().should_migrate:
         initialize()
+    open_pool(UI_BUILDER_POOL)
     while True:
         tick()
         time.sleep(2)

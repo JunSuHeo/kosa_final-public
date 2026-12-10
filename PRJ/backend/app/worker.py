@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 from . import attachments
 from .generation import ModelError, structured_completion, use_current_model
 from .config import settings
-from .db import connect, initialize
+from .db import WORKER_POOL, connect, initialize, open_pool, session
 from .api_specs import process_api_spec
 from . import business_review, draft_checklist, draft_prefetch, draft_revision, job_queue, stage_evidence
 from .generation import ASSUMPTION_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
@@ -94,7 +94,7 @@ def persist(job_id, **values):
 
 
 def process(job_id):
-    with connect() as lease:
+    with session() as lease:
         lease.autocommit = True
         locked = lease.execute(
             "SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS locked",
@@ -818,6 +818,7 @@ def main():
     if settings().should_migrate:
         initialize()
     job_queue.require_schema()
+    open_pool(WORKER_POOL)
     threading.Thread(target=_start_loop, name="project-starts", daemon=True).start()
     while True:
         with connect() as c:

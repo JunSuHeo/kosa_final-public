@@ -59,7 +59,7 @@ services:
     command: ["python", "-m", "app.worker"]
     # Jobs, analyses, reviews and API specs are claimed with pg_try_advisory_lock, so replicas never share one.
     deploy:
-      replicas: ${STUDIO_WORKER_REPLICAS:-2}
+      replicas: ${STUDIO_WORKER_REPLICAS:-1}
     volumes: ["studio-question-feedback:/var/lib/hplanit/feedback:ro", "studio-attachments:/var/lib/hplanit/attachments:ro"]
   web:
     build: {context: ., dockerfile: infra/frontend.Dockerfile}

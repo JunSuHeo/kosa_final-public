@@ -16,7 +16,7 @@ Python 3.12 이상, FastAPI, Pydantic, psycopg, PostgreSQL을 사용한다. API�
 | `backend/app/source_api.py` | `/api/sources`, 등록·분석·발췌 preview·코드 전송 확인 |
 | `backend/app/config.py` | 환경변수·모드 검증·키/모델 선택, 캐시된 `settings()` |
 | `backend/app/auth.py` | mock Bearer / Supabase JWT 검증과 사용자 식별 |
-| `backend/app/db.py` | psycopg 연결, 정렬된 SQL migration 실행과 초기화 잠금. API 프로세스는 시작 시 연결 풀(`psycopg_pool`, 최소 2·최대 8, 빌릴 때 연결 확인)을 열고, 인증(`current_user`)과 첫 화면 목록(`/api/auth/me`, `/api/projects`, `/api/sources`, `/api/shared/sources`, `/api/shared/sources/{id}/projects`)만 `pooled()`로 빌려 쓴다. autocommit·세션 설정·세션 advisory lock을 쓰는 경로는 다음 사용자에게 상태가 남으므로 `connect()`를 그대로 쓴다. worker는 풀을 열지 않는다 |
+| `backend/app/db.py` | psycopg 연결, 정렬된 SQL migration 실행과 초기화 잠금. `connect()`는 트랜잭션 하나(성공 commit·예외 rollback)이며 프로세스에 연결 풀(`psycopg_pool`, 빌릴 때 연결 확인, 유휴 60초 뒤 반납)이 열려 있으면 풀에서 빌리고, 없으면 직접 연결한다. 풀은 API(`API_POOL` 최소 1·최대 4), 일반 worker(`WORKER_POOL` 최소 0·최대 3), ui-builder(`UI_BUILDER_POOL` 최소 0·최대 1)가 시작 시 연다. 같은 스레드의 중첩 `connect()`는 풀을 기다리지 않고 남은 연결이 없으면 직접 연결하며, 바깥 대여는 10초(`POOL_WAIT`) 기다린 뒤 직접 연결로 넘어간다. autocommit·세션 설정·세션 advisory lock(`pg_try_advisory_lock` 등)은 다음 대여자에게 남으므로 항상 새 직접 연결인 `session()`을 쓴다(`tests/test_db_pool.py`가 정적으로 검사). `SET LOCAL`·`set_config(..., true)`·`pg_advisory_xact_lock`은 `connect()`에서 쓸 수 있다. migration(`initialize`)·manage·transfer는 직접 연결이다 |
 | `backend/app/schema.py` | 엄격한 snapshot·출력 타입, 연결 검증, diff |
 | `backend/app/review.py` | AI/수동 proposal과 승인에 공유하는 검증·diff |
 | `backend/app/worker.py` | 저장소 분석 → 생성 job → 역할 검토 → API 명세(최대 20개) 큐 조회, 단계별 저장·재개. 명세 하나가 실패해도 다음 명세를 계속 처리 |

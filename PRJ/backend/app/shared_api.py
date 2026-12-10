@@ -8,7 +8,7 @@ from .auth import current_user
 from . import handoff, spec_workflow, stage_evidence
 from .role_reviews import ROLES, Role, read_report
 from .config import settings
-from .db import connect, pooled
+from .db import connect
 from .schema import DesignProfile, DraftSnapshot, NativeChange
 from .ui_runtime import project_runtime
 
@@ -148,7 +148,7 @@ def confirmed_revision(c, project):
 
 @router.get("/sources")
 def list_sources(viewer: User):
-    with pooled() as c:
+    with connect() as c:
         deny_administrator(c, viewer)
         rows = c.execute(
             "SELECT s.id, s.name FROM studio_sources s WHERE s.publication_id IS NOT NULL AND EXISTS "
@@ -159,7 +159,7 @@ def list_sources(viewer: User):
 
 @router.get("/sources/{source_id}/projects")
 def list_projects(source_id: UUID, viewer: User):
-    with pooled() as c:
+    with connect() as c:
         c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         shared_source(c, source_id, viewer)
         # One query, titles only: the draft and confirmed snapshots are large and the list needs just their titles.

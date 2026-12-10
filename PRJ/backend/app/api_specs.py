@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from . import api_spec_evidence, stage_evidence
 from .api_spec_schema import REMOVAL_REASONS, ApiSpec, ApiSpecError, final_decision, validate_api_spec
 from .config import settings
-from .db import connect
+from .db import connect, session
 from .generation import ModelError, structured_completion, use_current_model
 from .route_verification import VERIFIER_VERSION, verify_routes
 from .route_verification.model import unconfirmed
@@ -309,7 +309,7 @@ def _save(project_id, version, attempt, status, result, error, attempts):
 
 
 def process_api_spec(project_id, version):
-    with connect() as lock:
+    with session() as lock:
         lock.autocommit = True
         key = f"{project_id}:{version}"
         if not lock.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,4)) AS acquired", (key,)).fetchone()["acquired"]:
