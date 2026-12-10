@@ -1,5 +1,7 @@
 """Validation and export for repository-based implementation plans."""
 
+import copy
+
 from . import stage_evidence
 
 HANDOFF = (
@@ -75,6 +77,30 @@ def source_issues(before, candidate):
     if plan["unresolved"] or plan["assumptions"] or any(s["disposition"] == "unverified" for s in plan["scope"]):
         add("implementation", "추정 또는 확인이 필요한 범위가 있습니다.", "warning")
     return issues
+
+
+def prune_unknown_evidence(plan, evidence):
+    """The implementation plan without evidence ids missing from evidence (the snapshot's code evidence items), which
+    source_issues blocks: the ids leave scope areas and tasks, existing_targets that no remaining evidence supports
+    leave their task, and a scope area left without evidence becomes unverified (a warning). Returns a new plan."""
+    by_id = {item["id"]: item for item in evidence}
+    plan = copy.deepcopy(plan)
+    for area in plan["scope"]:
+        if set(area["evidence_ids"]) - by_id.keys():
+            area["evidence_ids"] = [k for k in area["evidence_ids"] if k in by_id]
+            if not area["evidence_ids"]:
+                area["disposition"] = "unverified"
+    for task in plan["tasks"]:
+        task["evidence_ids"] = [k for k in task["evidence_ids"] if k in by_id]
+        matches = [by_id[k] for k in task["evidence_ids"]]
+
+        def supported(target):
+            path, _, symbol = target.partition("#")
+            found = [item for item in matches if item["path"] == path]
+            return found and (not symbol or any(symbol in item["quote"] for item in found))
+
+        task["existing_targets"] = [t for t in task["existing_targets"] if supported(t)]
+    return plan
 
 
 def source_markdown(snapshot):

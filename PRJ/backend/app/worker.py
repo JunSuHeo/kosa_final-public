@@ -16,8 +16,9 @@ from . import business_review, draft_checklist, draft_prefetch, draft_revision, 
 from .generation import ASSUMPTION_DRAFT_VERSIONS, PARALLEL_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
+from .source_review import prune_unknown_evidence
 from . import planning_pipeline as pipeline
-from .planning import MISSING_SCENARIO, digest, validate_evidence
+from .planning import MISSING_SCENARIO, digest, normalize_checkboxes, validate_evidence
 from .repositories import cached_analysis, keep_analysis, process_analysis
 from .repository_ui import bind_repository_ui, extract_repository_ui
 
@@ -417,7 +418,7 @@ def _process(job_id):
         if value.get("native_ui"):
             with connect() as c:
                 catalog = native_ui.catalog_for(c, value["native_ui"])
-        value, notes = draft_structure.repair_structure(value,catalog)
+        value, notes = draft_structure.repair_structure(normalize_checkboxes(value),catalog)
         if partial.get("checklist_token"):
             value, date_notes = simulation_recovery.repair_date_cases(value)
             notes += date_notes
@@ -702,8 +703,28 @@ def _process(job_id):
         edits = screen_review.optional_field_edits(value, catalog)
         return business_review.apply_text_edits(value, edits) if edits else value
 
+    def prune_evidence(value):
+        """Model-made evidence ids the code snapshot does not have leave the implementation plan (source_review)."""
+        if not basis or not value.get("implementation"):
+            return value
+        plan = prune_unknown_evidence(value["implementation"], stage_evidence.merge(basis, pack)["evidence"])
+        return value if plan == value["implementation"] else {**value, "implementation": plan}
+
+    def downgrade_simulation(value, found):
+        """A parallel draft whose blocking checks are all in its mock QA simulation: affected scenarios become real-screen
+        checks (simulation_recovery.downgrade_broken_simulation) instead of a model repair that often leaves them."""
+        if not parallel or not any(i["severity"] == "blocking" for i in found):
+            return value, found, []
+        result, notes = simulation_recovery.downgrade_broken_simulation(value, found, lambda x: review(revision, x)[0])
+        if not notes:
+            return value, found, []
+        log.info("draft_simulation_downgraded job=%s scenarios=%s", job_id, sum(
+            a != b for a, b in zip(value["planning"]["scenarios"], result["planning"]["scenarios"])))
+        return result, review(revision, result)[0], notes
+
     if explicit_revision and proposal and partial.get("checklist_token") and candidate.get("planning"):
         candidate = pipeline.repair_missing_scenarios(candidate, job, persist, generate)
+    candidate = prune_evidence(candidate)
     candidate, notes = structural_repair(candidate)
     candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
     simulation_notes = structural_notes + notes + simulation_notes
@@ -722,6 +743,8 @@ def _process(job_id):
             log.info("business_correction_unchanged job=%s calls=%s", job_id, len(usage))
             return
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
+    candidate, issues, notes = downgrade_simulation(candidate, issues)
+    simulation_notes += notes
     checks_block = any(i["severity"] == "blocking" for i in issues)
     if enhanced:
         semantic = pipeline.evaluate(candidate, context, job, persist, post_generate, "semantic_initial")
@@ -763,13 +786,15 @@ def _process(job_id):
                 repaired = bind_repository_ui(repaired, context.get("repository_ui", {}), revision)
         if revision.get("design_profile"):
             repaired["design_profile"] = revision["design_profile"]
-        candidate = repaired
+        candidate = prune_evidence(repaired)
         if enhanced:
             candidate = pipeline.enrich(candidate, {**context, "issues": issues, "previous_experience": previous_experience}, job, persist, post_generate, "experience_repaired")
         candidate, notes = structural_repair(candidate)
         candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
         simulation_notes = notes + simulation_notes
         issues, diff = review(revision, candidate)
+        candidate, issues, notes = downgrade_simulation(candidate, issues)
+        simulation_notes += notes
         if enhanced:
             semantic = pipeline.evaluate(candidate, context, job, persist, post_generate, "semantic_final")
             if semantic["conflicts"] and answers_allowed:

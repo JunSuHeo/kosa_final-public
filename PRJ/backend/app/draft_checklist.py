@@ -139,19 +139,30 @@ def revision_answers(proposal):
 
 def _writable(row, candidate):
     """Whether a queued answer can be written in place: only its card's own option sentences (no detail, no free text),
-    each of its questions an unresolved policy or a PRD assumption still in the draft."""
+    each of its questions an unresolved policy or a PRD assumption still in the draft, or a planning gap still in the
+    draft when the row also has one of those (which carries the answer). Other members of such a row (a semantic
+    finding asking the same thing) are settled by the same answer and need no write."""
     options = {option["answer"] for part in row["parts"] for option in part["options"]
                if not option.get("requires_detail")}
-    policies = {p["id"]: p for p in (candidate.get("planning") or {}).get("policies", [])}
+    planning = candidate.get("planning") or {}
+    policies = {p["id"]: p for p in planning.get("policies", [])}
     assumptions = candidate["prd"]["assumptions"]
-    return set(row["answer"].split("\n")) <= options and all(
-        policies.get(member["target"], {}).get("status") == "unresolved"
-        or member["target"] == "prd" and member["question"] in assumptions for member in row["members"])
+
+    def carries(member):
+        return (policies.get(member["target"], {}).get("status") == "unresolved"
+                or member["target"] == "prd" and member["question"] in assumptions)
+
+    def gap(member):
+        return member["target"] == "planning" and member["question"] in planning.get("gaps", [])
+
+    return (set(row["answer"].split("\n")) <= options and any(carries(member) for member in row["members"])
+            and all(carries(member) or gap(member) or member["target"] not in policies.keys() | {"prd", "planning"}
+                    for member in row["members"]))
 
 
 def _write(candidate, row, message_id):
     """Writes a _writable row in place: a policy is confirmed with the answer as statement and the message as evidence
-    (as the revision path records it), an assumption replaced. Returns the sentences it replaced."""
+    (as the revision path records it), an assumption replaced, a gap removed. Returns the sentences it replaced."""
     policies = {p["id"]: p for p in (candidate.get("planning") or {}).get("policies", [])}
     assumptions = candidate["prd"]["assumptions"]
     replaced = []
@@ -161,16 +172,50 @@ def _write(candidate, row, message_id):
             replaced.append(policy["statement"])
             policy.update(statement=row["answer"], status="confirmed", origin="user",
                           evidence=[{"kind": "message", "id": message_id, "quote": row["answer"]}])
+        elif member["target"] == "planning":
+            replaced.append(member["question"])
+            candidate["planning"]["gaps"].remove(member["question"])
         elif member["question"] in assumptions:
             replaced.append(member["question"])
             assumptions[assumptions.index(member["question"])] = row["answer"]
+    for member in row["members"]:
+        if member["target"] in policies:
+            _link(candidate, member["target"], {m["target"] for m in row["members"]})
     return list(dict.fromkeys(replaced))
+
+
+TRACE_LIMITS = {"requirement_ids": 20, "feature_ids": 40, "screen_ids": 16}
+
+
+def _link(candidate, policy_id, row_targets):
+    """A policy confirmed by _write without a trace to a requirement or feature (planning_issues blocks that) borrows
+    the existing links of: the row's other policies, else the confirmed user policies, else the first linked trace.
+    Only ids that exist are used; with none the policy is left as it is."""
+    planning = candidate["planning"]
+    traces = planning.setdefault("traces", [])
+    own = next((t for t in traces if t["policy_id"] == policy_id), None)
+    if own and (own["requirement_ids"] or own["feature_ids"]):
+        return
+    valid = {"requirement_ids": {x["id"] for x in candidate["requirements"]},
+             "feature_ids": {x["id"] for x in candidate["features"]}, "screen_ids": {x["id"] for x in candidate["screens"]}}
+    users = {p["id"] for p in planning["policies"] if p["status"] == "confirmed" and p["origin"] == "user"}
+    linked = [t for t in traces if t["policy_id"] != policy_id
+              and set(t["requirement_ids"]) & valid["requirement_ids"] | set(t["feature_ids"]) & valid["feature_ids"]]
+    groups = [[t for t in linked if t["policy_id"] in row_targets], [t for t in linked if t["policy_id"] in users]]
+    group = next((g for g in groups if g), linked[:1])
+    if not group or (not own and len(traces) >= 300):
+        return
+    if own is None:
+        own = {"policy_id": policy_id, "requirement_ids": [], "feature_ids": [], "screen_ids": []}
+        traces.append(own)
+    for key, limit in TRACE_LIMITS.items():
+        own[key] = list(dict.fromkeys(own[key] + [i for t in group for i in t[key] if i in valid[key]]))[:limit]
 
 
 def direct_answers(proposal, message_id):
     """The draft with the queued answers written in place without the revision model, or None.
 
-    Only when every queued answer is _writable. Validation fixes, gaps and anything else need the model."""
+    Only when every queued answer is _writable. Validation fixes, gap-only rows and anything else need the model."""
     if current_fixes(proposal):
         return None
     candidate = copy.deepcopy(proposal["candidate"])

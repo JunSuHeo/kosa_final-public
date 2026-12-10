@@ -73,6 +73,63 @@ def validate_evidence(policies, messages, source, previous=None, documents=None)
     return removed
 
 
+CHECKBOX_VALUES = {**dict.fromkeys(["□", "☐", "false", "False", "FALSE", "N", "n", "미선택", ""], False),
+                   **dict.fromkeys(["■", "☑", "✓", "✔", "☒", "v", "V", "true", "True", "TRUE", "Y", "y", "선택"], True)}
+
+
+def normalize_checkboxes(snapshot):
+    """Model output sometimes writes a boolean simulation value as a checkbox glyph or word ("□", "Y"). Return the
+    snapshot with those strings as booleans in boolean fields' initial values, table rows, assignments, steps and
+    conditions (a copy when anything changes). Other values stay as they are for planning_issues to flag."""
+    sim = ((snapshot.get("planning") or {}).get("simulation") or {})
+    flags = {f.get("id") for f in sim.get("fields", []) if f.get("type") == "boolean"}
+    if not flags:
+        return snapshot
+    result = copy.deepcopy(snapshot)
+    p = result["planning"]
+    sim = p["simulation"]
+    fix = lambda v: CHECKBOX_VALUES[v] if isinstance(v, str) and v in CHECKBOX_VALUES else v
+    columns = {t.get("id"): t.get("field_ids", []) for t in sim.get("tables", [])}
+
+    def rows(table_id, values):
+        for row in values or []:
+            for n, field_id in enumerate(columns.get(table_id, [])[:len(row)]):
+                if field_id in flags:
+                    row[n] = fix(row[n])
+
+    def assignments(values):
+        for a in values or []:
+            if a.get("field_id") in flags:
+                a["value"] = fix(a.get("value"))
+
+    def conditions(group):
+        for c in (group or {}).get("conditions", []):
+            if c.get("field_id") in flags:
+                c["value"] = fix(c.get("value"))
+                c["choices"] = [fix(v) for v in c.get("choices", [])]
+
+    for f in sim.get("fields", []):
+        if f.get("id") in flags:
+            f["initial"] = fix(f.get("initial"))
+    for t in sim.get("tables", []):
+        rows(t.get("id"), t.get("rows"))
+        conditions(t.get("select_when"))
+    for a in sim.get("actions", []):
+        assignments(a.get("assignments"))
+        conditions(a.get("enabled_when"))
+        for guard in a.get("guards", []):
+            conditions(guard.get("when"))
+    for case in p.get("scenarios", []):
+        assignments(case.get("initial"))
+        conditions(case.get("expected"))
+        for seed in (case.get("tables") or []) + (case.get("expected_tables") or []):
+            rows(seed.get("table_id"), seed.get("rows"))
+        for step in case.get("steps", []):
+            if step.get("kind") == "set" and step.get("target_id") in flags:
+                step["value"] = fix(step.get("value"))
+    return snapshot if result == snapshot else result
+
+
 def planning_issues(snapshot):
     raw = snapshot.get("planning")
     if not raw:

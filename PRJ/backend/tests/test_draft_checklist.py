@@ -912,7 +912,7 @@ def test_selected_answers_are_written_in_place_without_the_revision_model():
     assert {**candidate, "planning": None, "prd": None} == {**before, "planning": None, "prd": None}
 
 
-@pytest.mark.parametrize("change", ["free_text", "detail", "gap", "fix"])
+@pytest.mark.parametrize("change", ["free_text", "detail", "gap_only", "fix"])
 def test_answers_the_draft_cannot_take_verbatim_go_to_the_revision_model(change):
     from app import business_review
 
@@ -927,12 +927,9 @@ def test_answers_the_draft_cannot_take_verbatim_go_to_the_revision_model(change)
     for key, answer in answers.items():
         if not key.startswith("_"):
             answer["answer"] = replaced
-    if change == "gap":
-        proposal["candidate"]["planning"]["gaps"] = ["취소 기한은 정하지 않았다."]
-        proposal["issues"].append({"target": "planning", "severity": "warning", "message": "확인 필요: 취소 기한은 정하지 않았다."})
-        gap, = [row for row in draft_checklist.source_items(proposal) if row["target"] == "planning"]
-        answers[business_review.PLAN_KEY]["groups"][0]["members"].append(gap["id"])
-        answers[gap["id"]] = {"status": "queued", "answer": option, "fingerprint": gap["fingerprint"]}
+    if change == "gap_only":
+        gap = add_gap(proposal, option)
+        answers[business_review.PLAN_KEY]["groups"][0]["members"] = [gap["id"]]
     if change == "fix":
         answers[business_review.PLAN_KEY]["fixes"] = [{"target": "snapshot", "question": "기존 문장", "answer": "확정 기준"}]
     assert draft_checklist.direct_answers(proposal, "9") is None
@@ -956,6 +953,81 @@ def test_approval_writes_selected_answers_and_keeps_free_text_as_decision_notes(
     assert plan["candidate"] == before and plan["written"] == []
     assert plan["notes"] == [{"kind": "answer", "question": "승인 전에 발주를 취소할 수 있나요?", "answer": "등록자는 언제든 취소할 수 있다."}]
     assert draft_checklist.approval(proposal, [], "9", write=False)["notes"] == plan["notes"]
+
+
+def test_approval_links_a_confirmed_policy_without_a_trace_so_it_adds_no_blocking():
+    from app.planning import planning_issues
+
+    proposal, option = answered_draft()
+    planning = proposal["candidate"]["planning"]
+    planning["traces"] = [t for t in planning["traces"] if t["policy_id"] != "policy-cancel"]
+    plan = draft_checklist.approval(proposal, [], "9")
+    assert proposal["candidate"]["planning"]["traces"] == planning["traces"]
+    assert plan["candidate"] == draft_checklist.direct_answers(proposal, "9")
+    assert plan["written"] and plan["notes"] == []
+    # The answer's row has no other policy: the links of the confirmed user policy (policy-order) are borrowed.
+    assert {"policy_id": "policy-cancel", "requirement_ids": ["req-order"], "feature_ids": ["feat-order"],
+            "screen_ids": ["screen-order"]} in plan["candidate"]["planning"]["traces"]
+    assert not [i for i in planning_issues(plan["candidate"]) if i["severity"] == "blocking"]
+
+
+def add_gap(proposal, answer):
+    """Adds a planning gap to the draft's first card, answered with answer. Returns its row."""
+    from app import business_review
+
+    gap_text = "초안 가정: 승인 전 발주는 취소하지 않는다고 보았다. 실제 기준 확인 필요."
+    proposal["candidate"]["planning"]["gaps"] = [gap_text]
+    proposal["issues"].append({"target": "planning", "severity": "warning", "message": "확인 필요: " + gap_text})
+    gap, = [row for row in draft_checklist.source_items(proposal) if row["target"] == "planning"]
+    assert gap["question"] == gap_text
+    proposal["review_answers"][business_review.PLAN_KEY]["groups"][0]["members"].append(gap["id"])
+    proposal["review_answers"][gap["id"]] = {"status": "queued", "answer": answer, "fingerprint": gap["fingerprint"]}
+    return gap
+
+
+def test_selected_answer_also_removes_the_planning_gap_of_the_same_card():
+    proposal, option = answered_draft()
+    gap = add_gap(proposal, option)
+    before = deepcopy(proposal["candidate"])
+    plan = draft_checklist.approval(proposal, [], "9")
+    candidate = plan["candidate"]
+    assert proposal["candidate"] == before
+    assert candidate == draft_checklist.direct_answers(proposal, "9")
+    policy = next(p for p in candidate["planning"]["policies"] if p["id"] == "policy-cancel")
+    assert (policy["statement"], policy["status"]) == (option, "confirmed")
+    assert candidate["prd"]["assumptions"] == [option]
+    assert candidate["planning"]["gaps"] == []
+    assert plan["written"] == [{"question": "승인 전에 발주를 취소할 수 있나요?",
+                                "before": "\n".join(["승인 전 발주를 취소할 수 있는지 정해지지 않았다.",
+                                                     "초안 가정: 승인 전 발주는 취소하지 않는다.", gap["question"]]),
+                                "after": option}]
+    assert plan["notes"] == []
+
+
+def test_a_semantic_finding_in_the_same_card_does_not_stop_the_write():
+    from app import business_review
+
+    proposal, option = answered_draft()
+    finding = {"target": "req-1, feat-1", "severity": "warning", "message": "취소 기준이 요구사항과 기능에서 다르게 서술됩니다."}
+    proposal["issues"].append(finding)
+    semantic, = [row for row in draft_checklist.source_items(proposal) if row["target"] == finding["target"]]
+    proposal["review_answers"][business_review.PLAN_KEY]["groups"][0]["members"].append(semantic["id"])
+    proposal["review_answers"][semantic["id"]] = {"status": "queued", "answer": option, "fingerprint": semantic["fingerprint"]}
+    plan = draft_checklist.approval(proposal, [], "9")
+    assert len(plan["written"]) == 1 and plan["notes"] == []
+    policy = next(p for p in plan["candidate"]["planning"]["policies"] if p["id"] == "policy-cancel")
+    assert (policy["statement"], policy["status"]) == (option, "confirmed")
+
+
+def test_a_card_of_only_planning_gaps_stays_a_decision_note():
+    from app import business_review
+
+    proposal, option = answered_draft()
+    gap = add_gap(proposal, option)
+    proposal["review_answers"][business_review.PLAN_KEY]["groups"][0]["members"] = [gap["id"]]
+    plan = draft_checklist.approval(proposal, [], "9")
+    assert plan["written"] == [] and plan["candidate"]["planning"]["gaps"] == [gap["question"]]
+    assert plan["notes"] == [{"kind": "answer", "question": "승인 전에 발주를 취소할 수 있나요?", "answer": option}]
 
 
 def test_approval_sends_unanswered_semantic_findings_to_it_and_holds_other_open_rows():

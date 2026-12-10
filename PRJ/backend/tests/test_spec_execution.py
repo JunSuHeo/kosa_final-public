@@ -102,3 +102,26 @@ def test_publish_sets_the_remaining_it_actions_to_their_recommendation(client, m
             assert item["verified"]
             if not old["verified"]:
                 assert item["evidence"] == spec_workflow.PUBLISH_EVIDENCE
+
+
+def test_publish_closes_remaining_business_questions_with_their_recommendation(client):
+    # 2026-12-11 JS: leftover handoff questions no longer block IT final confirmation; they are listed in the spec.
+    pid, bundle = generated(client)
+    base = f"/api/projects/{pid}"
+    candidate = bundle["proposal"]["candidate"]
+    feature = candidate["features"][0]
+    feature["exceptions"] = []
+    proposal = client.post(base + "/proposals", json={"base_version": 0, "snapshot": candidate}).json()
+    assert approve(client, pid, proposal).is_success
+    path = base + "/revisions/1/handoff"
+    report = analyze(client, base, 1)
+    key = f"exceptions:{feature['id']}"
+    question = report["questions"][key]
+    response = client.post(path + "/decision", json={"operation": "publish", "generation": report["generation"]})
+    assert response.is_success, response.text
+    report = response.json()
+    assert report["status"] == "completed" and report["ready"] and report["questions"] == {}
+    spec = client.get(base + "/revisions/1/export?format=spec").text
+    section = spec[spec.index(spec_workflow.PUBLISH_QUESTIONS):]
+    assert question in section and spec_workflow.PUBLISH_ANSWER in section
+    assert client.get(path).json()["questions"] == {}

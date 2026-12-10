@@ -168,3 +168,70 @@ def repair(snapshot):
         if summary:
             changes.append(screen["title"]+" · "+field["label"]+" — "+", ".join(dict.fromkeys(summary)))
     return result, changes
+
+
+MANUAL_REASON = "실제 업무 화면에서 이 절차를 확인해 주세요."
+DOWNGRADE_NOTE = "모의 검수에서 실행할 수 없는 절차를 실제 화면 확인으로 바꿨어요."
+
+
+def _manual(case):
+    return {**case, "status": "unsupported", "reason": MANUAL_REASON, "initial": [], "tables": [], "steps": [],
+            "expected_tables": [], "expected": {"mode": "all", "conditions": []}, "expected_screen_id": None,
+            "expected_message": None}
+
+
+def _case_refs(case):
+    refs = {seed["table_id"] for seed in case.get("tables", []) + case.get("expected_tables", [])}
+    refs |= {step["target_id"] for step in case.get("steps", [])}
+    refs |= {a["field_id"] for a in case.get("initial", [])}
+    refs |= {c["field_id"] for c in (case.get("expected") or {}).get("conditions", [])}
+    return refs
+
+
+def downgrade_broken_simulation(snapshot, issues, check=None):
+    """When every blocking issue of a draft is in its mock QA simulation (simulation items, input bindings, scenarios),
+    turn the affected scenarios into real-screen checks and drop the broken simulation items nothing else uses; if that
+    is not enough, empty the simulation and turn every scenario into a real-screen check. Returns (snapshot, notes):
+    the original and [] unless a result has no blocking issue and no issue the original lacked (check: the issue list
+    of a snapshot, schema.validate_snapshot by default)."""
+    if check is None:
+        from .schema import validate_snapshot as check
+    planning = snapshot.get("planning") or {}
+    sim = planning.get("simulation")
+    blocking = {i["target"] for i in issues if i["severity"] == "blocking"}
+    if not sim or not blocking:
+        return snapshot, []
+    scenario_ids = {c["id"] for c in planning.get("scenarios", [])}
+    sim_ids = {x["id"] for key in ("fields", "tables", "actions", "fixture_controls") for x in sim.get(key, [])}
+    bound = {b["block_id"] for b in sim.get("inputs", [])}
+    if not blocking <= sim_ids | bound | scenario_ids | {"simulation"}:
+        return snapshot, []
+    known = {(i["severity"], i["target"], i["message"]) for i in issues}
+
+    def accepted(value):
+        found = check(value)
+        return not any(i["severity"] == "blocking" for i in found) and all(
+            (i["severity"], i["target"], i["message"]) in known for i in found)
+
+    broken = blocking & sim_ids
+    partial = deepcopy(snapshot)
+    p = partial["planning"]
+    p["scenarios"] = [_manual(c) if c["id"] in blocking or _case_refs(c) & broken else c for c in p["scenarios"]]
+    pruned = deepcopy(partial)
+    s = pruned["planning"]["simulation"]
+    used = set().union(*(_case_refs(c) for c in pruned["planning"]["scenarios"]))
+    s["actions"] = [a for a in s["actions"] if a["id"] not in broken or a["id"] in used]
+    used |= {a["table_id"] for a in s["actions"] if a.get("table_id")}
+    s["tables"] = [t for t in s["tables"] if t["id"] not in broken or t["id"] in used]
+    used |= {x["block_id"] for x in s["tables"] + s["actions"]}
+    s["fixture_controls"] = [c for c in s.get("fixture_controls", []) if c["id"] not in broken or c["id"] in used]
+    controls = {c["id"] for c in s["fixture_controls"]}
+    removed = {c["id"] for c in sim.get("fixture_controls", [])} - controls
+    s["inputs"] = [b for b in s["inputs"] if b["block_id"] not in removed and b["block_id"] not in blocking]
+    full = deepcopy(snapshot)
+    full["planning"]["scenarios"] = [_manual(c) for c in full["planning"]["scenarios"]]
+    full["planning"]["simulation"] = {"fixture_controls": [], "fields": [], "inputs": [], "tables": [], "actions": []}
+    for result in (pruned, partial, full):
+        if result != snapshot and accepted(result):
+            return result, [DOWNGRADE_NOTE]
+    return snapshot, []

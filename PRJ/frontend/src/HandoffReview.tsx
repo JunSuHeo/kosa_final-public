@@ -41,11 +41,12 @@ export default function HandoffReview({ projectId, version, shared, canStart, ca
   const analyzing = Object.values(data?.roles ?? {}).some(status => ["queued","running"].includes(status));
   const modern = data?.auto_spec === true;
   const questionCount = Object.keys(data?.questions ?? {}).length;
+  const changeCount = Object.keys(data?.questions ?? {}).filter(key => key.startsWith("change:")).length;
   const readyToRead = remaining === 0 && questionCount === 0;
   const publishRequirements = [
     !canDecide && (shared ? "현재 확정본에서 최종 확정할 수 있습니다." : "IT 개발자 계정에서 최종 확정할 수 있습니다."),
     !data?.items && "개발명세서 초안이 준비되면 최종 확정할 수 있습니다.",
-    questionCount > 0 && `현업에서 답할 질문이 ${questionCount}건 남았습니다.`,
+    changeCount > 0 && `현업 판단을 기다리는 업무 기준 변경 요청이 ${changeCount}건 남았습니다.`,
   ].filter(Boolean);
   const changed = new Set([...(data?.draft_changes ?? []), ...items.filter(i => i.applied)].flatMap(entry =>
     [entry.sentence, ...entry.checks.map(check => "- 검증 기준: " + check)]));
@@ -165,8 +166,8 @@ export default function HandoffReview({ projectId, version, shared, canStart, ca
         </>}
       </details>) : <p>설계 검토 후 명세를 발행하면 실행 결과를 기록할 수 있습니다.</p>}
     </section>}
-    {data && !completed && publishRequirements.length === 0 && remaining > 0 &&
-      <p>남은 조치 {remaining}건은 추천안으로 반영하고 확정합니다.</p>}
+    {data && !completed && publishRequirements.length === 0 && remaining + questionCount > 0 &&
+      <p>{[remaining > 0 && `남은 조치 ${remaining}건`, questionCount > 0 && `현업 질문 ${questionCount}건`].filter(Boolean).join("과 ")}은 추천안으로 반영하고 확정합니다.</p>}
     {data && !completed && <button disabled={busy || publishRequirements.length > 0}
       onClick={() => decide("publish")}>개발명세서 최종 확정</button>}
     {(notice || error) && <p role="alert">{notice || error?.message}</p>}

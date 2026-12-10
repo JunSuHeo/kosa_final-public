@@ -257,6 +257,12 @@ def generate(stage: str, context: dict, job: dict):
             "신규 화면은 해당 ID 하나를 reference_screen_ids로 사용하고 원본의 구성과 스타일에서 파생한다. "
             "결정에 없는 원본, 화면, 변경을 추가하지 않는다."
         )
+    if version in READINESS_DRAFT_VERSIONS and stage in {"policy_extract", "policy_check"}:
+        # 2026-12-11 JS demo: a new grid column's empty-value display is the business decision the checklist asks.
+        system += ("\ngrid_preview_columns로 표에 새 열을 추가하는 결정이 있고 사용자가 그 열의 값이 없는 행을 어떻게 보일지 정하지 않았다면, "
+                   "새 열마다 '값이 없는 행의 표시 방식(빈 칸으로 둘지 등)'을 unresolved 정책 하나로 따로 남긴다. "
+                   "값의 출처·조회·저장 연동은 개발 담당자가 정할 영역이므로 이 정책에 섞지 않는다. "
+                   "새 열의 위치를 사용자가 정하지 않았다면 기존 열의 맨 뒤에 두는 것으로 확정하고 위치를 unresolved로 남기지 않는다.")
     if native_protocol == "native.source.v2" and stage in {"revise", "repair"}:
         system += "\n기존 화면의 preview_inputs는 사용자가 그 입력란의 추가, 변경 또는 삭제를 요청한 경우에만 수정한다. preview_inputs는 시안에만 표시하는 추가 입력란 이름이다."
     if version in READINESS_DISCUSSION_VERSIONS | READINESS_DRAFT_VERSIONS and stage in {"discuss", "readiness"}:

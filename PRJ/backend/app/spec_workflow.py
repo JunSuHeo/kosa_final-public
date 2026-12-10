@@ -9,6 +9,8 @@ from . import handoff
 from .role_reviews import ROLES, read_report
 
 PUBLISH_EVIDENCE = "IT 최종 확정 시 추천 조치를 그대로 반영했습니다."
+PUBLISH_QUESTIONS = "## IT 최종 확정 시 추천안으로 정리한 현업 질문"
+PUBLISH_ANSWER = "초안 기준을 그대로 따르고 개발 중 IT가 확인합니다."
 
 class Decision(BaseModel):
     generation: int = Field(ge=0)
@@ -153,11 +155,12 @@ def state(c, pid, version, start=False):
     if not row:
         return dict(base, status="not_started")
     draft = handoff.result(c, pid, version)
-    questions = dict(draft["questions"])
+    published = row["published_at"] is not None
+    # Publishing closes the remaining questions with their recommendation (decide, PUBLISH_QUESTIONS).
+    questions = {} if published else dict(draft["questions"])
     for n,item in enumerate(row["items"]):
         if item["change_request"]:
             questions[f"change:{n}"] = item["change_request"]
-    published = row["published_at"] is not None
     execution = c.execute("SELECT generation,results FROM studio_spec_executions WHERE project_id=%s AND version=%s",
                           (pid, version)).fetchone()
     results = execution["results"] if execution else {}
@@ -208,14 +211,18 @@ def decide(c, pid, version, actor, decision):
                   (Jsonb(results), pid, version))
         return state(c, pid, version)
     if decision.operation == "publish":
-        if handoff.result(c,pid,version)["questions"] or any(i["change_request"] for i in items):
-            raise HTTPException(409, "현업 질문과 업무 기준 변경 요청을 먼저 확인해 주세요.")
+        if any(i["change_request"] for i in items):
+            raise HTTPException(409, "업무 기준 변경 요청을 먼저 확인해 주세요.")
         # 2026-12-11 JS: IT final confirmation takes each remaining action's recommendation (its current sentence and
         # checks) as the developer's answer does; runtime checks still wait for after development.
         for i in items:
             if not i["applied"] or (not i["runtime"] and not i["verified"]):
                 i.update(applied=True, verified=not i["runtime"], evidence=PUBLISH_EVIDENCE if not i["runtime"] else "")
-        final = render_specification(handoff.result(c,pid,version)["specification"], items)
+        draft = handoff.result(c,pid,version)
+        final = render_specification(draft["specification"], items)
+        # 2026-12-11 JS: remaining business questions no longer block; each keeps the confirmed plan's wording.
+        if draft["questions"]:
+            final += "\n\n" + PUBLISH_QUESTIONS + "\n" + "\n".join(f"- {q}\n  - 추천안: {PUBLISH_ANSWER}" for q in draft["questions"].values())
         final += "\n\n## 설계 검토와 개발 후 실행 검수\n개발 전 설계 검토를 완료한 명세입니다. 실제 실행 검수는 개발 후 별도로 기록합니다. 명세 발행은 실행 검수의 통과를 뜻하지 않습니다."
         c.execute("UPDATE studio_spec_workflows SET items=%s,published_by=%s,final_specification=%s,published_at=now(),generation=generation+1 WHERE project_id=%s AND version=%s",
                   (Jsonb(items),actor,final,pid,version))

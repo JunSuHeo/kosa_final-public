@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from app import business_review, main, worker
+from app import business_review, main, simulation_recovery, worker
 from app.config import settings
 from app.db import connect
 from test_business_readiness import conversation
@@ -202,3 +202,49 @@ def test_a_plan_built_for_another_draft_is_not_stored(client, mes, monkeypatch):
         stored = c.execute("SELECT p.review_answers, j.status FROM studio_proposals p JOIN studio_jobs j ON j.id=p.job_id "
                            "WHERE p.job_id=%s", (jid,)).fetchone()
     assert business_review.PLAN_KEY not in stored["review_answers"] and stored["status"] == "waiting_review"
+
+
+def test_simulation_only_blocking_checks_become_real_screen_checks_without_a_repair(client, mes, monkeypatch):
+    pid, jid = start(client, mes, monkeypatch)
+    generate, repair = worker.generate, simulation_recovery.repair
+    calls = []
+
+    def broken_table(snapshot):
+        snapshot, notes = repair(snapshot)
+        p = snapshot["planning"]
+        sim = p["simulation"]
+        sim["fields"].append({"id": "sim-broken-key", "label": "모의 번호", "type": "text", "initial": None, "options": [],
+                              "required": False, "minimum": None, "maximum": None})
+        sim["tables"].append({"id": "sim-broken", "block_id": "missing-block", "field_ids": ["sim-broken-key"], "rows": [],
+                              "select_when": {"mode": "all", "conditions": []}, "selection_message": "", "policy_ids": []})
+        p["scenarios"][0]["tables"] = [*p["scenarios"][0]["tables"], {"table_id": "sim-broken", "rows": [["1"]]}]
+        return snapshot, notes
+
+    monkeypatch.setattr(simulation_recovery, "repair", broken_table)
+    monkeypatch.setattr(worker, "generate", lambda stage, context, model_job: (calls.append(stage), generate(stage, context, model_job))[1])
+    worker.process(jid)
+    current = bundle(client, pid)
+    assert current["job"]["status"] in {"waiting_review", "completed"}, current["job"]
+    assert "repair" not in calls and calls.count("experience") == 1 and calls.count("semantic_review") == 1
+    with connect() as c:
+        stored = c.execute("SELECT candidate, issues, review_answers FROM studio_proposals WHERE job_id=%s", (jid,)).fetchone()
+    assert not any(i["severity"] == "blocking" and i["target"] == "sim-broken" for i in stored["issues"])
+    assert "sim-broken" not in {t["id"] for t in stored["candidate"]["planning"]["simulation"]["tables"]}
+    assert stored["candidate"]["planning"]["scenarios"][0]["status"] == "unsupported"
+    assert simulation_recovery.DOWNGRADE_NOTE in stored["review_answers"]["_simulation_repairs"]["notes"]
+
+
+def test_implementation_plan_drops_evidence_ids_the_code_snapshot_does_not_have():
+    from app.source_review import prune_unknown_evidence
+
+    evidence = [{"id": "code-1", "path": "src/a.py", "quote": "def save():"}]
+    plan = {"scope": [{"area": "저장", "disposition": "apply", "reason": "", "evidence_ids": ["code-1", "code-x"]},
+                      {"area": "조회", "disposition": "apply", "reason": "", "evidence_ids": ["code-y"]}],
+            "tasks": [{"id": "task-1", "evidence_ids": ["code-x", "code-1"], "existing_targets": ["src/a.py#save", "src/b.py"]},
+                      {"id": "task-2", "evidence_ids": ["code-y"], "existing_targets": ["src/a.py"]}]}
+    pruned = prune_unknown_evidence(plan, evidence)
+    assert plan["scope"][0]["evidence_ids"] == ["code-1", "code-x"]  # a new plan
+    assert [(s["evidence_ids"], s["disposition"]) for s in pruned["scope"]] == [(["code-1"], "apply"), ([], "unverified")]
+    assert [(t["evidence_ids"], t["existing_targets"]) for t in pruned["tasks"]] == [
+        (["code-1"], ["src/a.py#save"]), ([], [])]
+    assert prune_unknown_evidence(pruned, evidence) == pruned
