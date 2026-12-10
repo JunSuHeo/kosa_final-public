@@ -53,7 +53,7 @@ def test_partial_answer_rounds_never_generate_before_every_required_decision(cli
     monkeypatch.setattr(worker, "generate", generate_after_answers)
     current = job(client, pid, "generate")
     jid = current["job"]["id"]
-    assert current["job"]["prompt_version"] == "business.v14"
+    assert current["job"]["prompt_version"] == "business.v15"
     url = f"/api/projects/{pid}/jobs/{jid}/answers"
     previous = None
     for index in range(len(questions)):
@@ -62,7 +62,9 @@ def test_partial_answer_rounds_never_generate_before_every_required_decision(cli
         assert waiting["stage"] == "readiness"
         assert current["proposal"] is None
         assert len(waiting["questions"]) == len(questions) - index
-        assert calls == ["readiness"] * (index + 1)
+        # business.v15 extracts policies during readiness; a round that asks drops that call unstored.
+        assert [stage for stage in calls if stage != "policy_extract"] == ["readiness"] * (index + 1)
+        assert not any(key.startswith("policy_") for key in waiting["partial"])
         key = waiting["questions"][0]["key"]
         body = {"base_version": 0, "question_round": waiting["partial"]["question_round"],
                 "answers": {key: "사용자가 입력한 업무 답변"}}
@@ -654,7 +656,7 @@ def test_readiness_retries_only_format_errors(client, mes, monkeypatch, bad_resp
     result = job(client, pid, "generate")
     status = result["job"]["status"]
     assert len(calls) == 2
-    assert result["job"]["prompt_version"] == "business.v14"
+    assert result["job"]["prompt_version"] == "business.v15"
     assert result["job"]["usage"][0]["readiness_checkpoint"] == "readiness_0"
     assert result["job"]["usage"][0]["readiness_format_issues"]
     if bad_responses == 2:

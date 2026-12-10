@@ -25,9 +25,12 @@ PROMPT_VERSION = "studio.v1"
 DISCUSSION_VERSION = "business.v7"
 BUSINESS_DRAFT_VERSION = "business.v8"
 READINESS_DISCUSSION_VERSION = "business.v13"
-READINESS_DRAFT_VERSION = "business.v14"
+READINESS_DRAFT_VERSION = "business.v15"
 READINESS_DISCUSSION_VERSIONS = {"business.v9", "business.v11", READINESS_DISCUSSION_VERSION}
-READINESS_DRAFT_VERSIONS = {"business.v10", "business.v12", READINESS_DRAFT_VERSION}
+READINESS_DRAFT_VERSIONS = {"business.v10", "business.v12", "business.v14", READINESS_DRAFT_VERSION}
+# business.v15: policy_extract runs during readiness and prd..wireframes are drafted from the extracted policies while
+# policy_check runs; implementation and later stages use the checked policies (worker._process). Same prompts as v14.
+PARALLEL_DRAFT_VERSIONS = {READINESS_DRAFT_VERSION}
 ASSUMPTION_DRAFT_VERSIONS = {BUSINESS_DRAFT_VERSION, *READINESS_DRAFT_VERSIONS}
 SHORT_DISCUSSION_VERSIONS = {"business.v4", "business.v5", DISCUSSION_VERSION}
 QUESTION_DISCUSSION_VERSIONS = {"business.v2", *READINESS_DISCUSSION_VERSIONS, *SHORT_DISCUSSION_VERSIONS}
@@ -174,7 +177,7 @@ def generate(stage: str, context: dict, job: dict):
             result.pop("questions", None)
         return result_model.model_validate(result).model_dump(), {"mode": "mock", "stage": stage}
     template = {"business.v11": "business.v9", READINESS_DISCUSSION_VERSION: "business.v9",
-                "business.v12": "business.v10", READINESS_DRAFT_VERSION: "business.v10"}.get(version, version)
+                "business.v12": "business.v10", "business.v14": "business.v10", READINESS_DRAFT_VERSION: "business.v10"}.get(version, version)
     prompt_name = "requirement_evaluation.md" if stage == "discuss" and version == "business.v2" else f"{template}.md"
     prompt_file = Path(__file__).resolve().parents[2] / "prompts" / prompt_name
     if not prompt_file.exists():

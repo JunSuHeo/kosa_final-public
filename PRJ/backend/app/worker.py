@@ -12,7 +12,7 @@ from .config import settings
 from .db import WORKER_POOL, connect, initialize, open_pool, session
 from .api_specs import process_api_spec
 from . import business_review, draft_checklist, draft_prefetch, draft_revision, job_queue, stage_evidence
-from .generation import ASSUMPTION_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
+from .generation import ASSUMPTION_DRAFT_VERSIONS, PARALLEL_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
 from . import planning_pipeline as pipeline
@@ -93,6 +93,15 @@ def persist(job_id, **values):
         )
 
 
+def fail(job_id, message):
+    """A failed job also loses the draft its deferred post-processing showed (show_draft): unchecked, it must not
+    stay approvable. The project is then as after any failed first draft: no proposal, generate allowed again."""
+    with connect() as c:
+        if c.execute("UPDATE studio_jobs SET status='failed',error=%s,updated_at=now() WHERE id=%s AND status=ANY(%s) RETURNING id",
+                     (message, job_id, [*job_queue.POLLABLE, *job_queue.PREFETCH])).fetchone():
+            c.execute("DELETE FROM studio_proposals WHERE job_id=%s AND status='pending'", (job_id,))
+
+
 def process(job_id):
     with session() as lease:
         lease.autocommit = True
@@ -113,7 +122,7 @@ def process(job_id):
                 else "생성 결과를 검증하지 못했습니다. 다시 시도해 주세요."
             )
             if not draft_prefetch.discard(job_id):
-                persist(job_id, status="failed", error=message[:500])
+                fail(job_id, message[:500])
         finally:
             lease.execute(
                 "SELECT pg_advisory_unlock(hashtextextended(%s,0))", (str(job_id),)
@@ -130,7 +139,8 @@ def _process(job_id):
             "SELECT * FROM studio_projects WHERE id=%s", (job["project_id"],)
         ).fetchone()
         explicit_revision = job["prompt_version"] in {draft_revision.PROMPT_VERSION, "revision.v2", *draft_revision.CHECKLIST_VERSIONS}
-        if not explicit_revision and draft_revision.state(c, project)["has_draft"]:
+        if not explicit_revision and draft_revision.state(c, project)["has_draft"] and not c.execute(
+                "SELECT 1 FROM studio_proposals WHERE job_id=%s AND status='pending'", (job_id,)).fetchone():
             raise RuntimeError("초안이 이미 생성됐습니다. 바꿀 내용을 직접 적어 AI에 수정을 요청해 주세요.")
         revision = c.execute(
             "SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s",
@@ -156,8 +166,12 @@ def _process(job_id):
     prefetch = job["status"] in job_queue.PREFETCH
     running = ("prefetch_running" if prefetch else "running_v3" if job["status"].endswith("_v3")
                else "running_v2" if job["status"].endswith("_v2") else "running")
-    if not persist(job_id, status=running):
-        return
+    # A prefetch the user's request took over (draft_prefetch.adopt) goes on as the user's job in this status.
+    user_running = job_queue.queued(job["prompt_version"], job["partial"]).replace("queued", "running") if prefetch else running
+    with connect() as c:  # only from the status read above: a prefetch taken over meanwhile is claimed next round
+        if not c.execute("UPDATE studio_jobs SET status=%s,updated_at=now() WHERE id=%s AND status=%s RETURNING id",
+                         (running, job_id, job["status"])).fetchone():
+            return
     log.info("planning_job_claimed job=%s prompt_version=%s", job_id, job["prompt_version"])
     context = {
         "idea": project["idea"],
@@ -242,6 +256,11 @@ def _process(job_id):
         context["issues"] = proposal["issues"]
     enhanced = not explicit_revision and partial.get("pipeline_version") in {"planning.v1", "planning.v2"}
     original_grids = {}
+    # PARALLEL_DRAFT_VERSIONS: policy_extract runs during readiness, policy_check during prd..wireframes (which draft
+    # from the extracted policies); the checked policies join before implementation. Calls on other threads only see
+    # private copies (pipeline.in_background); their checkpoints are stored when this thread merges them.
+    parallel = enhanced and strict_draft and job["kind"] == "generate" and job["prompt_version"] in PARALLEL_DRAFT_VERSIONS
+    extraction = checking = None
     if strict_draft:
         if revision.get("native_ui"):
             with connect() as c:
@@ -260,6 +279,11 @@ def _process(job_id):
                 pipeline.wait_questions(job, partial, usage, outstanding, "readiness",
                                         "상세 기획에 필요한 업무 결정을 확인해 주세요.")
                 return
+        if parallel:
+            policy_messages, answer_messages = pipeline.policy_messages(job)
+            model, extract_context = generate, {key: context[key] for key in ("snapshot", "source_context", "documents") if key in context}
+            extraction = pipeline.in_background(partial, usage, lambda private, calls: pipeline.extract_policies(
+                job, extract_context, private, calls, lambda *args, **values: True, model, policy_messages))
         key = f"readiness_{len(context['decisions'])}"
         readiness = pipeline.call_readiness(context, job, partial, usage, persist, generate, key)
         readiness = business_readiness.check(readiness, context)
@@ -291,14 +315,33 @@ def _process(job_id):
                 if any(name in headers for name in added) or len(headers) + len(added) > 40:
                     raise RuntimeError("생산계획 품목 표에 추가할 열 이름을 다시 확인해 주세요.")
                 original_grids[screen_id] = (headers, added)
-            if original_grids and job["prompt_version"] in {"business.v12", READINESS_DRAFT_VERSION}:
+            if original_grids and job["prompt_version"] in {"business.v12", "business.v14", READINESS_DRAFT_VERSION}:
                 context["original_grid_columns"] = {screen_id: headers for screen_id, (headers, _) in original_grids.items()}
         context["native_ui"] = {
             "basis": native_context["basis"],
             "selection_version": native_context["selection_version"],
             "screens": [screen for screen in native_context["screens"] if screen["id"] in selected_ids],
         }
-    if enhanced and not pipeline.prepare(job, context, persist, generate):
+    if parallel:
+        policies = extraction()  # readiness asked or failed above: the extraction is abandoned, nothing stored
+        if not persist(job_id, partial=partial, usage=usage):
+            return
+        context["decisions"] = partial.get("decisions", [])
+        model, check_context = generate, copy.deepcopy(context)
+        checking = pipeline.in_background(partial, usage, lambda private, calls: pipeline.check_policies(
+            job, check_context, private, calls, lambda *args, **values: True, model, policy_messages, answer_messages, policies))
+        context["planning_policies"] = policies
+
+    checked_policies = None
+
+    def take_check():
+        """Stores a finished policy_check; its policies replace the extracted ones only from implementation on, so
+        every draft stage reads the same policies."""
+        nonlocal checking, checked_policies
+        checked_policies, checking = checking(), None
+        return persist(job_id, partial=partial, usage=usage)
+
+    if enhanced and not parallel and not pipeline.prepare(job, context, persist, generate):
         return
     if job["kind"] == "discuss":
         if job["prompt_version"] in QUESTION_DISCUSSION_VERSIONS and job["ai_mode"] == "live":
@@ -376,6 +419,58 @@ def _process(job_id):
             notes += date_notes
         return value, notes
 
+    draft_state = {"shown": False}
+
+    def show_draft():
+        """Deferred post-processing: a business draft job stores its proposal as soon as prd..wireframes exist and stays
+        running; implementation, experience, semantic review and repair then replace the candidate in the same row
+        (final transaction below). Approval, edits and review stay blocked by the running job until then. Called again
+        before each post-processing call (post_generate), so a prefetch taken over after wireframes shows its draft at
+        the next checkpoint; a no-op once shown or while the job is still a prefetch."""
+        if draft_state["shown"]:
+            return
+        with connect() as c:
+            if (c.execute("SELECT status FROM studio_jobs WHERE id=%s", (job_id,)).fetchone() or {}).get("status") != user_running:
+                return
+        candidate = copy.deepcopy({"prd": partial["prd"], **partial["features"], "flow": partial["flow"], **partial["wireframes"]})
+        if original_grids:
+            mes_grid_preview.preserve_headers(candidate["screens"], original_grids)
+        business_readiness.verify_screens(candidate["screens"], context["screen_decisions"])
+        if basis:
+            candidate["source_context"] = basis
+            if revision.get("native_ui"):
+                candidate["native_ui"] = revision["native_ui"]
+        if revision.get("design_profile"):
+            candidate["design_profile"] = revision["design_profile"]
+        if context.get("documents"):
+            candidate["document_sources"] = copy.deepcopy(context["documents"])
+        candidate, _ = structural_repair(candidate)
+        with connect() as c:
+            p = c.execute("SELECT * FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],)).fetchone()
+            current = c.execute("SELECT status FROM studio_jobs WHERE id=%s FOR UPDATE", (job_id,)).fetchone()
+            # A prefetch (no proposal) or a cancelled job shows nothing; a draft already shown or another pending
+            # proposal is left to the final transaction.
+            if not current or current["status"] != user_running or p["current_version"] != job["base_version"]:
+                return
+            draft_state["shown"] = True
+            if c.execute("SELECT 1 FROM studio_proposals WHERE project_id=%s AND status='pending'", (p["id"],)).fetchone():
+                return
+            confirmed = c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s",
+                                  (p["id"], p["current_version"])).fetchone()["snapshot"]
+            issues, diff = review(confirmed, candidate)
+            issues += attachments.snapshot_issues(c, p["id"], candidate)
+            c.execute("INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff) "
+                      "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(job_id) DO NOTHING",
+                      (uuid.uuid4(), p["id"], job_id, job["base_version"], Jsonb(candidate), "기획 초안 작성",
+                       Jsonb(issues), Jsonb(diff)))
+        log.info("draft_shown job=%s project=%s calls=%s", job_id, job["project_id"], len(usage))
+
+    deferred = job["kind"] == "generate" and strict_draft and enhanced
+
+    def post_generate(stage, stage_context, model_job):
+        if deferred and "wireframes" in partial and stage in {"implementation", "experience", "semantic_review", "repair"}:
+            show_draft()
+        return generate(stage, stage_context, model_job)
     structural_notes = []
     if job["kind"] in {"revise", "repair"}:
         if explicit_revision:
@@ -472,6 +567,12 @@ def _process(job_id):
             candidate = restore_dropped(revision, candidate, job_id)
     else:
         for stage in (STAGES if enhanced else STAGES[STAGES.index(job["stage"]) :]):
+            if stage == "implementation" and deferred:
+                show_draft()
+            if checking and (stage == "implementation" or checking.done()) and not take_check():
+                return
+            if stage == "implementation" and checked_policies and not pipeline.apply_check(job, context, checked_policies):
+                return
             if stage == "validation" or (stage == "implementation" and not basis):
                 break
             with connect() as c:
@@ -499,7 +600,7 @@ def _process(job_id):
                                                   code_snapshot(project))
                     stage_context = {**context, "source_context": stage_evidence.merge(basis, pack)}
             if enhanced:
-                result = pipeline.call(stage, {**stage_context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, generate)
+                result = pipeline.call(stage, {**stage_context, "generated": {key: partial[key] for key in STAGES if key in partial}}, job, partial, usage, persist, post_generate)
             else:
                 generated = {k: v for k, v in partial.items() if k != "implementation_evidence"}
                 result, tokens = generate(stage, {**stage_context, "generated": generated}, job)
@@ -546,7 +647,7 @@ def _process(job_id):
     if revision.get("design_profile"):
         candidate["design_profile"] = revision["design_profile"]
     if enhanced:
-        candidate = pipeline.enrich(candidate, context, job, persist, generate)
+        candidate = pipeline.enrich(candidate, context, job, persist, post_generate)
     if context.get("documents"):
         candidate["document_sources"] = copy.deepcopy(context["documents"])
     def align_native_inputs(value):
@@ -570,7 +671,7 @@ def _process(job_id):
     if explicit_revision and not diff and not preview_omissions and not partial.get("revalidate"):
         raise RuntimeError("수정안에 변경된 내용이 없습니다. 바꿀 내용을 다시 확인해 주세요.")
     if enhanced:
-        semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_initial")
+        semantic = pipeline.evaluate(candidate, context, job, persist, post_generate, "semantic_initial")
         if semantic["conflicts"] and answers_allowed:
             pipeline.wait(job, partial, usage, semantic["conflicts"])
             return
@@ -582,7 +683,7 @@ def _process(job_id):
         if semantic["conflicts"]:
             repair_context["semantic_conflicts"] = semantic["conflicts"]
         if enhanced:
-            repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, generate, "repair_result")
+            repaired = pipeline.call("repair", repair_context, job, partial, usage, persist, post_generate, "repair_result")
             repaired = copy.deepcopy(repaired)
         else:
             repaired, tokens = generate("repair", repair_context, job)
@@ -605,13 +706,13 @@ def _process(job_id):
             repaired["design_profile"] = revision["design_profile"]
         candidate = repaired
         if enhanced:
-            candidate = pipeline.enrich(candidate, {**context, "issues": issues, "previous_experience": previous_experience}, job, persist, generate, "experience_repaired")
+            candidate = pipeline.enrich(candidate, {**context, "issues": issues, "previous_experience": previous_experience}, job, persist, post_generate, "experience_repaired")
         candidate, notes = structural_repair(candidate)
         candidate, simulation_notes = simulation_recovery.repair(align_native_inputs(candidate))
         simulation_notes = notes + simulation_notes
         issues, diff = review(revision, candidate)
         if enhanced:
-            semantic = pipeline.evaluate(candidate, context, job, persist, generate, "semantic_final")
+            semantic = pipeline.evaluate(candidate, context, job, persist, post_generate, "semantic_final")
             if semantic["conflicts"] and answers_allowed:
                 pipeline.wait(job, partial, usage, semantic["conflicts"])
                 return
@@ -669,16 +770,17 @@ def _process(job_id):
         current = c.execute(
             "SELECT * FROM studio_jobs WHERE id=%s FOR UPDATE", (job_id,)
         ).fetchone()
-        if not current or current["status"] != running:
+        if not current or current["status"] not in {running, user_running}:
             return
         if p["current_version"] != job["base_version"]:
             raise RuntimeError("생성 중 기준 버전이 변경되었습니다.")
-        pending = c.execute("SELECT id FROM studio_proposals WHERE project_id=%s AND status='pending'", (p["id"],)).fetchone()
+        pending = c.execute("SELECT id,job_id FROM studio_proposals WHERE project_id=%s AND status='pending'", (p["id"],)).fetchone()
+        shown = pending if pending and str(pending["job_id"]) == str(job_id) else None  # show_draft stored it
         if job["base_proposal_id"] and (not pending or pending["id"] != job["base_proposal_id"]):
             raise RuntimeError("생성 중 초안이 변경되었습니다. 현재 초안에서 다시 시작해 주세요.")
-        if pending and pending["id"] != job["base_proposal_id"]:
+        if pending and not shown and pending["id"] != job["base_proposal_id"]:
             raise RuntimeError("새 초안이 이미 있습니다. 현재 초안에서 다시 시작해 주세요.")
-        if prefetch:
+        if current["status"] == "prefetch_running":
             # Every model result is in partial: the user's job that adopts it finishes without a model call.
             c.execute("UPDATE studio_jobs SET status='prefetch_ready',stage='done',partial=%s,usage=%s,updated_at=now() WHERE id=%s",
                       (Jsonb(partial), Jsonb(usage), job_id))
@@ -690,7 +792,8 @@ def _process(job_id):
         issues += attachments.snapshot_issues(c, p["id"], candidate)
         if enhanced or explicit_revision:
             issues += semantic["issues"]
-        c.execute("UPDATE studio_proposals SET status='superseded' WHERE project_id=%s AND status='pending'", (p["id"],))
+        if not shown:
+            c.execute("UPDATE studio_proposals SET status='superseded' WHERE project_id=%s AND status='pending'", (p["id"],))
         answers, review_changes = {}, []
         if partial.get("checklist_token"):
             answers = draft_checklist.carry_answers(proposal, candidate, issues, diff,
@@ -700,20 +803,24 @@ def _process(job_id):
             answers["_simulation_repairs"] = {"notes": simulation_notes}
         if preview_omissions:
             answers["_preview_omissions"] = {"items": preview_omissions}
-        c.execute(
-            "INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff,review_answers,review_changes) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(job_id) DO NOTHING",
-            (
-                uuid.uuid4(),
-                p["id"],
-                job_id,
-                job["base_version"],
-                Jsonb(candidate),
-                summary,
-                Jsonb(issues),
-                Jsonb(diff), Jsonb(answers), Jsonb(review_changes),
-            ),
-        )
+        if shown:  # the shown draft becomes the checked one; nothing could change the row while the job ran
+            c.execute("UPDATE studio_proposals SET candidate=%s,summary=%s,issues=%s,diff=%s,review_answers=%s,review_changes=%s WHERE id=%s",
+                      (Jsonb(candidate), summary, Jsonb(issues), Jsonb(diff), Jsonb(answers), Jsonb(review_changes), shown["id"]))
+        else:
+            c.execute(
+                "INSERT INTO studio_proposals(id,project_id,job_id,base_version,candidate,summary,issues,diff,review_answers,review_changes) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(job_id) DO NOTHING",
+                (
+                    uuid.uuid4(),
+                    p["id"],
+                    job_id,
+                    job["base_version"],
+                    Jsonb(candidate),
+                    summary,
+                    Jsonb(issues),
+                    Jsonb(diff), Jsonb(answers), Jsonb(review_changes),
+                ),
+            )
         c.execute(
             "UPDATE studio_jobs SET status='waiting_review',stage='done',usage=%s,updated_at=now() WHERE id=%s",
             (Jsonb(usage), job_id),
@@ -729,6 +836,7 @@ def _process(job_id):
                 else "기획 내용·기능 상세·업무 흐름·화면 시안을 준비했어요. 내용 확인에서 초안을 확인해 주세요.",
             ),
         )
+    log.info("planning_job_finished job=%s project=%s kind=%s calls=%s deferred=%s", job_id, job["project_id"], job["kind"], len(usage), bool(shown))
 
 
 def align_grid_headers(project, before, candidate, expected):

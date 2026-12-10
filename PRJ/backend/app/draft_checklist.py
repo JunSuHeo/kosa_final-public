@@ -169,7 +169,8 @@ def validation_status(proposal, job):
     from .screen_review import has_blocking_edits, remaining
     blockers = [issue for issue in remaining(proposal, proposal["issues"]) if issue["severity"] == "blocking"]
     related = job and job["base_proposal_id"] == proposal["id"] and job["partial"].get("business_correction")
-    if job and job["base_proposal_id"] == proposal["id"] and job["partial"].get("checklist_token") and job["status"] in {"running", "running_v2", "queued", "queued_v2", "running_v3", "queued_v3"}:
+    # Its own job still running: a first draft shown before post-processing ended (worker.show_draft).
+    if job and (job.get("id") and job["id"] == proposal.get("job_id") or job["base_proposal_id"] == proposal["id"] and job["partial"].get("checklist_token")) and job["status"] in {"running", "running_v2", "queued", "queued_v2", "running_v3", "queued_v3"}:
         return {"state": "running", "reasons": []}
     reasons = []
     if related and job["status"] == "failed" and (blockers or has_blocking_edits(proposal) or not plan.get("screen_checks")):

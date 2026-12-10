@@ -19,7 +19,7 @@
 
 프로젝트+revision 0+초기 생성 job+사용자 메시지를 원자 저장한다. revision 0은 빈 기획이며 내보낼 수 없다. revision은 DB trigger로 UPDATE/DELETE를 거부한다.
 
-AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수정하지 않고 새 proposal을 만든다. 직접 편집은 이전 pending을 superseded로 바꾸고 새 candidate를 저장한다. 기준 revision은 바꾸지 않는다.
+AI 결과와 직접 편집은 proposal이다. 기존 proposal candidate는 수정하지 않고 새 proposal을 만든다. 예외는 첫 상세 생성의 보완 지연(아래 '짧은 업무 초안 우선')뿐이다. 실행 중인 job이 먼저 저장한 자기 proposal을 그 job이 끝날 때 같은 행에서 최종 결과로 바꾼다. 그 전에는 승인·거절·편집·검토가 모두 409라 바뀌는 검토 상태가 없다. 직접 편집은 이전 pending을 superseded로 바꾸고 새 candidate를 저장한다. 기준 revision은 바꾸지 않는다.
 
 승인/거절은 project row lock 후 처리한다. 승인 때 기준 버전과 현재 버전을 비교하고 같은 서버 검증을 다시 실행한다. revision+current_version+proposal+job+메시지는 같은 트랜잭션이다. 동일 결정 재요청은 기존 결과를 반환하고 반대 결정은 409다. 과거 버전 복원도 현재 버전을 기준으로 한 새 proposal이다.
 
@@ -122,7 +122,13 @@ Screen에 form/list/detail/dashboard layout, Block에 header/navigation/filters/
 
 새 첫 상세 생성 `business.v14`는 산출물 생성 전에 `readiness`를 실행한다. 이전 worker는 새 작업 버전을 처리하지 않는다. 필수 결정이 있으면 기존 `awaiting_answers`로 전환한다. 답변 요청에는 기준 버전과 현재 `question_round`, 해당 회차 질문 키로 구성한 비어 있지 않은 `answers`를 보낸다. 결정된 답변을 한 건 이상 제출하면 같은 작업을 재개한다. 이미 해결한 질문은 다시 묻지 않는다(같은 key 또는 공백·문장부호를 뺀 같은 제목). 회차 횟수에 제한은 없지만 같은 질문은 한 번만 다시 묻는다. 바꿀 화면·참고 화면 질문의 답은 서버가 검증된 화면으로 해석해 고정하고, 해석된 화면을 가리키는 결정은 다시 묻지 않는다. 두 번 답해도 해석되지 않으면 답과 비슷한 화면으로 좁혀 한 번 더 묻고, 그래도 정하지 못하면 질문을 반복하지 않고 준비 사유를 표시한다. 검증된 원본이 없거나 요청한 기존 화면 변경을 원본에서 지원하지 않으면 준비 사유를 표시하고 생성 작업을 종료한다. 신규 화면에는 사용자가 지정한 검증된 화면을 파생 기준으로 연결한다. 이전 `business.v7/v8` 작업과 승인 계약은 기존 규칙을 따른다.
 
-첫 상세 생성 미리 생성(`DRAFT_PREFETCH`, 기본 true): `business.v13` 업무대화가 질문과 준비 사유 없이 끝나면 서버는 같은 프로젝트에 보이지 않는 `business.v14` 생성 작업을 시작한다. 이 작업은 프로젝트 상세·목록의 job과 진행 상태, 진행 중 409 검사에 나타나지 않고 메시지·수정안을 만들지 않는다. 질문이 필요하거나 실패하면 흔적 없이 끝난다. 사용자가 마지막 사용자 메시지를 request로 생성을 요청하고(화면의 '상세 기획 만들기') 기준 버전·코드 기준·대화 이력·요약·원본 UI 기준이 미리 생성 때와 같으면, 새 작업은 미리 생성의 단계 결과와 usage를 이어받아 남은 단계만 실행한다. 응답 계약(201 job, 이후 `waiting_review`와 proposal)은 같다. 새 작업 요청(대화 포함)은 미리 생성을 항상 폐기한다.
+`business.v15`(2026-12-10)는 v14와 같은 지침·질문 계약을 쓰되 정책 단계를 겹쳐 실행한다. 정책 추출은 readiness와 동시에, 정책 점검은 기획서·기능·흐름·화면 작성과 동시에 실행한다. 기획서·기능·흐름·화면은 추출된 업무 정책으로 작성하고, 구현 계획·경험·의미 검토·보정과 proposal의 `planning.policies`는 점검된 정책을 쓴다. readiness가 질문하면 그 회차의 추출 결과는 저장하지 않는다. 이전 `business.v14` 작업은 기존 순서로 처리한다.
+
+첫 상세 생성 미리 생성(`DRAFT_PREFETCH`, 기본 true): `business.v13` 업무대화가 질문과 준비 사유 없이 끝나면 서버는 같은 프로젝트에 보이지 않는 첫 상세 생성 작업(현재 `business.v15`)을 시작한다. 이 작업은 프로젝트 상세·목록의 job과 진행 상태, 진행 중 409 검사에 나타나지 않고 메시지·수정안을 만들지 않는다. 질문이 필요하거나 실패하면 흔적 없이 끝난다. 사용자가 마지막 사용자 메시지를 request로 생성을 요청하고(화면의 '상세 기획 만들기') 기준 버전·코드 기준·대화 이력·요약·원본 UI 기준이 미리 생성 때와 같으면, 새 작업은 미리 생성의 단계 결과와 usage를 이어받아 남은 단계만 실행한다. 응답 계약(201 job, 이후 `waiting_review`와 proposal)은 같다. 새 작업 요청(대화 포함)은 미리 생성을 항상 폐기한다.
+
+첫 초안 보완 지연(2026-12-10): `business.v14`·`business.v15` generate job은 prd·features·flow·wireframes가 준비되면 job을 running에 둔 채 그 결과로 proposal(`job_id`=그 job, planning·implementation 없음)을 먼저 저장한다. 프로젝트 상세는 이 proposal과 진행 중 job을 함께 반환하며 `proposal.validation.state`는 `running`이다. 구현 계획·경험 설계·의미 검토·보정이 끝나면 한 트랜잭션에서 같은 proposal 행(ID·created_at 유지)의 candidate·issues·diff·검토 답변·review_changes를 최종 결과로 바꾸고, job을 `waiting_review`로 바꾸며 초안 준비 메시지를 남긴다. 그 전까지 승인·거절·직접 편집·AI 수정 요청·검토 준비(`review/prepare`)·검토 답변·반영·재검증·첫 초안 평가는 409다. 후처리가 실패하거나 job이 취소되면 먼저 저장한 proposal을 지운다(job은 failed/cancelled). 검사 전 초안을 승인 가능한 상태로 남기지 않으며, 프로젝트는 첫 초안 생성 실패 뒤와 같아 생성을 다시 요청할 수 있다. revise·repair·검토 반영과 이전 버전 작업은 끝난 뒤 한 번에 저장한다.
+
+미리 생성 넘겨받기(2026-12-10): 일치하는 미리 생성이 아직 대기·실행 중이면 새 job 행을 만들지 않고 미리 생성 행이 사용자 job이 된다(같은 job ID, 상태는 사용자 job의 queued 또는 running). 실행 중이던 모델 호출은 버리지 않는다. 201 응답 job의 `id`는 요청 `id`와 다를 수 있으며 화면은 응답 job과 프로젝트 상세를 따른다. 같은 요청 `id`의 재요청은 같은 job을 반환한다. 완료된 미리 생성은 위처럼 단계 결과를 새 job에 복사한다.
 
 ### 이전 현업 대화 질문 카드 (2026-11-17)
 `business.v2`에 고정된 이전 대화는 기존 지침을 사용한다. `discuss`는 `requirement_evaluation.md`를 읽고, 생성 단계는 `business.v2.md`를 읽는다. `discuss` 결과는 기존 `reply`, `brief`, `suggestions`와 `questions`를 반환한다. 질문은 최대 2개이며, 질문마다 고유한 `key`, `title`, 선택지 `options` 2~5개를 제공한다. 화면에서는 직접 입력도 제공하며 두 카드가 있으면 두 답변을 한 번에 전송할 수 있다. 질문과 선택지는 다음 대화를 위해 assistant 기록에 저장한다. 내용이 충분하면 작성 행동을 안내한다. 기존 `business.v1`과 `awaiting_answers`는 기존 계약으로 처리한다.

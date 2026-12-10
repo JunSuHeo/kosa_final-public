@@ -94,6 +94,8 @@ worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명�
 
 `026_draft_prefetch.sql`은 미리 생성 상태(`prefetch_*`)를 상태 제약에 더한다. 새 API·worker는 026을 확인하고 시작한다. 이전 worker는 이 상태를 조회하지 않고, 이전 API는 미리 생성 행을 최신 job으로 보여 줄 수 있으므로 API와 worker를 함께 바꾼다. 롤백 전에는 `DRAFT_PREFETCH=false`로 새 행을 막고 `DELETE FROM studio_jobs WHERE status LIKE 'prefetch_%'`로 남은 행을 지운다(사용자 기록이 아니다).
 
+`027_job_request_id.sql`은 `studio_jobs.request_id`(nullable)를 더한다. 새 API·worker는 027을 확인하고 시작한다. 실행 중 미리 생성을 넘겨받은 job의 요청 ID 재요청에만 쓰이며 이전 코드는 이 열을 읽지 않는다. 첫 초안 보완 지연(`worker.show_draft`)은 job이 running인 동안 proposal을 저장한다. 이전 API는 그 사이 검토 준비(`review/prepare`)를 막지 않고 취소 때 그 proposal을 지우지 않으므로 API와 worker를 함께 바꾼다.
+
 ## 환경변수 연결
 
 | 설정 | 용도·조건 |

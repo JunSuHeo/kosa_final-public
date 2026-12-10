@@ -77,3 +77,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [한 화면에 입력란과 표 열을 함께 추가하는 결정 허용](2026-12-10-grid-input-same-screen/README.md)
 - [상세 기획 첫 초안 미리 생성(클릭 후 20초 이내 표시)](2026-12-10-draft-prefetch/README.md)
 - [DB 연결 풀 정리: API 풀 축소·worker 풀 추가·worker 기본 1개](2026-12-10-db-pool/README.md)
+- [첫 초안 보완 지연과 실행 중 미리 생성 넘겨받기](2026-12-10-deferred-draft/README.md)
