@@ -367,7 +367,7 @@ def test_bundle_is_consistent_when_worker_finishes_between_reads(client, repos, 
 
         def execute(self, query, params=None):
             nonlocal finished
-            if "SELECT * FROM studio_jobs WHERE project_id=%s ORDER BY" in query and not finished:
+            if "SELECT * FROM studio_jobs WHERE project_id=%s AND status<>ALL(%s) ORDER BY" in query and not finished:
                 # The proposal has already been read; commit the worker now.
                 finished = True
                 process(job_id)

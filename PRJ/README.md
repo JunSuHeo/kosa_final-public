@@ -47,7 +47,7 @@ STUDIO_COMPOSE_PROJECT=planning-studio-supabase STUDIO_API_PORT=8014 STUDIO_WEB_
   -f compose.yaml -f infra/supabase.compose.yaml up --build -d api worker web
 ```
 
-worker는 기본 1개로 실행한다. 사양이 넉넉한 장비에서 여러 사용자의 작업을 동시에 처리하려면 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작은 각 worker의 별도 스레드가 처리하므로 worker가 하나여도 긴 기획 작업 뒤에서 기다리지 않는다. 연결 상한과 되돌리는 방법은 [worker 여러 개 실행](rules/infra.md#worker-여러-개-실행)을 따른다.
+worker는 기본 2개로 실행한다(업무대화 중 초안 미리 생성이 다른 작업을 막지 않도록). 사양이 넉넉한 장비에서 여러 사용자의 작업을 동시에 처리하려면 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작은 각 worker의 별도 스레드가 처리하므로 worker가 하나여도 긴 기획 작업 뒤에서 기다리지 않는다. 연결 상한과 되돌리는 방법은 [worker 여러 개 실행](rules/infra.md#worker-여러-개-실행)을 따른다.
 
 실제 DB·인증과 mock AI를 사용한 검증 결과 및 제한은 [Supabase 실계정 검증](docs/supabase-verification.md#관리형-supabase-연결-검증-2026-11-20)에 기록한다. 재실행에는 이 장비의 Git 제외 설정 파일이 필요하다.
 
