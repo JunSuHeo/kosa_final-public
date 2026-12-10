@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from psycopg.types.json import Jsonb
 from .config import settings
-from .db import connect, pooled
+from .db import connect, session
 
 ROLES = ('USER1', 'USER2', 'DEVELOPER', 'ADMINISTRATOR')
 PERMISSIONS = ('plans.read', 'plans.create', 'plans.edit', 'plans.confirm', 'plans.export',
@@ -293,7 +293,7 @@ def refresh(inp: Refresh):
 
 @router.get('/api/auth/me')
 def me(owner: User):
-    with pooled() as c:
+    with connect() as c:
         return identity(c, c.execute('SELECT * FROM studio_accounts WHERE id=%s', (owner,)).fetchone())
 
 
@@ -336,7 +336,7 @@ def provision(inp, actor, *, account_id=None, bootstrap=False):
         raise HTTPException(422, '이름을 입력해 주세요.')
     # Serialize operations on the same account, including remote calls. Other accounts can proceed.
     lock_key = 'account:' + (account_id or inp.loginId)
-    with connect() as lock:
+    with session() as lock:
         if not lock.execute('SELECT pg_try_advisory_lock(hashtextextended(%s,0)) AS ok', (lock_key,)).fetchone()['ok']:
             raise HTTPException(409, '계정 변경 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.')
         try:

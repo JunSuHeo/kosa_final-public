@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import Field
 from psycopg.types.json import Jsonb
 from .api_spec_schema import REMOVAL_REASONS
-from .db import connect
+from .db import connect, session
 from .generation import ModelError, structured_completion, use_current_model
 from .schema import StrictModel
 from . import stage_evidence
@@ -491,7 +491,7 @@ def ready_reviews(c):
 
 
 def process_review(report_id):
-    with connect() as lock:
+    with session() as lock:
         lock.autocommit = True
         if not lock.execute(
             "SELECT pg_try_advisory_lock(hashtextextended(%s,2)) AS acquired",

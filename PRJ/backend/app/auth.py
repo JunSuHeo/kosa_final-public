@@ -20,8 +20,8 @@ def current_user(authorization: str = Header(default=""), request: Request = Non
         raise HTTPException(401, "로컬 인증 정보가 올바르지 않습니다.")
     claims = verify_token(token)
     from .accounts import request_permission, require, session_account
-    from .db import pooled
-    with pooled() as c:
+    from .db import connect
+    with connect() as c:
         account = session_account(c, claims)
         permission = request_permission(request.url.path.rstrip('/'), request.method) if request else None
         if permission:

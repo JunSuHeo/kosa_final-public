@@ -21,7 +21,7 @@ from psycopg import Error as DatabaseError
 from psycopg.types.json import Jsonb
 
 from .config import settings
-from .db import connect
+from .db import connect, session
 from .github_connection import connected_token
 from . import source_knowledge
 
@@ -418,7 +418,7 @@ def history_documents(items, files):
 
 
 def process_analysis(snapshot_id):
-    with connect() as lease:
+    with session() as lease:
         lease.autocommit = True
         if not lease.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,3)) AS locked",
                              (str(snapshot_id),)).fetchone()["locked"]:

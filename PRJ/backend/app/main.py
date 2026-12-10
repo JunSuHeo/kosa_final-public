@@ -18,7 +18,7 @@ from .config import settings
 from .ui_runtime import project_runtime
 from .ui_activation import router as ui_activation_router
 from .github_connection import router as github_router
-from .db import close_pool, connect, initialize, open_pool, pooled
+from .db import API_POOL, close_pool, connect, initialize, open_pool, session
 from .schema import Snapshot, empty_snapshot, review_screen
 from .review import review
 from .business_readiness import MAX_READINESS_QUESTIONS, decided
@@ -43,7 +43,7 @@ async def lifespan(app):
     if settings().should_migrate:
         initialize()
     job_queue.require_schema()
-    open_pool()
+    open_pool(API_POOL)
     maintenance = asyncio.create_task(attachments.maintenance())
     try:
         yield
@@ -315,7 +315,7 @@ def health():
 
 @app.get("/api/projects")
 def projects(owner: User, source_id: UUID | None = None):
-    with pooled() as c:
+    with connect() as c:
         if source_id:
             owned_source(c, source_id, owner)
         return c.execute(
@@ -544,7 +544,7 @@ def get_project_start(start_id: UUID, owner: User):
 
 def process_start(start_id):
     """Worker side of queue_start; the session lock keeps one worker per start, a restart resumes a running one."""
-    with connect() as lease:
+    with session() as lease:
         lease.autocommit = True
         if not lease.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,5)) AS locked", (str(start_id),)).fetchone()["locked"]:
             return

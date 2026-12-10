@@ -19,7 +19,7 @@ worker → 모델 공급자 / 허용된 로컬 저장소 / GitHub
 | `compose.yaml` | 기본 프로젝트명 `planning-studio`, db/api/worker/web |
 | `db` | PostgreSQL 17 Alpine, named volume `studio-data`, 호스트 loopback 공개 |
 | `api` | backend 이미지, uvicorn `app.main:app`, DB healthcheck 뒤 시작 |
-| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 2)개 컨테이너로 실행. 업무 대화 시작은 프로세스 안 별도 스레드 |
+| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 1)개 컨테이너로 실행. 업무 대화 시작은 프로세스 안 별도 스레드 |
 | `web` | frontend 빌드 후 nginx, API healthcheck 뒤 시작 |
 | `backend/Dockerfile` | uv/Python 3.12, Git, frozen 서버 의존성, 코드·프롬프트 |
 | `infra/frontend.Dockerfile` | Node 24에서 npm ci·build, nginx로 배포 |
@@ -60,11 +60,27 @@ cd .. && make up
 
 ## worker 여러 개 실행
 
-worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 2)개의 worker를 띄운다. 기본값 2는 업무대화 중 보이지 않는 초안 미리 생성(`DRAFT_PREFETCH`)이 다른 사용자의 작업을 막지 않게 하기 위함이다. 사양이 넉넉한 장비는 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작(`main.py:process_start`)은 각 worker 프로세스의 별도 스레드(`worker.py:_start_loop`, 1초 간격)가 처리하므로 긴 기획 작업 중에도 기다리지 않는다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
+worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 1)개의 worker를 띄운다. 기본값 1은 공유 Supabase Session pooler의 연결 상한(15) 안에 머물기 위함이다(아래 [DB 연결 예산](#db-연결-예산)). 한계: worker가 하나면 업무대화 뒤 보이지 않는 초안 미리 생성(`DRAFT_PREFETCH`)이 실행 중일 때 다른 사용자의 기획 작업이 그 미리 생성이 끝날 때까지 기다릴 수 있다(대기 중인 사용자 job은 미리 생성보다 먼저 조회되지만 이미 실행 중인 미리 생성을 멈추지는 않는다). DB 연결 여유가 있으면 `.env`에 `STUDIO_WORKER_REPLICAS=2`처럼 늘린다. 업무 대화 시작(`main.py:process_start`)은 각 worker 프로세스의 별도 스레드(`worker.py:_start_loop`, 1초 간격)가 처리하므로 긴 기획 작업 중에도 기다리지 않는다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
 
-- worker마다 세션 잠금용 연결을 유지하고 처리 중 연결을 더 연다. Supabase Session pooler의 연결 상한을 넘지 않도록 수를 정한다.
+- worker마다 세션 잠금용 직접 연결과 작은 연결 풀을 쓴다. 아래 연결 예산으로 Supabase Session pooler의 연결 상한을 넘지 않도록 수를 정한다.
 - 모델 공급자의 분당 요청 한도에 worker 수만큼 더 빨리 다가간다.
-- 하나로 줄이려면 `.env`에 `STUDIO_WORKER_REPLICAS=1`을 두고 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
+- 다시 하나로 줄이려면 `.env`의 `STUDIO_WORKER_REPLICAS`를 지우거나 1로 두고 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
+
+## DB 연결 예산
+
+서비스 DB는 Supabase Session pooler(5432)이며 앱 계정의 동시 연결 상한은 15다(팀 공유 DB라 다른 스택도 같은 상한을 나눠 쓴다). 넘으면 `EMAXCONNSESSION max clients reached in session mode`로 API·worker 요청이 실패한다. 새 연결 한 번은 TLS·인증 때문에 약 0.5초, 짧은 쿼리는 약 50ms라 짧은 트랜잭션은 프로세스별 풀(`backend/app/db.py`)에서 빌려 쓴다. 값은 `db.py`의 코드 상수다.
+
+| 프로세스 | 풀(최소~최대) | 세션 잠금 직접 연결(동시 최대) | 프로세스당 최대 |
+| --- | --- | --- | --- |
+| API (1개) | 1~4 | 1 (계정 생성·재설정 `accounts.provision`) | 5 |
+| 일반 worker (`STUDIO_WORKER_REPLICAS`개) | 0~3 | 3 (메인 루프 작업 잠금 1 + 그 안의 PDF 분석 잠금 1 + 업무대화 시작 스레드 1) | 6 |
+| ui-builder (1개, native-ui 구성) | 0~1 | 1 (빌드 lane) | 2 |
+| manage (명시 실행 때만) | 없음 | 직접 연결 1~2 | 일시 |
+
+합계 최대 = 5 + 6 × `STUDIO_WORKER_REPLICAS` + 2. 기본 1이면 13, 2면 19다. 공유 상한 15와 다른 스택의 사용분을 생각해 **기본 1을 권장**하고, 2 이상은 이 DB를 다른 스택이 쓰지 않거나 상한을 늘린 환경에서만 쓴다. 평소에는 유휴 60초 뒤 풀 연결을 닫으므로 API 1, worker 1~2(1초 간격 조회), ui-builder 1~2개 정도만 유지된다.
+
+- 같은 스레드에서 `connect()`를 겹쳐 빌리면(테스트 전체 기준 최대 깊이 2) 안쪽은 풀을 기다리지 않고, 풀이 비었으면 직접 연결로 처리해 서로 기다리다 멈추지 않는다. 바깥 대여는 10초 기다린 뒤 직접 연결로 넘어가며 `db_pool_exhausted` 경고를 남긴다. 이 예외 경로와 역할 검토의 다섯 역할 스레드는 표의 최대를 잠시 넘을 수 있다(역할 스레드는 풀을 기다린다).
+- 세션 잠금·autocommit 연결은 `db.session()`(항상 새 직접 연결)만 쓴다. 풀 연결에 세션 상태를 남기지 않는다.
 
 ## 기획 작업 대기열 배포
 
@@ -95,7 +111,7 @@ worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명�
 | `UI_RUNTIME_URL`, `UI_RUNTIME_DIR` | API 전용. 원본 UI 번들의 브라우저용 기본 URL과 읽기 전용 번들 경로. 둘 다 비면 사용 안 함 |
 | `UI_RUNTIME_HOST_DIR`, `UI_RUNTIME_PORT`, `UI_RUNTIME_FRAME_ANCESTORS` | `infra/ui-runtime.compose.yaml`(profile `ui-runtime`)의 out-root 마운트·루프백 포트(기본 5190)·허용 Studio origin |
 | `STUDIO_COMPOSE_PROJECT`, `STUDIO_DB_PORT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT` | Compose 프로젝트·포트 격리 |
-| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 2). 아래 [worker 여러 개 실행](#worker-여러-개-실행) 참고 |
+| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 1). 위 [worker 여러 개 실행](#worker-여러-개-실행)과 [DB 연결 예산](#db-연결-예산) 참고 |
 | `DRAFT_PREFETCH` | worker 전용, 기본 true. 질문 없이 끝난 업무대화 뒤 첫 상세 기획을 보이지 않게 미리 생성한다(`draft_prefetch.py`). live에서는 사용자가 생성을 누르지 않거나 대화를 이어가도 미리 생성의 모델 호출 비용이 든다(대화 한 번에 최대 약 13회, 새 메시지가 오면 다음 단계 저장에서 멈춤). false면 새 미리 생성을 만들거나 처리하지 않는다 |
 | `QUESTION_FEEDBACK_DIR` | API와 worker가 쓰는 질문 평가 디렉터리. Compose는 `/var/lib/hplanit/feedback`, `PRJ/backend/`에서 직접 실행할 때의 기본값은 `../.research/question-feedback` |
 

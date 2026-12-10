@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from pypdf import PdfReader
 from .auth import current_user
 from .config import settings
-from .db import connect
+from .db import connect, session
 from .document_schema import DocumentAnalysis, DocumentSource
 
 router = APIRouter(prefix="/api/attachments", tags=["attachments"])
@@ -197,7 +197,7 @@ def prepare(job, persist, completion):
     for index, attachment_id in enumerate(ids):
         # Session lock serializes a cancelled job still finishing its call and its replacement.
         # Autocommit keeps the model call outside a DB transaction; closing the lease releases the lock.
-        with connect() as lease:
+        with session() as lease:
             lease.autocommit = True
             lease.execute("SELECT pg_advisory_lock(hashtextextended(%s,4))", (str(attachment_id),))
             with connect() as c:
