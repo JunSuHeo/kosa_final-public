@@ -11,7 +11,7 @@ from .generation import ModelError, structured_completion, use_current_model
 from .config import settings
 from .db import connect, initialize
 from .api_specs import process_api_spec
-from . import business_review, draft_checklist, draft_revision, job_queue, stage_evidence
+from . import business_review, draft_checklist, draft_prefetch, draft_revision, job_queue, stage_evidence
 from .generation import ASSUMPTION_DRAFT_VERSIONS, QUESTION_DISCUSSION_VERSIONS, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS, SUPPORTED_PROMPT_VERSIONS, generate
 from .question_feedback import FILENAME, reference_cases
 from .review import review
@@ -87,7 +87,7 @@ def persist(job_id, **values):
                 "UPDATE studio_jobs SET "
                 + ",".join(k + "=%s" for k in values)
                 + ",updated_at=now() WHERE id=%s AND status=ANY(%s) RETURNING id",
-                [*args, job_id, job_queue.POLLABLE],
+                [*args, job_id, [*job_queue.POLLABLE, *job_queue.PREFETCH]],
             ).fetchone()
             is not None
         )
@@ -112,7 +112,8 @@ def process(job_id):
                 if isinstance(exc, RuntimeError)
                 else "생성 결과를 검증하지 못했습니다. 다시 시도해 주세요."
             )
-            persist(job_id, status="failed", error=message[:500])
+            if not draft_prefetch.discard(job_id):
+                persist(job_id, status="failed", error=message[:500])
         finally:
             lease.execute(
                 "SELECT pg_advisory_unlock(hashtextextended(%s,0))", (str(job_id),)
@@ -122,7 +123,7 @@ def process(job_id):
 def _process(job_id):
     with connect() as c:
         job = c.execute("SELECT * FROM studio_jobs WHERE id=%s", (job_id,)).fetchone()
-        if not job or job["status"] not in job_queue.POLLABLE or job["prompt_version"] not in SUPPORTED_PROMPT_VERSIONS:
+        if not job or job["status"] not in [*job_queue.POLLABLE, *job_queue.PREFETCH] or job["prompt_version"] not in SUPPORTED_PROMPT_VERSIONS:
             return
         use_current_model(job)
         project = c.execute(
@@ -152,7 +153,9 @@ def _process(job_id):
         raise RuntimeError(
             "기준 버전이 변경되었습니다. 현재 확정본에서 다시 시작해 주세요."
         )
-    running = "running_v3" if job["status"].endswith("_v3") else "running_v2" if job["status"].endswith("_v2") else "running"
+    prefetch = job["status"] in job_queue.PREFETCH
+    running = ("prefetch_running" if prefetch else "running_v3" if job["status"].endswith("_v3")
+               else "running_v2" if job["status"].endswith("_v2") else "running")
     if not persist(job_id, status=running):
         return
     log.info("planning_job_claimed job=%s prompt_version=%s", job_id, job["prompt_version"])
@@ -343,6 +346,7 @@ def _process(job_id):
                     content += "\n" + question["description"]
                 content += "\n" + " / ".join(question["options"])
             c.execute("INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)", (p["id"], content))
+            draft_prefetch.enqueue(c, p["id"], {**job, "partial": {**partial, "discussion": result}})
         return
     if job["stage"] == "questions":
         result, tokens = generate("questions", context, job)
@@ -474,7 +478,7 @@ def _process(job_id):
                 state = c.execute(
                     "SELECT status FROM studio_jobs WHERE id=%s", (job_id,)
                 ).fetchone()
-            if state["status"] == "cancelled":
+            if not state or state["status"] == "cancelled":
                 return
             stage_context = context
             if stage == "implementation":
@@ -665,7 +669,7 @@ def _process(job_id):
         current = c.execute(
             "SELECT * FROM studio_jobs WHERE id=%s FOR UPDATE", (job_id,)
         ).fetchone()
-        if current["status"] != running:
+        if not current or current["status"] != running:
             return
         if p["current_version"] != job["base_version"]:
             raise RuntimeError("생성 중 기준 버전이 변경되었습니다.")
@@ -674,6 +678,12 @@ def _process(job_id):
             raise RuntimeError("생성 중 초안이 변경되었습니다. 현재 초안에서 다시 시작해 주세요.")
         if pending and pending["id"] != job["base_proposal_id"]:
             raise RuntimeError("새 초안이 이미 있습니다. 현재 초안에서 다시 시작해 주세요.")
+        if prefetch:
+            # Every model result is in partial: the user's job that adopts it finishes without a model call.
+            c.execute("UPDATE studio_jobs SET status='prefetch_ready',stage='done',partial=%s,usage=%s,updated_at=now() WHERE id=%s",
+                      (Jsonb(partial), Jsonb(usage), job_id))
+            log.info("draft_prefetch_ready job=%s project=%s calls=%s", job_id, p["id"], len(usage))
+            return
         confirmed = c.execute("SELECT snapshot FROM studio_revisions WHERE project_id=%s AND version=%s", (p["id"], p["current_version"])).fetchone()["snapshot"]
         # Approval always compares against the confirmed revision, even when editing a draft.
         issues, diff = review(confirmed, candidate)
@@ -793,9 +803,12 @@ def _start_loop():
 
 
 def ready_jobs(c):
+    """User jobs first; prefetch drafts (draft_prefetch.py) only after them and only while DRAFT_PREFETCH is on."""
+    prefetch = job_queue.PREFETCH if settings().draft_prefetch else []
     return c.execute(
-        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) ORDER BY created_at LIMIT 20",
-        (job_queue.POLLABLE, sorted(SUPPORTED_PROMPT_VERSIONS)),
+        "SELECT id FROM studio_jobs WHERE status=ANY(%s) AND prompt_version=ANY(%s) "
+        "ORDER BY status=ANY(%s),created_at LIMIT 20",
+        ([*job_queue.POLLABLE, *prefetch], sorted(SUPPORTED_PROMPT_VERSIONS), prefetch),
     ).fetchall()
 
 

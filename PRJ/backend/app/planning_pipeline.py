@@ -111,7 +111,11 @@ def wait_questions(job, partial, usage, questions, stage, intro):
     with connect() as c:
         c.execute("SELECT id FROM studio_projects WHERE id=%s FOR UPDATE", (job["project_id"],))
         current = c.execute("SELECT status FROM studio_jobs WHERE id=%s FOR UPDATE", (job["id"],)).fetchone()
-        if current["status"] not in {"running", "running_v2", "running_v3"}:
+        if current and current["status"] == "prefetch_running":
+            # An invisible prefetch draft never asks: it ends silently and the user's own job asks instead.
+            c.execute("DELETE FROM studio_jobs WHERE id=%s", (job["id"],))
+            return
+        if not current or current["status"] not in {"running", "running_v2", "running_v3"}:
             return
         c.execute("UPDATE studio_jobs SET status='awaiting_answers',stage=%s,questions=%s,partial=%s,usage=%s,updated_at=now() WHERE id=%s",
                   (stage, Jsonb(questions), Jsonb(partial), Jsonb(usage), job["id"]))

@@ -75,3 +75,4 @@ JS가 AI와 진행한 작업의 계획·판단 요약·변경·검증·인계를
 - [현업 페르소나 사용성 테스트 2차(시뮬레이션)](2026-12-09-persona-usability-test-run2/README.md)
 - [역할별 검토 프롬프트 보완안 live replay 비교](2026-12-10-role-review-prompt-ab/README.md)
 - [한 화면에 입력란과 표 열을 함께 추가하는 결정 허용](2026-12-10-grid-input-same-screen/README.md)
+- [상세 기획 첫 초안 미리 생성(클릭 후 20초 이내 표시)](2026-12-10-draft-prefetch/README.md)

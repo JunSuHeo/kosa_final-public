@@ -23,7 +23,7 @@ from .schema import Snapshot, empty_snapshot, review_screen
 from .review import review
 from .business_readiness import MAX_READINESS_QUESTIONS, decided
 from .generation import DISCUSSION_VERSION, READINESS_DISCUSSION_VERSION, READINESS_DISCUSSION_VERSIONS, READINESS_DRAFT_VERSION, READINESS_DRAFT_VERSIONS
-from . import screen_review, business_review, draft_checklist, draft_revision, job_queue, question_feedback, stage_evidence, attachments
+from . import screen_review, business_review, draft_checklist, draft_prefetch, draft_revision, job_queue, question_feedback, stage_evidence, attachments
 from .role_reviews import (
     PACK_MISMATCH, Role, ROLES, snapshot_hash, read_report, review_prompt_version,
 )
@@ -214,22 +214,8 @@ def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
         require_project_source(c, p)
     s = settings()
     stage = ("prd" if p["start_mode"] == "conversation" else "questions") if inp.kind == "generate" else inp.kind
-    history = [] if after_draft else c.execute(
-        "SELECT role,content FROM studio_messages WHERE project_id=%s ORDER BY id DESC LIMIT 30", (p["id"],)
-    ).fetchall()
-    history_size = 0
-    bounded_history = []
-    for message in history:
-        content = message["content"][:8000]
-        if history_size + len(content) > 24000:
-            break
-        bounded_history.append({"role": message["role"], "content": content})
-        history_size += len(content)
-    partial = {"target_id": inp.target_id, "conversation_brief": p["conversation_brief"],
-               "history": list(reversed(bounded_history)), "planning_intent": p["planning_intent"]}
-    native_fixed = c.execute("SELECT snapshot->'native_ui' AS basis FROM studio_revisions WHERE project_id=%s AND version=0", (p["id"],)).fetchone()
-    if native_fixed and native_fixed["basis"]:
-        partial["native_ui_protocol"] = "native.source.v2"
+    history = [] if after_draft else draft_prefetch.recent_messages(c, p["id"])
+    partial = draft_prefetch.base_partial(c, p, inp.target_id, history)
     if checklist_token:
         partial["checklist_token"] = checklist_token
     if input_ids:
@@ -307,6 +293,7 @@ def add_job(c, p, inp, *, checklist_token=None, revalidate=False):
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
     if has_documents:
         job = c.execute("UPDATE studio_jobs SET partial=%s WHERE id=%s RETURNING *", (Jsonb(partial), job["id"])).fetchone()
+    job = draft_prefetch.adopt(c, job)
     return job_queue.public_job(job)
 
 
@@ -339,7 +326,7 @@ def projects(owner: User, source_id: UUID | None = None):
             "WHEN EXISTS(SELECT 1 FROM studio_proposals q WHERE q.project_id=p.id AND q.status='pending') THEN 'review_ready' "
             "WHEN p.current_version>0 THEN 'confirmed' ELSE 'conversation' END AS progress_status "
             "FROM studio_projects p LEFT JOIN LATERAL ("
-            "SELECT status FROM studio_jobs candidate WHERE project_id=p.id AND status<>'cancelled' "
+            "SELECT status FROM studio_jobs candidate WHERE project_id=p.id AND status<>'cancelled' AND status<>ALL(%s) "
             "AND (kind<>'discuss' OR (status='failed' AND NOT EXISTS ("
             "SELECT 1 FROM studio_jobs recovered WHERE recovered.project_id=p.id "
             "AND recovered.kind='discuss' AND recovered.status='completed' "
@@ -348,7 +335,8 @@ def projects(owner: User, source_id: UUID | None = None):
             ") j ON true WHERE p.owner_id=%s "
             + ("AND p.source_id=%s " if source_id else "")
             + "ORDER BY p.updated_at DESC",
-            (job_queue.POLLABLE, owner, source_id) if source_id else (job_queue.POLLABLE, owner),
+            (job_queue.POLLABLE, job_queue.PREFETCH_STATES, owner, source_id) if source_id
+            else (job_queue.POLLABLE, job_queue.PREFETCH_STATES, owner),
         ).fetchall()
 
 
@@ -633,8 +621,8 @@ def get_project(project_id: UUID, owner: User):
             (project_id,),
         ).fetchone()
         job = c.execute(
-            "SELECT * FROM studio_jobs WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
-            (project_id,),
+            "SELECT * FROM studio_jobs WHERE project_id=%s AND status<>ALL(%s) ORDER BY created_at DESC,id DESC LIMIT 1",
+            (project_id, job_queue.PREFETCH_STATES),
         ).fetchone()
         messages = c.execute(
             "SELECT * FROM studio_messages WHERE project_id=%s ORDER BY id",
@@ -1223,7 +1211,8 @@ def revalidate_review(project_id: UUID, proposal_id: UUID, inp: ReviewApplyInput
             return job_queue.public_job(previous)
         row = current_checklist(c, project_id, proposal_id, inp.token)
         latest = c.execute("SELECT base_proposal_id,partial,status,error FROM studio_jobs WHERE project_id=%s "
-                           "ORDER BY created_at DESC,id DESC LIMIT 1", (project_id,)).fetchone()
+                           "AND status<>ALL(%s) ORDER BY created_at DESC,id DESC LIMIT 1",
+                           (project_id, job_queue.PREFETCH_STATES)).fetchone()
         validation = draft_checklist.validation_status(row, latest)
         if (any(item["status"] != "confirmed" for item in draft_checklist.items(row))
                 or validation["state"] != "blocked" or validation.get("repair_exhausted")):
@@ -1328,8 +1317,8 @@ def submit_question_feedback(project_id: UUID, proposal_id: UUID, inp: question_
             raise HTTPException(404, "수정안을 찾을 수 없습니다.")
         job = c.execute(
             "SELECT id,project_id,kind,base_version,status,questions,partial FROM studio_jobs "
-            "WHERE project_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
-            (project_id,),
+            "WHERE project_id=%s AND status<>ALL(%s) ORDER BY created_at DESC,id DESC LIMIT 1",
+            (project_id, job_queue.PREFETCH_STATES),
         ).fetchone()
         # One Markdown destination is shared by all projects in this deployment.
         c.execute("SELECT pg_advisory_xact_lock(247318)")
@@ -1434,6 +1423,7 @@ def decide(
                 "UPDATE studio_jobs SET status='completed',updated_at=now() WHERE id=%s",
                 (proposal["job_id"],),
             )
+        draft_prefetch.drop(c, project_id)
         c.execute(
             "INSERT INTO studio_messages(project_id,role,content) VALUES (%s,'assistant',%s)",
             (

@@ -19,7 +19,7 @@ worker → 모델 공급자 / 허용된 로컬 저장소 / GitHub
 | `compose.yaml` | 기본 프로젝트명 `planning-studio`, db/api/worker/web |
 | `db` | PostgreSQL 17 Alpine, named volume `studio-data`, 호스트 loopback 공개 |
 | `api` | backend 이미지, uvicorn `app.main:app`, DB healthcheck 뒤 시작 |
-| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 1)개 컨테이너로 실행. 업무 대화 시작은 프로세스 안 별도 스레드 |
+| `worker` | API와 같은 이미지·환경, `python -m app.worker`. `STUDIO_WORKER_REPLICAS`(기본 2)개 컨테이너로 실행. 업무 대화 시작은 프로세스 안 별도 스레드 |
 | `web` | frontend 빌드 후 nginx, API healthcheck 뒤 시작 |
 | `backend/Dockerfile` | uv/Python 3.12, Git, frozen 서버 의존성, 코드·프롬프트 |
 | `infra/frontend.Dockerfile` | Node 24에서 npm ci·build, nginx로 배포 |
@@ -60,11 +60,11 @@ cd .. && make up
 
 ## worker 여러 개 실행
 
-worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 1)개의 worker를 띄운다. 사양이 넉넉한 장비는 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작(`main.py:process_start`)은 각 worker 프로세스의 별도 스레드(`worker.py:_start_loop`, 1초 간격)가 처리하므로 긴 기획 작업 중에도 기다리지 않는다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
+worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명세를 한 루프에서 하나씩 처리한다. 그래서 worker가 하나면 여러 사람이 동시에 쓸 때 앞사람의 상세 기획이 끝날 때까지 다음 작업이 기다린다. Compose는 `STUDIO_WORKER_REPLICAS`(기본 2)개의 worker를 띄운다. 기본값 2는 업무대화 중 보이지 않는 초안 미리 생성(`DRAFT_PREFETCH`)이 다른 사용자의 작업을 막지 않게 하기 위함이다. 사양이 넉넉한 장비는 `.env`에 `STUDIO_WORKER_REPLICAS=3`처럼 늘린다. 업무 대화 시작(`main.py:process_start`)은 각 worker 프로세스의 별도 스레드(`worker.py:_start_loop`, 1초 간격)가 처리하므로 긴 기획 작업 중에도 기다리지 않는다. 각 처리 단위는 `pg_try_advisory_lock`으로 잡으므로(업무 대화 시작 `main.py:process_start`, 작업 `worker.py:process`, 분석 `repositories.py:process_analysis`, 검토 `role_reviews.py:process_review`, 명세 `api_specs.py:process_api_spec`) 같은 작업을 두 worker가 동시에 처리하지 않는다. 자동 migration도 `pg_advisory_xact_lock`으로 순서대로 적용된다.
 
 - worker마다 세션 잠금용 연결을 유지하고 처리 중 연결을 더 연다. Supabase Session pooler의 연결 상한을 넘지 않도록 수를 정한다.
 - 모델 공급자의 분당 요청 한도에 worker 수만큼 더 빨리 다가간다.
-- 다시 하나로 줄이려면 `.env`의 `STUDIO_WORKER_REPLICAS`를 지우거나 1로 두고 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
+- 하나로 줄이려면 `.env`에 `STUDIO_WORKER_REPLICAS=1`을 두고 다시 `up`한다. 원본 UI 준비 worker(`ui-builder`)는 이 값과 무관하다.
 
 ## 기획 작업 대기열 배포
 
@@ -75,6 +75,8 @@ worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명�
 3. 새 API와 worker를 함께 시작한다. 둘 다 migration 016을 확인하고 시작한다. 남아 있는 이전 worker는 새 대기열을 조회하지 못한다. 서로 다른 모델 설정으로 개발하는 배포는 별도 DB를 사용한다.
 
 롤백 시 v7/v8을 처리할 수 있는 새 worker로 보호된 작업을 마치거나 앱에서 취소한 뒤, v7/v8을 생성하지 않는 API·worker 조합으로 돌아간다. 016 제약을 제거하거나 작업 상태를 구버전 대기열로 되돌리지 않는다.
+
+`026_draft_prefetch.sql`은 미리 생성 상태(`prefetch_*`)를 상태 제약에 더한다. 새 API·worker는 026을 확인하고 시작한다. 이전 worker는 이 상태를 조회하지 않고, 이전 API는 미리 생성 행을 최신 job으로 보여 줄 수 있으므로 API와 worker를 함께 바꾼다. 롤백 전에는 `DRAFT_PREFETCH=false`로 새 행을 막고 `DELETE FROM studio_jobs WHERE status LIKE 'prefetch_%'`로 남은 행을 지운다(사용자 기록이 아니다).
 
 ## 환경변수 연결
 
@@ -93,7 +95,8 @@ worker 한 프로세스는 기획 작업·코드 분석·역할 검토·API 명�
 | `UI_RUNTIME_URL`, `UI_RUNTIME_DIR` | API 전용. 원본 UI 번들의 브라우저용 기본 URL과 읽기 전용 번들 경로. 둘 다 비면 사용 안 함 |
 | `UI_RUNTIME_HOST_DIR`, `UI_RUNTIME_PORT`, `UI_RUNTIME_FRAME_ANCESTORS` | `infra/ui-runtime.compose.yaml`(profile `ui-runtime`)의 out-root 마운트·루프백 포트(기본 5190)·허용 Studio origin |
 | `STUDIO_COMPOSE_PROJECT`, `STUDIO_DB_PORT`, `STUDIO_API_PORT`, `STUDIO_WEB_PORT` | Compose 프로젝트·포트 격리 |
-| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 1). 아래 [worker 여러 개 실행](#worker-여러-개-실행) 참고 |
+| `STUDIO_WORKER_REPLICAS` | 일반 worker 컨테이너 수(기본 2). 아래 [worker 여러 개 실행](#worker-여러-개-실행) 참고 |
+| `DRAFT_PREFETCH` | worker 전용, 기본 true. 질문 없이 끝난 업무대화 뒤 첫 상세 기획을 보이지 않게 미리 생성한다(`draft_prefetch.py`). live에서는 사용자가 생성을 누르지 않거나 대화를 이어가도 미리 생성의 모델 호출 비용이 든다(대화 한 번에 최대 약 13회, 새 메시지가 오면 다음 단계 저장에서 멈춤). false면 새 미리 생성을 만들거나 처리하지 않는다 |
 | `QUESTION_FEEDBACK_DIR` | API와 worker가 쓰는 질문 평가 디렉터리. Compose는 `/var/lib/hplanit/feedback`, `PRJ/backend/`에서 직접 실행할 때의 기본값은 `../.research/question-feedback` |
 
 API와 worker는 같은 `.env`와 주요 environment를 사용한다. 프런트엔드 `VITE_*`에는 서버 키·JWT/DB 비밀·GitHub 토큰을 넣지 않는다. 환경변수를 펼치는 `docker compose config` 등의 출력을 기록에 복사하지 않는다.
