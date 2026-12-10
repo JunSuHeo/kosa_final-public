@@ -312,7 +312,7 @@ def test_live_roles_use_distinct_calls_and_prompts_with_same_snapshot(
     assert all(c[1] == calls[0][1] for c in calls)
     assert all("findings" not in c[1] for c in calls)
     root = Path(module.__file__).resolve().parents[2] / "prompts"
-    common = (root / "review.v2.md").read_text(encoding="utf-8")
+    common = (root / "review.v3.md").read_text(encoding="utf-8")
     for stage, _, system in calls:
         role = stage.removeprefix("review_")
         assert system.startswith(common)
@@ -361,9 +361,9 @@ def test_live_review_uses_pinned_common_and_role_versions(client, monkeypatch, s
         assert system.startswith(expected)
         assert "# QA 검토 지침" not in system
     else:
-        expected = (root / "review.v2.md").read_text(encoding="utf-8") + "\n\n" + (
+        expected = (root / "review.v3.md").read_text(encoding="utf-8") + "\n\n" + (
             root / "review.qa.v1.md").read_text(encoding="utf-8")
-        assert version.endswith("+roles.v2")
+        assert version.endswith("+roles.v3")
         assert system.startswith(expected)
     if source:
         assert "기준 커밋에서 검증된 정적 발췌" in system
@@ -382,7 +382,7 @@ def test_roles_v1_review_keeps_v1_security_file(client, monkeypatch, source):
     if source:
         snapshot["source_context"] = {"snapshot_id": str(uuid4()), "evidence": []}
     s = settings()
-    old = module.review_prompt_version(snapshot).replace("+roles.v2", "+roles.v1")
+    old = module.review_prompt_version(snapshot).replace("+roles.v3", "+roles.v1")
     assert old in module.LEGACY_ROLES_VERSIONS
     report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "mock", "prompt_version": old, "snapshot": snapshot}
     valid, _ = module.run_agent("security", report)
@@ -401,6 +401,39 @@ def test_roles_v1_review_keeps_v1_security_file(client, monkeypatch, source):
     assert sent == old
     assert (root / "review.security.v1.md").read_text(encoding="utf-8") in system
     assert (root / "review.security.v2.md").read_text(encoding="utf-8") not in system
+    assert system.startswith((root / "review.v2.md").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("source", [False, True])
+def test_roles_v2_review_keeps_v2_common_file(client, monkeypatch, source):
+    from app import role_reviews as module
+    from app.config import settings
+
+    _, result = generated(client)
+    snapshot = copy.deepcopy(result["proposal"]["candidate"])
+    if source:
+        snapshot["source_context"] = {"snapshot_id": str(uuid4()), "evidence": []}
+    s = settings()
+    old = module.review_prompt_version(snapshot).replace("+roles.v3", "+roles.v2")
+    assert module.pinned_version_allowed(old, snapshot)
+    report = {"provider": s.llm_provider, "model": s.model, "ai_mode": "mock", "prompt_version": old, "snapshot": snapshot}
+    valid, _ = module.run_agent("security", report)
+    monkeypatch.setattr(s, "ai_mode", "live")
+    report["ai_mode"] = "live"
+    calls = []
+
+    def capture(stage, context, pinned, system, schema, prompt_version, **kwargs):
+        calls.append((system, prompt_version))
+        return valid, {}
+
+    monkeypatch.setattr(module, "structured_completion", capture)
+    module.run_agent("security", report)
+    root = Path(module.__file__).resolve().parents[2] / "prompts"
+    system, sent = calls[0]
+    assert sent == old
+    assert system.startswith((root / "review.v2.md").read_text(encoding="utf-8") + "\n\n")
+    assert "verification_target)" not in system
+    assert (root / "review.security.v2.md").read_text(encoding="utf-8") in system
 
 
 def test_worker_resumes_roles_v1_review(client):
@@ -408,7 +441,7 @@ def test_worker_resumes_roles_v1_review(client):
 
     pid, result = generated(client)
     report = start(client, pid, result["proposal"])
-    old = module.review_prompt_version(result["proposal"]["candidate"]).replace("+roles.v2", "+roles.v1")
+    old = module.review_prompt_version(result["proposal"]["candidate"]).replace("+roles.v3", "+roles.v1")
     with connect() as c:
         c.execute("UPDATE studio_reviews SET prompt_version=%s WHERE id=%s", (old, report["id"]))
     process_review(report["id"])

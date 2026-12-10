@@ -226,10 +226,10 @@ python3 scripts/live_revision_smoke.py
 
 새 검토는 아래 공통 지침과 선택한 역할의 지침 하나를 함께 사용한다. 역할 문서는 검토 순서·판단 조건·지적 예시·판단 한계를 담는다.
 
-- [공통 규칙](prompts/review.v2.md)
+- [공통 규칙](prompts/review.v3.md)
 - [개발자](prompts/review.developer.v1.md), [기획자](prompts/review.planner.v1.md), [보안](prompts/review.security.v2.md), [UI/UX](prompts/review.ux.v1.md), [QA](prompts/review.qa.v1.md)
 
-조합 버전은 `review.v2+roles.v2`(코드 기반은 `review.source.v2+roles.v2`)으로 기록한다. 역할 묶음 v2는 보안만 `review.security.v2.md`를 쓰며, `+roles.v1`로 저장된 검토는 v1 파일로 재개·재시도한다. 기존 `review.v1` / `review.source.v1` 검토는 이전 지침으로 재개·재시도한다. 지침을 바꿀 때는 새 버전 파일과 조합 버전을 함께 추가한다. Docker는 프롬프트 디렉터리 전체를 이미지의 `/prompts/`로 복사하므로 배포 시 API·worker 코드와 모든 지침 파일을 같은 빌드에 포함한다. 저장된 완료 보고서는 다시 생성하지 않는다.
+조합 버전은 `review.v2+roles.v3`(코드 기반은 `review.source.v2+roles.v3`)으로 기록한다. 역할 묶음 v3은 공통 규칙으로 `review.v3.md`(확인 방법 `verification_target` 선택 기준·동작 기준 수용 기준)를 쓰고, 보안은 `review.security.v2.md`, 나머지 역할은 v1 파일을 쓴다. `+roles.v2`로 저장된 검토는 공통 `review.v2.md`로, `+roles.v1`로 저장된 검토는 공통 `review.v2.md`와 v1 역할 파일로 재개·재시도한다. 기존 `review.v1` / `review.source.v1` 검토는 이전 지침으로 재개·재시도한다. 지침을 바꿀 때는 새 버전 파일과 조합 버전을 함께 추가한다. Docker는 프롬프트 디렉터리 전체를 이미지의 `/prompts/`로 복사하므로 배포 시 API·worker 코드와 모든 지침 파일을 같은 빌드에 포함한다. 저장된 완료 보고서는 다시 생성하지 않는다.
 
 결제·공동편집·외부 공유·제품 MCP는 구현 범위에 포함하지 않았다. 파일 업로드는 업무 기획용 PDF에 한해 지원한다. 매니패스트의 백엔드·원본 프롬프트·DB를 복원했다고 주장하지 않는다.
 
